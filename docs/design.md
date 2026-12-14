@@ -2,6 +2,10 @@
 
 The design agreed for EDC, a World of Warcraft add-on that tells you what to carry before you leave town. The PRD issues on GitHub are built from this document; when they disagree, the most recent decision wins and this file is updated to match.
 
+## Visual design
+
+The design canvas (gunmetal + oxide red, Barlow Condensed headings over Inter): https://claude.ai/artifact/B2s2vL8XN2jqUHhAX65pqg
+
 ## Clients
 
 - **WoW Forever** (the primary client): interface `16000, 16001`, manifest suffix `_Camelot`.
@@ -108,7 +112,7 @@ There is **one window with two views**. ✎ expands the popup in place into the 
 
 - **Gold**: the item is on target. It also marks the stacks that are kept when the item is over.
 - **Amber**: short. Every stack of the item is amber.
-- **Red**: over. Only the **excess** stacks are red. The fullest stacks are kept (gold) until the maximum is reached, and the remainder is red, including a partial stack that holds the excess.
+- **Red**: over. Only the **excess** stacks are red. Going from the largest stack down, a stack is kept (gold) if it still fits under the maximum, and is red otherwise, including a partial stack that holds the excess. A limit of 5 with stacks of 15 and 5 keeps the 5 and marks the 15 red.
 - Small **corner markers** back up the colors: "−" for short and "+" for over.
 - The tooltip on a tracked item shows a line such as `EDC: 80 / 20 · 60 over (Base)`, naming the deciding list. With extras allowed, the line ends `· extras allowed`.
 - Covers the bags and the reagent bag. Baganator support is a later candidate.
