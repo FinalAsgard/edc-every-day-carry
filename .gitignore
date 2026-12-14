@@ -1,0 +1,6 @@
+# Third-party libraries fetched from the pinned list; never committed.
+Libs/
+# Build output.
+.release/
+# Written from the GitHub release notes during a release; never committed.
+CHANGELOG.md

@@ -1,0 +1,134 @@
+# EDC – Every Day Carry: Design
+
+The design agreed for EDC, a World of Warcraft add-on that tells you what to carry before you leave town. The PRD issues on GitHub are built from this document; when they disagree, the most recent decision wins and this file is updated to match.
+
+## Clients
+
+- **WoW Forever** (the primary client): interface `16000, 16001`, manifest suffix `_Camelot`.
+- **WoW Retail**: manifest suffix `_Mainline`.
+- No Classic flavors.
+- Forever and Retail are separate installs with separate SavedVariables, so all data (the list library included) is per client automatically.
+
+## Build and release
+
+These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-guild-fellowship`), which is a read-only reference.
+
+| Thing | Value |
+|---|---|
+| Title | EDC – Every Day Carry |
+| Folder and package | `EveryDayCarry` |
+| Manifests | `EveryDayCarry_Camelot.toc`, `EveryDayCarry_Mainline.toc`, plus `EveryDayCarryDev_Camelot.toc` and `EveryDayCarryDev_Mainline.toc` |
+| Client detection | `## X-Client: Forever` or `## X-Client: Retail` in each manifest, as in AGF's `Adapters/ClientProfile.lua` |
+| SavedVariables | `EveryDayCarryDB` (account-wide; per-character state is keyed by character inside it) |
+| Slash commands | `/edc`, plus `/everydaycarry` as a fallback |
+| Libraries | LibStub, CallbackHandler-1.0, LibDataBroker-1.1, LibDBIcon-1.0, pinned in `.pkgmeta` |
+| Code layout | `Core/` holds pure logic that is testable under plain Lua 5.1. `Adapters/` hold everything that touches the WoW API |
+| Tests | `lua5.1 tests/run.lua`, with the CI check named `Lua 5.1` |
+| Release | Publishing a GitHub release packages the add-on with the BigWigs packager and uploads it to CurseForge. Supported interfaces come from the `FOREVER_INTERFACE` and `RETAIL_INTERFACE` repository variables, the project from `CURSEFORGE_PROJECT_ID`, and the key from the `CF_API_KEY` secret |
+
+## Lists
+
+- **Base list**: each character has exactly one. It is always active, belongs to that character only, and is not in the library. It can be cleared but not unlinked or deleted.
+- **Modifier lists**: these live in an **account-wide library** and are **linked** to characters, not copied. Editing a list changes it for every character that links it.
+- In the editor, **+** creates a new modifier list and **Add existing** opens the library browser. The browser shows which characters use each list.
+- Modifiers are toggled on and off per character and **stay on until turned off**. The window always shows which are active.
+- **Unlink** removes a list from this character only, and is the default action in the editor.
+- **Delete** lives in the library browser. It asks for confirmation and names every character that uses the list, then removes it everywhere.
+- **Rename** applies everywhere.
+- Lists no character uses are **kept** and marked "not used".
+- **Forget character** in the browser removes a character that was deleted in-game from all "used by" lists.
+
+## Items
+
+- A row tracks **one exact item** (by item ID), with no alternates.
+- You add an item by **dragging** it onto the list, or by **shift-clicking** an item link while the add box is focused. This works for items you don't own.
+- Dropping an item **onto an existing row replaces** that row's item, keeping its mode, count, flags and position. A short "Replaced X → Y · Undo" notice appears.
+- A new row starts at **count 1**. Counts are **item counts**, not stacks.
+- Each row is in one of two **modes**, switched with a visible toggle that moves the row between sections:
+  - **Carry**: bring exactly N. The item is short below N and over above N.
+  - **Limit**: carry at most N. Anything from 0 to N is fine, and above N is over. A limit of 0 displays as **Never**.
+- The right-click menu on a row offers:
+  - **Allow extras** (Carry rows only, off by default): there is no maximum, so the item is never flagged as over. The count displays as `N+`.
+  - **Allow any rank** (Retail only, hidden on Forever): every crafting-quality rank of the item counts toward the row. This needs a spike first: likely matching by item name among items that have a crafting quality, checked against the current Retail quality system.
+
+## Combining the active lists
+
+For each item, across the base list plus every active modifier:
+
+- **Minimum needed** = the highest Carry count. Limits never create a need.
+- **Maximum allowed** = the highest of all counts, Carry and Limit together. If any active Carry entry allows extras, there is no maximum.
+- So a modifier can only add needs or loosen limits, never tighten them.
+
+## What counts as carried
+
+- Only the **bags and the reagent bag** count. The bank never counts toward a target.
+- **Bank hint**: EDC remembers this character's bank contents from the last time the bank was open and shows them as a hint, such as "(38 in bank)". Warband bank and alts' bags are out of scope.
+
+## Item states
+
+| State | Condition |
+|---|---|
+| On target | minimum ≤ carried ≤ maximum |
+| Short | 0 < carried < minimum (Carry only) |
+| Missing | carried = 0 and minimum > 0 (popup only; nothing to outline) |
+| Over | carried > maximum |
+
+## Popup (compact view)
+
+- It opens automatically on **entering any rested area** (`IsResting()` and `PLAYER_UPDATE_RESTING`), including logging in there. There is no list of cities.
+- It opens **even when nothing is short**, showing "All set ✓".
+- It never opens in combat; it waits until combat ends.
+- **Suppression**: after it shows or is dismissed, it won't open automatically again for 10 minutes, or until the player has been out of rested areas for more than 2 minutes, whichever comes first. The manual commands always open it.
+- **Contents**:
+  - The active lists, which can be clicked to toggle modifiers.
+  - **Still need**: missing and short Carry items, as `have / need`, with the bank hint.
+  - **Leave behind**: Limit items over their limit, such as "Peacebloom 12 (limit 0)". Over-carrying a Carry item is not shown here, only as a bag outline.
+- **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". Exclusions are account-wide and can be removed in settings.
+- `/edc`, `/everydaycarry` and the minimap button open the window at any time.
+
+```
+┌ EDC ─────────────────────────── ✕ ┐
+│ Base ● Healer ● Molten Core ○  ✎  │
+├───────────────────────────────────┤
+│ STILL NEED                        │
+│ [icon] Conjured Water   12 / 20   │  (38 in bank)
+│ [icon] Major Healing Pot 0 / 5    │
+│ LEAVE BEHIND                      │
+│ [icon] Peacebloom   12 (limit 0)  │
+├───────────────────────────────────┤
+│ ⊘ Don't auto-open here            │
+└───────────────────────────────────┘
+```
+
+## Editor (expanded view)
+
+There is **one window with two views**. ✎ expands the popup in place into the editor: the lists sit on the left, and the selected list's **Carry** and **Limit** sections on the right. A row shows the icon, the name, a count box, the mode toggle, flag tags ("N+", "any rank") and a remove button.
+
+## Bag outlines (default Blizzard bags only in v1)
+
+- **Gold**: the item is on target. It also marks the stacks that are kept when the item is over.
+- **Amber**: short. Every stack of the item is amber.
+- **Red**: over. Only the **excess** stacks are red. The fullest stacks are kept (gold) until the maximum is reached, and the remainder is red, including a partial stack that holds the excess.
+- Small **corner markers** back up the colors: "−" for short and "+" for over.
+- The tooltip on a tracked item shows a line such as `EDC: 80 / 20 · 60 over (Base)`, naming the deciding list. With extras allowed, the line ends `· extras allowed`.
+- Covers the bags and the reagent bag. Baganator support is a later candidate.
+
+## Settings (account-wide)
+
+| Setting | Default |
+|---|---|
+| Open automatically in rested areas | On |
+| Excluded locations (a list, each removable) | Empty |
+| Bag outlines | On |
+| −/+ corner markers | On |
+| Popup sound | Off |
+| Minimap button | Shown |
+| Window: position remembered, scale slider, lock | Unlocked, 100% |
+
+Settings are reached from a ⚙ in the window and from WoW's AddOns options panel.
+
+## Spikes before building
+
+1. **Forever API surface** on interface 16001: `IsResting` and `PLAYER_UPDATE_RESTING`, the bag and reagent-bag APIs (`C_Container` or the legacy functions), the default bag item buttons, the bank events, and the tooltip hooks.
+2. **Character identity on Forever**: there are no realms and names are "First Last". Reuse AGF's name-normalizing approach for the character key.
+3. **Retail "Allow any rank"**: how ranked items are identified on the current Retail client.
