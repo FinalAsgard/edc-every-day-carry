@@ -6,6 +6,10 @@ The design agreed for EDC, a World of Warcraft add-on that tells you what to car
 
 The design canvas (gunmetal + oxide red, Barlow Condensed headings over Inter): https://claude.ai/artifact/B2s2vL8XN2jqUHhAX65pqg
 
+## Window titles
+
+Every view's title starts with the short name: **EDC – Kit check** (compact view), **EDC – Loadouts** (editor and library), **EDC – Settings**.
+
 ## Clients
 
 - **WoW Forever** (the primary client): interface `16000, 16001`, manifest suffix `_Camelot`.
@@ -34,11 +38,12 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 
 - **Base list**: each character has exactly one. It is always active, belongs to that character only, and is not in the library. It can be cleared but not unlinked or deleted.
 - **Modifier lists**: these live in an **account-wide library** and are **linked** to characters, not copied. Editing a list changes it for every character that links it.
-- In the editor, **+** creates a new modifier list and **Add existing** opens the library browser. The browser shows which characters use each list.
+- **Categories**: every modifier list belongs to one of **Role**, **Dungeon**, **Raid** or **Other**, chosen when it's created and changeable later. Existing lists migrate to Other.
+- In the editor, the side panel groups lists by category, and each group's **+** creates a list in that category. **Add existing** opens the library browser, which shows which characters use each list and can be filtered by category.
 - Modifiers are toggled on and off per character and **stay on until turned off**. The window always shows which are active.
 - **Unlink** removes a list from this character only, and is the default action in the editor.
 - **Delete** lives in the library browser. It asks for confirmation and names every character that uses the list, then removes it everywhere.
-- **Rename** applies everywhere.
+- **Rename** and **Change category** apply everywhere.
 - Lists no character uses are **kept** and marked "not used".
 - **Forget character** in the browser removes a character that was deleted in-game from all "used by" lists.
 
@@ -48,7 +53,7 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 - You add an item by **dragging** it onto the list, or by **shift-clicking** an item link while the add box is focused. This works for items you don't own.
 - Dropping an item **onto an existing row replaces** that row's item, keeping its mode, count, flags and position. A short "Replaced X → Y · Undo" notice appears.
 - A new row starts at **count 1**. Counts are **item counts**, not stacks.
-- Each row is in one of two **modes**, switched with a visible toggle that moves the row between sections:
+- Each row is in one of two **modes**. The row's right-click menu moves it between the sections ("Move to Limit" / "Move to Carry"). There's no on-row mode control, and a one-line hint at the bottom of the editor says right-click has more options:
   - **Carry**: bring exactly N. The item is short below N and over above N.
   - **Limit**: carry at most N. Anything from 0 to N is fine, and above N is over. A limit of 0 displays as **Never**.
 - The right-click menu on a row offers:
@@ -84,7 +89,7 @@ For each item, across the base list plus every active modifier:
 - It never opens in combat; it waits until combat ends.
 - **Suppression**: after it shows or is dismissed, it won't open automatically again for 10 minutes, or until the player has been out of rested areas for more than 2 minutes, whichever comes first. The manual commands always open it.
 - **Contents**:
-  - The active lists, which can be clicked to toggle modifiers.
+  - The header: **Base** (always on), then one chip per category with a count badge of its active lists (gray at 0, gold at 1+). Clicking a chip opens a dropdown of this character's lists in that category, with checkboxes and "New <category> list".
   - **Still need**: missing and short Carry items, as `have / need`, with the bank hint.
   - **Leave behind**: Limit items over their limit, such as "Peacebloom 12 (limit 0)". Over-carrying a Carry item is not shown here, only as a bag outline.
 - **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". Exclusions are account-wide and can be removed in settings.
@@ -111,7 +116,7 @@ There is **one window with two views**. ✎ expands the popup in place into the 
 ## Bag outlines (default Blizzard bags only in v1)
 
 - **Gold**: the item is on target. It also marks the stacks that are kept when the item is over.
-- **Amber**: short. Every stack of the item is amber.
+- **Blue**: short. Every stack of the item is blue. (Not amber: it was too close to gold.)
 - **Red**: over. Only the **excess** stacks are red. Going from the largest stack down, a stack is kept (gold) if it still fits under the maximum, and is red otherwise, including a partial stack that holds the excess. A limit of 5 with stacks of 15 and 5 keeps the 5 and marks the 15 red.
 - Small **corner markers** back up the colors: "−" for short and "+" for over.
 - The tooltip on a tracked item shows a line such as `EDC: 80 / 20 · 60 over (Base)`, naming the deciding list. With extras allowed, the line ends `· extras allowed`.
