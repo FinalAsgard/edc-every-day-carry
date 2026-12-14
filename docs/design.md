@@ -38,8 +38,8 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 
 - **Base list**: each character has exactly one. It is always active, belongs to that character only, and is not in the library. It can be cleared but not unlinked or deleted.
 - **Modifier lists**: these live in an **account-wide library** and are **linked** to characters, not copied. Editing a list changes it for every character that links it.
-- **Categories**: every modifier list belongs to one of **Role**, **Dungeon**, **Raid** or **Other**, chosen when it's created and changeable later. Existing lists migrate to Other.
-- In the editor, the side panel groups lists by category, and each group's **+** creates a list in that category. **Add existing** opens the library browser, which shows which characters use each list and can be filtered by category.
+- **Categories**: player-managed and account-wide. Defaults: **Role**, **Dungeon**, **Raid**, **Professions**, **Other**. Added, renamed and deleted in Settings. A list's category is chosen when it's created ("New list" asks for name and category, with "+ New category") and can be changed later. Deleting a category moves its lists to **Uncategorized**, shown last.
+- The expanded view's side panel: **Base loadout**, **My lists**, **Library**, then **Settings** and the add-on version at the bottom. **My lists** shows this character's lists grouped by category with on/off switches, "New list" and "Add existing". A list's right-click menu offers Rename, Change category and Unlink. The library browser can be filtered by category.
 - Modifiers are toggled on and off per character and **stay on until turned off**. The window always shows which are active.
 - **Unlink** removes a list from this character only, and is the default action in the editor.
 - **Delete** lives in the library browser. It asks for confirmation and names every character that uses the list, then removes it everywhere.
@@ -89,7 +89,7 @@ For each item, across the base list plus every active modifier:
 - It never opens in combat; it waits until combat ends.
 - **Suppression**: after it shows or is dismissed, it won't open automatically again for 10 minutes, or until the player has been out of rested areas for more than 2 minutes, whichever comes first. The manual commands always open it.
 - **Contents**:
-  - The header: **Base** (always on), then one chip per category with a count badge of its active lists (gray at 0, gold at 1+). Clicking a chip opens a dropdown of this character's lists in that category, with checkboxes and "New <category> list".
+  - The header: **Base** (always on), then one **Lists** dropdown with a count badge (gray at 0, gold at 1+) and the active list names beside it. The dropdown lists this character's lists under category headings, with checkboxes, and ends with "New list…".
   - **Still need**: missing and short Carry items, as `have / need`, with the bank hint.
   - **Leave behind**: Limit items over their limit, such as "Peacebloom 12 (limit 0)". Over-carrying a Carry item is not shown here, only as a bag outline.
 - **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". Exclusions are account-wide and can be removed in settings.
@@ -134,9 +134,11 @@ There is **one window with two views**. ✎ expands the popup in place into the 
 | Minimap button | Shown |
 | Window: position remembered, scale slider, lock | Unlocked, 100% |
 
-Settings are reached from a ⚙ in the window and from WoW's AddOns options panel.
+Settings live only in the EDC window (Settings in the side panel, or ⚙ in the compact view). WoW's AddOns options panel holds just a button that opens them. Settings also hold the **List categories** card.
 
-## Spikes before building
+## In-game verification (never blocking)
+
+Each slice ships a best guess with a runtime fallback and a `/edc probe <topic>` command. The owner runs the probes while testing and pastes the output into #9 (Forever API) and #29 (Retail ranks).
 
 1. **Forever API surface** on interface 16001: `IsResting` and `PLAYER_UPDATE_RESTING`, the bag and reagent-bag APIs (`C_Container` or the legacy functions), the default bag item buttons, the bank events, and the tooltip hooks.
 2. **Character identity on Forever**: there are no realms and names are "First Last". Reuse AGF's name-normalizing approach for the character key.
