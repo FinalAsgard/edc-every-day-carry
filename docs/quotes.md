@@ -1,0 +1,53 @@
+# Moving-out quotes
+
+The quote list the addon ships with (PRD #33). It's the same on every character and can't be edited in game. Build the quote data file from this list: one entry per bullet, with the text before " — " and the attribution after it. A bullet with no " — " has no attribution. The card adds the quotation marks, so the text here has none.
+
+- Some people are gifted with extreme violence towards evil. — Victor Marx
+- The more you sweat in training, the less you bleed in combat. — Richard Marcinko
+- Hoot's Law: No matter how bad things get, you can always make things worse. — Black Hawk Down
+- A good plan violently executed now is better than a perfect plan executed next week. — George S. Patton
+- Accept your circumstances, but never accept your fate. Fight it! — Jocko Willink
+- Excuses will destroy you and take everything that you've ever wanted from you, if you let them. — Jocko Willink
+- We must all suffer from one of two pains: the pain of discipline or the pain of regret. The difference is discipline weighs ounces while regret weighs tons. — Jim Rohn
+- Until such time as the world ends, we will act as though it intends to spin on. — Nick Fury
+- We suffer more often in imagination than in reality. — Seneca
+- No matter what is going on in life, you always have control over your attitude, work ethic, integrity, and discipline.
+- All it takes is all you got.
+- People don't fail, they quit.
+- Don't let the hard days win.
+- Great leadership doesn't quit in the middle of a storm.
+- Quitters never see what could have been.
+- How you do anything is how you do everything.
+- Attach yourself to the effort, not the outcome.
+- Imperfect action is better than inaction.
+- You can make excuses, or you can make things happen, but you can't do both.
+- Discipline is choosing between what you want now and what you want most.
+- Discipline is rooted in the truths that we tell ourselves, while complacency is rooted in the lies we believe.
+- The alternative to discipline is disaster. — Vance Havner
+- Discipline without direction is drudgery. — Donald Whitney
+- The price of neglect is far greater than the cost of discipline. — Zig Ziglar
+- The recipe to build confidence: train, work, study, practice, repeat.
+- Strength doesn't come from what you can do. It comes from overcoming the things you once thought you couldn't.
+- Vision without execution is hallucination.
+- We strive for perfection every day. While we will never achieve perfection, along the way we will discover excellence. — Blue Angels
+- Doubt kills more dreams than failure ever will. — Suzy Kassem
+- Don't limit yourself by doing what is easy. — Mike Greiner
+- Choose today who you will become tomorrow.
+- Do something today that makes you proud of yourself.
+- You will change today. Whether that's for better or for worse is up to you.
+- Six months from now you will either have six months of progress, or six months of excuses.
+- You gotta learn to do the things that are good for you, not just the things that feel good to you.
+- A mistake repeated more than once is a decision.
+- The first mistake is never the one that ruins you. It is the spiral of repeated mistakes that follows. — James Clear
+- There is no disgrace in honest failure. There is disgrace in the fear of failure.
+- We are what we repeatedly do. Excellence, then, is not an act, but a habit. — Will Durant, on Aristotle
+- Small disciplines, when done consistently over time, lead to monumental results. — John C. Maxwell
+- Success is the sum of small efforts, repeated day in and day out. — Robert Collier
+- You will never change your life until you change something you do daily. — Mike Murdock
+- Time isn't the enemy. It's a force. Use it, and it compounds your effort. Waste it, and it erodes what you've built.
+- Speed is only useful if you're going in the right direction.
+- Worrying is like a rocking chair. It gives you something to do, but it doesn't get you anywhere. — Van Wilder
+- We all have obstacles. You know what I consider the worst disability of all? Procrastination and laziness. Give me blindness over that any day of the week. — Richard Turner
+- Conviction says "I must not" and "I should not," but commitment says "I will not."
+- Don't wait until you can't.
+- We have to be reminded more than we need to be taught.
