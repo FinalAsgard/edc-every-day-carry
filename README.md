@@ -28,7 +28,9 @@ In any rested area (a city or an inn) a round crosshair button appears, at login
 - While anything is short or over a limit, the folded button pulses red. Hover it for "N short · M to leave behind", or "Squared away".
 - Drag the button or the window: they share one spot, and **Lock button and window** in Settings pins both.
 - Turn it off with **Button in rested areas** in Settings; `/edc` and the minimap button still work.
-- `/edc probe rest` reports the rest state, zone, the button's state and the last rest events seen.
+- **Opening by itself**: entering a rested area while something is short or over opens the Kit check out of the button a moment later (turn it off with **Open when something's short**; the button pulses instead). Never in combat (it opens when combat ends, if you're still resting and short) or in an instance. After it opens, or you open or close it yourself, it stays shut for 10 minutes, or until you've been away from rest for over 2 minutes. **Sound when it opens by itself** adds a soft sound.
+- **Don't open here**: the Kit check's ⋯ menu excludes this subzone or the whole zone. There it never opens by itself and the button doesn't pulse, but the button still shows. Settings lists the excluded places with remove buttons; they're shared by every character.
+- `/edc probe rest` reports the rest state, zone, the button's state, the auto-open state and the last rest events seen.
 
 ### Your base list
 

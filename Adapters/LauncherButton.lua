@@ -18,6 +18,14 @@ local _, addon = ...
 -- back at once, then the window shrinks away under it. LauncherState decides; this file only gathers the facts and
 -- draws.
 --
+-- Opening by itself: on entering a rested area with something short or
+-- over, and "Open when something's short" on, the Kit check opens out of
+-- the button a moment later (AUTO_DELAY, so the bags have been counted).
+-- AutoOpenPolicy holds the rules: never in combat (it waits for combat to
+-- end), in an instance, in an excluded place, or while suppressed. Any open
+-- or dismissal starts suppression. Best guess for an instance:
+-- IsInInstance; for combat: InCombatLockdown, then UnitAffectingCombat.
+--
 -- Combat: the button and window are plain (not secure) frames, so the game
 -- doesn't restrict showing them in combat. Best guess: the button stays
 -- shown and clicking it opens the window at once.
@@ -36,7 +44,11 @@ local LauncherButton = {
     -- Fading in and out.
     FADE_SECONDS = 0.2,
     EVENT_HISTORY = 6,
-    EVENTS = { "PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" },
+    EVENTS = { "PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
+        "ZONE_CHANGED_INDOORS", "PLAYER_REGEN_ENABLED" },
+    AUTO_DELAY = 1,
+    -- Best guess: a soft open sound present on both clients.
+    SOUND = 839,
 }
 addon.LauncherButton = LauncherButton
 
@@ -44,7 +56,8 @@ local View = {}
 View.__index = View
 
 -- options: environment, settings (SettingsModel), state (CarryState),
--- window (EdcWindow), now (function -> seconds, for the event history)
+-- window (EdcWindow), now (function -> seconds), exclusions (Exclusions
+-- store, optional)
 function LauncherButton.Create(options)
     local view = setmetatable({
         environment = options.environment,
@@ -54,6 +67,7 @@ function LauncherButton.Create(options)
         now = options.now or function()
             return 0
         end,
+        exclusions = options.exclusions,
         putAway = false,
         resting = false,
         events = {},
@@ -61,8 +75,11 @@ function LauncherButton.Create(options)
         alpha = 0,
         targetAlpha = 0,
     }, View)
+    view.policy = addon.AutoOpenPolicy.Create(view.now)
     view.window:SetLauncher(view)
     view.window:OnVisibility(function(shown, reason)
+        -- Opening (by itself or by hand) and dismissing both suppress.
+        view.policy:Suppress()
         if not shown then
             view.folding = false
             if reason == "close" then
@@ -83,6 +100,11 @@ function LauncherButton.Create(options)
     view.state:OnChange(function()
         view:Refresh()
     end)
+    if view.exclusions ~= nil then
+        view.exclusions:OnChange(function()
+            view:Refresh()
+        end)
+    end
     return view
 end
 
@@ -121,11 +143,88 @@ function View:UpdateRest(event)
     while #self.events > LauncherButton.EVENT_HISTORY do
         table.remove(self.events)
     end
-    if resting and not self.resting then
+    local entered = resting and not self.resting
+    if resting ~= self.resting then
+        self.policy:RestChanged(resting)
+    end
+    if entered then
         self.putAway = false
     end
     self.resting = resting
     self:Refresh()
+    if entered then
+        self:After(LauncherButton.AUTO_DELAY, function()
+            self:TryAutoOpen()
+        end)
+    end
+end
+
+function View:After(seconds, callback)
+    local timer = self.environment.C_Timer
+    if type(timer) == "table" and type(timer.After) == "function" then
+        timer.After(seconds, callback)
+    else
+        callback()
+    end
+end
+
+local function call(environment, name, ...)
+    local fn = environment[name]
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, a, b = pcall(fn, ...)
+    if not ok then
+        return nil
+    end
+    return a, b
+end
+
+-- The zone and subzone names, as the game reports them.
+function View:Zone()
+    local zone = call(self.environment, "GetRealZoneText") or call(self.environment, "GetZoneText")
+    local subzone = call(self.environment, "GetSubZoneText")
+    return zone or "", subzone or ""
+end
+
+function View:IsExcluded()
+    if self.exclusions == nil then
+        return false
+    end
+    return self.exclusions:Matches(self:Zone())
+end
+
+function View:InCombat()
+    return call(self.environment, "InCombatLockdown") == true
+        or call(self.environment, "UnitAffectingCombat", "player") == true
+end
+
+function View:InInstance()
+    local inInstance = call(self.environment, "IsInInstance")
+    return inInstance == true
+end
+
+-- Opens the Kit check by itself if the policy allows it now.
+function View:TryAutoOpen()
+    local short, over = self:Counts()
+    local decision = self.policy:Decide({
+        enabled = self.settings:Get("buttonInRestedAreas") == true and self.settings:Get("openWhenShort") == true,
+        resting = self.resting and self:IsResting(),
+        short = short,
+        over = over,
+        windowOpen = self.window:IsShown(),
+        inCombat = self:InCombat(),
+        inInstance = self:InInstance(),
+        excluded = self:IsExcluded(),
+    })
+    if decision ~= "open" or self.button == nil then
+        return decision
+    end
+    self:Open()
+    if self.settings:Get("soundOnAutoOpen") then
+        pcall(self.environment.PlaySound or function() end, LauncherButton.SOUND)
+    end
+    return decision
 end
 
 -- The window may fold into the button only where the button can show.
@@ -150,6 +249,7 @@ function View:Evaluate()
         putAway = self.putAway,
         short = short,
         over = over,
+        excluded = self:IsExcluded(),
     })
 end
 
@@ -213,7 +313,16 @@ function View:Build()
 
     local events = self:CreateFrame("Frame", environment.UIParent)
     events:SetScript("OnEvent", function(_, event)
-        self:UpdateRest(event)
+        if event == "PLAYER_REGEN_ENABLED" then
+            if self.policy.pending then
+                self:TryAutoOpen()
+            end
+        elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
+            -- A new subzone may be excluded (or not): the glow follows.
+            self:Refresh()
+        else
+            self:UpdateRest(event)
+        end
     end)
     self.eventFrame = events
     self:ApplyPosition()
@@ -395,5 +504,12 @@ function View:ProbeLines()
         table.insert(parts, entry.event .. (entry.resting and " (resting)" or " (not resting)"))
     end
     table.insert(lines, "Last rest events: " .. (#parts > 0 and table.concat(parts, ", ") or "none"))
+    local zone, subzone = self:Zone()
+    local until_ = self.policy.suppressedUntil
+    table.insert(lines, "Auto-open: setting " .. tostring(self.settings:Get("openWhenShort"))
+        .. ", suppressed " .. (self.policy:IsSuppressed() and ("for " .. math.floor(until_ - self.now()) .. " s") or "no")
+        .. ", waiting for combat " .. tostring(self.policy.pending)
+        .. ", in instance " .. tostring(self:InInstance())
+        .. ", excluded " .. tostring(self:IsExcluded()) .. " (" .. zone .. " / " .. subzone .. ")")
     return lines
 end

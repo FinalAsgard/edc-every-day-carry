@@ -115,6 +115,20 @@ local function startInterface(database, characterKey, character)
         carry:SetCounts(counts)
     end)
     addon.itemInfo, addon.carry, addon.bagScanner, addon.library = itemInfo, carry, scanner, library
+    -- Places where the Kit check won't open by itself (every character).
+    local exclusions = addon.Exclusions.Create(database.exclusions)
+    addon.exclusions = exclusions
+    local function currentZone()
+        local function text(name)
+            local fn = environment[name]
+            if type(fn) ~= "function" then
+                return nil
+            end
+            local ok, value = pcall(fn)
+            return ok and type(value) == "string" and value or nil
+        end
+        return text("GetRealZoneText") or text("GetZoneText") or "", text("GetSubZoneText") or ""
+    end
 
     local function getCharacterName()
         return characterName
@@ -148,6 +162,8 @@ local function startInterface(database, characterKey, character)
                 state = carry,
                 itemInfo = itemInfo,
                 onNewList = openNewList,
+                exclusions = exclusions,
+                zone = currentZone,
             }),
             base = addon.BaseEditor.Create({
                 environment = environment,
@@ -176,6 +192,7 @@ local function startInterface(database, characterKey, character)
         -- Rarely needed, so it lives at the end of Settings.
         settingsCards = {
             addon.CategorySettings.Create({ environment = environment, state = carry }),
+            addon.ExclusionSettings.Create({ environment = environment, exclusions = exclusions }),
             addon.CharacterSettings.Create({ environment = environment, state = carry }),
         },
     })
@@ -194,6 +211,7 @@ local function startInterface(database, characterKey, character)
         settings = settings,
         state = carry,
         window = window,
+        exclusions = exclusions,
         now = function()
             return client:GetTime()
         end,

@@ -13,6 +13,8 @@ local addon = test.newAddon(
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
     "Core/LauncherState.lua",
+    "Core/AutoOpenPolicy.lua",
+    "Core/Exclusions.lua",
     "Adapters/Theme.lua",
     "Adapters/EdcWindow.lua",
     "Adapters/LauncherButton.lua",
@@ -28,9 +30,31 @@ end
 local function newWorld(options)
     options = options or {}
     local rest = { resting = options.resting == true }
+    local timers = {}
     local environment = FakeFrames.install({
         IsResting = function()
             return rest.resting
+        end,
+        -- Timers wait until a spec runs them.
+        C_Timer = {
+            After = function(_, callback)
+                table.insert(timers, callback)
+            end,
+        },
+        InCombatLockdown = function()
+            return rest.combat == true
+        end,
+        IsInInstance = function()
+            return rest.instance == true
+        end,
+        GetRealZoneText = function()
+            return rest.zone or "Stormwind City"
+        end,
+        GetSubZoneText = function()
+            return rest.subzone or "Trade District"
+        end,
+        PlaySound = function(sound)
+            rest.sounds = (rest.sounds or 0) + 1
         end,
     })
     environment.UIParent.GetCenter = function()
@@ -50,15 +74,22 @@ local function newWorld(options)
         settings = settings,
         model = addon.WindowModel.Create(),
     })
+    local clock = { now = 5000 }
+    local exclusions = addon.Exclusions.Create({})
     local launcher = addon.LauncherButton.Create({
         environment = environment,
         settings = settings,
         state = state,
         window = window,
+        exclusions = exclusions,
+        now = function()
+            return clock.now
+        end,
     })
     launcher:Start()
     return { environment = environment, rest = rest, settings = settings, state = state, window = window,
-        launcher = launcher, button = launcher.button }
+        launcher = launcher, button = launcher.button, timers = timers, clock = clock,
+        exclusions = exclusions }
 end
 
 local function click(widget)
@@ -347,4 +378,117 @@ test.test("the glow is the soft halo texture, sized around the button", function
     local world = newWorld({ resting = true })
     test.assertEqual(addon.Theme.TEXTURES.glow, world.button.glow.texture)
     test.assertEqual(addon.LauncherButton.GLOW_SIZE, world.button.glow.width)
+end)
+
+
+local function runTimers(world)
+    local pending = world.timers
+    local index
+    for index = 1, #pending do
+        local callback = table.remove(pending, 1)
+        callback()
+    end
+end
+
+local function shortWorld(options)
+    options = options or {}
+    options.base = { carry(100, 2) }
+    return newWorld(options)
+end
+
+test.test("entering rest while short opens the Kit check by itself, a moment later", function()
+    local world = shortWorld()
+    setResting(world, true)
+    test.assertFalse(world.window:IsShown(), "not at once: the bags are counted first")
+    runTimers(world)
+    test.assertTrue(world.window:IsShown())
+    test.assertFalse(world.window.model:IsExpanded(), "always the compact Kit check")
+    test.assertEqual(nil, world.rest.sounds, "no sound unless it's on")
+end)
+
+test.test("squared away, it doesn't open; only the button shows", function()
+    local world = newWorld()
+    setResting(world, true)
+    runTimers(world)
+    test.assertFalse(world.window:IsShown())
+    test.assertTrue(world.button:IsShown())
+end)
+
+test.test("with Open when something's short off it never opens by itself; the button glows", function()
+    local world = shortWorld({ saved = { openWhenShort = false } })
+    setResting(world, true)
+    runTimers(world)
+    test.assertFalse(world.window:IsShown())
+    test.assertTrue(world.button.glow:IsShown())
+end)
+
+test.test("in combat it waits, then opens when combat ends if still resting and short", function()
+    local world = shortWorld()
+    world.rest.combat = true
+    setResting(world, true)
+    runTimers(world)
+    test.assertFalse(world.window:IsShown())
+    world.rest.combat = false
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "PLAYER_REGEN_ENABLED")
+    test.assertTrue(world.window:IsShown())
+end)
+
+test.test("never inside an instance", function()
+    local world = shortWorld()
+    world.rest.instance = true
+    setResting(world, true)
+    runTimers(world)
+    test.assertFalse(world.window:IsShown())
+end)
+
+test.test("after a dismissal it stays shut for 10 minutes, or until 2+ minutes away", function()
+    local world = shortWorld()
+    setResting(world, true)
+    runTimers(world)
+    world.window:Hide("close")
+    setResting(world, false)
+    world.clock.now = world.clock.now + 60
+    setResting(world, true)
+    runTimers(world)
+    test.assertFalse(world.window:IsShown(), "1 minute away: still suppressed")
+
+    setResting(world, false)
+    world.clock.now = world.clock.now + 121
+    setResting(world, true)
+    runTimers(world)
+    test.assertTrue(world.window:IsShown(), "over 2 minutes away: it opens again")
+end)
+
+test.test("the sound plays only when it opens by itself, and only when enabled", function()
+    local world = shortWorld({ saved = { soundOnAutoOpen = true } })
+    setResting(world, true)
+    runTimers(world)
+    test.assertEqual(1, world.rest.sounds)
+    world.window:Hide("toggle")
+    world.window:Toggle()
+    test.assertEqual(1, world.rest.sounds, "not for a manual open")
+end)
+
+test.test("in an excluded place: no opening by itself and no glow, but the button shows", function()
+    local world = shortWorld()
+    world.exclusions:Add("Stormwind City", "Trade District")
+    setResting(world, true)
+    runTimers(world)
+    test.assertFalse(world.window:IsShown())
+    test.assertTrue(world.button:IsShown())
+    test.assertFalse(world.button.glow:IsShown())
+
+    world.rest.subzone = "Old Town"
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "ZONE_CHANGED")
+    test.assertTrue(world.button.glow:IsShown(), "the rest of the zone isn't excluded")
+end)
+
+test.test("/edc probe rest reports the auto-open state", function()
+    local world = shortWorld()
+    addon.launcher = world.launcher
+    world.exclusions:Add("Stormwind City", nil)
+    local lines = table.concat(addon.Probes.Rest(world.environment), "\n")
+    test.assertContains(lines, "Auto-open: setting true")
+    test.assertContains(lines, "excluded true (Stormwind City / Trade District)")
+    addon.launcher = nil
 end)

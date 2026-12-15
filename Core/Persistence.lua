@@ -200,6 +200,23 @@ end
 -- The categories as an array of { id, name }, in order, with distinct ids
 -- and names. A missing or damaged list gets the defaults; a player's empty
 -- list stays empty. A bare name (older data) gets a fresh id.
+-- Keeps exclusions with a zone name, and a subzone name or none.
+local function repairExclusions(exclusions)
+    local kept = {}
+    if type(exclusions) ~= "table" then
+        return kept
+    end
+    local index
+    for index = 1, #exclusions do
+        local entry = exclusions[index]
+        if type(entry) == "table" and type(entry.zone) == "string" and entry.zone ~= ""
+            and (entry.subzone == nil or (type(entry.subzone) == "string" and entry.subzone ~= "")) then
+            table.insert(kept, { zone = entry.zone, subzone = entry.subzone })
+        end
+    end
+    return kept
+end
+
 local function repairCategories(categories)
     if type(categories) ~= "table" then
         return defaultCategories()
@@ -248,7 +265,7 @@ function Persistence.Repair(database)
     database.settings = tableOr(database.settings, {})
     database.lists = repairLists(database.lists)
     database.characters = repairCharacters(database.characters)
-    database.exclusions = tableOr(database.exclusions, {})
+    database.exclusions = repairExclusions(database.exclusions)
     database.categories = repairCategories(database.categories)
     return database
 end

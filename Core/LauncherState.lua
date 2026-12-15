@@ -10,6 +10,7 @@ local _, addon = ...
 --   putAway     ✕ closed the window since the last rest entry
 --   short       how many items are short or missing
 --   over        how many items are over a limit
+--   excluded    the player is in an excluded place (no glow there)
 -- Returns { shown, glow, lines }: whether the button shows, whether it
 -- pulses red, and its tooltip lines.
 local LauncherState = {
@@ -42,7 +43,7 @@ function LauncherState.Evaluate(facts)
         and facts.putAway ~= true
     return {
         shown = shown,
-        glow = shown and wrong,
+        glow = shown and wrong and facts.excluded ~= true,
         lines = { LauncherState.TITLE, LauncherState.CountsText(facts.short, facts.over) },
     }
 end

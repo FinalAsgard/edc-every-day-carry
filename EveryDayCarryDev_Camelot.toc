@@ -30,6 +30,8 @@ Core/Library.lua
 Core/ActiveRequirements.lua
 Core/CarryState.lua
 Core/LauncherState.lua
+Core/AutoOpenPolicy.lua
+Core/Exclusions.lua
 Adapters/Theme.lua
 Adapters/BagScanner.lua
 Adapters/ItemInfo.lua
@@ -41,6 +43,7 @@ Adapters/NewListDialog.lua
 Adapters/LibraryBrowser.lua
 Adapters/CategorySettings.lua
 Adapters/CharacterSettings.lua
+Adapters/ExclusionSettings.lua
 Adapters/EdcWindow.lua
 Adapters/LauncherButton.lua
 Adapters/MinimapButton.lua

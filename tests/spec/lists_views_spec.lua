@@ -12,6 +12,7 @@ local addon = test.newAddon(
     "Core/Library.lua",
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
+    "Core/Exclusions.lua",
     "Adapters/Theme.lua",
     "Adapters/ItemInfo.lua",
     "Adapters/ItemTooltip.lua",
@@ -22,6 +23,7 @@ local addon = test.newAddon(
     "Adapters/LibraryBrowser.lua",
     "Adapters/CategorySettings.lua",
     "Adapters/CharacterSettings.lua",
+    "Adapters/ExclusionSettings.lua",
     "Adapters/EdcWindow.lua"
 )
 
@@ -92,8 +94,12 @@ local function newWorld(base)
         world.newListOpened = world.newListOpened + 1
         world.dialog:Show(window.frame)
     end
+    world.place = { zone = "Stormwind City", subzone = "Trade District" }
+    world.exclusions = addon.Exclusions.Create(database.exclusions)
     world.kitCheck = addon.KitCheck.Create({ environment = environment, state = state, itemInfo = itemInfo,
-        onNewList = openNewList })
+        onNewList = openNewList, exclusions = world.exclusions, zone = function()
+            return world.place.zone, world.place.subzone
+        end })
     world.lists = addon.MyLists.Create({ environment = environment, state = state, itemInfo = itemInfo,
         onNewList = openNewList, onAddExisting = function()
             window:ShowPage("library")
@@ -104,6 +110,7 @@ local function newWorld(base)
         end })
     world.categories = addon.CategorySettings.Create({ environment = environment, state = state })
     world.characters = addon.CharacterSettings.Create({ environment = environment, state = state })
+    world.excluded = addon.ExclusionSettings.Create({ environment = environment, exclusions = world.exclusions })
     window = addon.EdcWindow.Create({
         environment = environment,
         settings = addon.SettingsModel.Create({}),
@@ -115,7 +122,7 @@ local function newWorld(base)
             lists = world.lists,
             library = world.browser,
         },
-        settingsCards = { world.categories, world.characters },
+        settingsCards = { world.categories, world.excluded, world.characters },
     })
     world.window = window
     return world
@@ -863,7 +870,7 @@ test.test("Settings sits in two columns: Kit check and Bags left, Window right, 
     local world = newWorld()
     world.window:OpenSettings()
     local frames = world.window.settingsFrames
-    local kitCheck, bags, windowCard, categories, characters = frames[1], frames[2], frames[3], frames[4], frames[5]
+    local kitCheck, bags, windowCard, categories, characters = frames[1], frames[2], frames[3], frames[4], frames[6]
     local width = addon.EdcWindow.CARD_WIDTH + addon.EdcWindow.SETTINGS_GAP
 
     test.assertEqual(20, kitCheck.points[1][4])
@@ -1165,4 +1172,43 @@ test.test("the Base loadout has no category pencil", function()
     world.window:Show()
     world.window:ShowPage("base")
     test.assertEqual(nil, world.window.views.base.subtitleButton)
+end)
+
+
+test.test("the Kit check's ⋯ menu excludes this subzone or the whole zone, by name", function()
+    local world = newWorld()
+    world.window:Show()
+    click(world.kitCheck.placeButton)
+    local items = world.kitCheck.placeMenu.items
+    test.assertEqual("Exclude Trade District", items[1].label.text)
+    test.assertEqual("Exclude all of Stormwind City", items[2].label.text)
+
+    click(items[1])
+    test.assertTrue(world.exclusions:Matches("Stormwind City", "Trade District"))
+    test.assertFalse(world.exclusions:Matches("Stormwind City", "Old Town"))
+    test.assertTrue(items[1].excluded, "checked now")
+    click(items[1])
+    test.assertFalse(world.exclusions:Matches("Stormwind City", "Trade District"), "clicking again removes it")
+
+    world.place.subzone = ""
+    click(world.kitCheck.placeCatcher)
+    click(world.kitCheck.placeButton)
+    test.assertEqual("Exclude all of Stormwind City", items[1].label.text, "no subzone: only the zone")
+    test.assertFalse(items[2]:IsShown())
+end)
+
+test.test("Settings lists the excluded places with remove buttons, shared across characters", function()
+    local world = newWorld()
+    world.exclusions:Add("Stormwind City", "Trade District")
+    world.exclusions:Add("Ironforge", nil)
+    world.window:OpenSettings()
+    local rows = world.excluded.rows
+    test.assertEqual("Trade District, Stormwind City", rows[1].name.text)
+    test.assertEqual("All of Ironforge", rows[2].name.text)
+    test.assertTrue(world.database.exclusions[2].zone == "Ironforge", "saved account-wide")
+
+    click(rows[1].remove)
+    test.assertEqual(1, #world.database.exclusions)
+    test.assertEqual("All of Ironforge", rows[1].name.text)
+    test.assertFalse(rows[2]:IsShown())
 end)

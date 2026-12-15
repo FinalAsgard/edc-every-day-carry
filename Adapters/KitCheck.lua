@@ -21,6 +21,7 @@ local KitCheck = {
     MENU_WIDTH = 260,
     MENU_ROW = 32,
     MENU_HEADING = 24,
+    PLACE_HEADING = "DON'T OPEN HERE BY ITSELF",
 }
 addon.KitCheck = KitCheck
 
@@ -28,13 +29,17 @@ local View = {}
 View.__index = View
 
 -- options: environment, state (CarryState), itemInfo (ItemInfo),
--- onNewList (function: open the New list dialog)
+-- onNewList (function: open the New list dialog), exclusions (Exclusions
+-- store) and zone (function -> zone, subzone) for the "Don't open here"
+-- menu
 function KitCheck.Create(options)
     local view = setmetatable({
         environment = options.environment,
         state = options.state,
         itemInfo = options.itemInfo,
         onNewList = options.onNewList or function() end,
+        exclusions = options.exclusions,
+        zone = options.zone,
         rows = {},
     }, View)
     view.state:OnChange(function()
@@ -96,7 +101,10 @@ function View:BuildListsChip(page)
 
     self.activeNames = Theme.Text(page, "", "regular", 11, "label")
     self.activeNames:SetPoint("LEFT", chip, "RIGHT", 8, 0)
-    self.activeNames:SetPoint("RIGHT", page, "RIGHT", -16, 0)
+    self.activeNames:SetPoint("RIGHT", page, "RIGHT", self.exclusions ~= nil and -44 or -16, 0)
+    if self.exclusions ~= nil then
+        self:BuildPlaceButton(page)
+    end
     self.activeNames:SetJustifyH("LEFT")
     self.activeNames:SetWordWrap(false)
 end
@@ -195,6 +203,130 @@ local function drawCheckbox(box, on)
         box.check:Hide()
     end
 end
+
+-- ⋯ at the end of the chips row: "Don't open here by itself", for this
+-- subzone or the whole zone.
+function View:BuildPlaceButton(page)
+    local button = self:CreateFrame("Button", page)
+    button:SetSize(26, 26)
+    button:SetPoint("TOPRIGHT", page, "TOPRIGHT", -12, 0)
+    button.icon = Theme.Texture(button, "ARTWORK", Theme.TEXTURES.more, "muted")
+    button.icon:SetSize(14, 14)
+    button.icon:SetPoint("CENTER", button, "CENTER", 0, 0)
+    button:SetScript("OnEnter", function()
+        button.icon:SetVertexColor(Theme.Color("text"))
+    end)
+    button:SetScript("OnLeave", function()
+        button.icon:SetVertexColor(Theme.Color("muted"))
+    end)
+    button:SetScript("OnClick", function()
+        self:TogglePlaceMenu()
+    end)
+    self.placeButton = button
+end
+
+function View:BuildPlaceMenu()
+    local catcher = self:CreateFrame("Button", self.environment.UIParent)
+    catcher:SetAllPoints(self.environment.UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:ClosePlaceMenu()
+    end)
+    catcher:Hide()
+    local menu = self:CreateFrame("Frame", catcher)
+    menu:SetWidth(KitCheck.MENU_WIDTH)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:EnableMouse(true)
+    Theme.Fill(menu, "menu")
+    Theme.Border(menu, "iconEdge")
+    menu.heading = Theme.Text(menu, KitCheck.PLACE_HEADING, "semibold", 11, "label")
+    menu.heading:SetPoint("TOPLEFT", menu, "TOPLEFT", 12, -10)
+    menu.items = {}
+    local index
+    for index = 1, 2 do
+        local item = self:MenuButton(menu)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 0, -KitCheck.MENU_HEADING - (index - 1) * KitCheck.MENU_ROW)
+        item:SetPoint("RIGHT", menu, "RIGHT", 0, 0)
+        item:SetScript("OnClick", function()
+            if item.zone == nil then
+                return
+            end
+            if item.excluded then
+                self.exclusions:Remove(item.zone, item.subzone)
+            else
+                self.exclusions:Add(item.zone, item.subzone)
+            end
+            self:FillPlaceMenu()
+        end)
+        menu.items[index] = item
+    end
+    self.placeMenu, self.placeCatcher = menu, catcher
+end
+
+-- "Exclude Trade District" (when there's a subzone), then "Exclude all of
+-- Stormwind City", each checked while excluded.
+function View:FillPlaceMenu()
+    local zone, subzone = "", ""
+    if self.zone ~= nil then
+        zone, subzone = self.zone()
+    end
+    local choices = {}
+    if subzone ~= nil and subzone ~= "" and subzone ~= zone then
+        table.insert(choices, { label = "Exclude " .. subzone, zone = zone, subzone = subzone })
+    end
+    if zone ~= nil and zone ~= "" then
+        table.insert(choices, { label = "Exclude all of " .. zone, zone = zone })
+    end
+    local menu = self.placeMenu
+    local index
+    for index = 1, #menu.items do
+        local item, choice = menu.items[index], choices[index]
+        if choice ~= nil then
+            item.zone, item.subzone = choice.zone, choice.subzone
+            item.excluded = self:IsExcludedEntry(choice.zone, choice.subzone)
+            item.label:SetText(choice.label)
+            drawCheckbox(item.box, item.excluded)
+            item:Show()
+        else
+            item.zone = nil
+            item:Hide()
+        end
+    end
+    menu:SetHeight(KitCheck.MENU_HEADING + #choices * KitCheck.MENU_ROW + 6)
+end
+
+function View:IsExcludedEntry(zone, subzone)
+    local entries = self.exclusions:All()
+    local index
+    for index = 1, #entries do
+        if entries[index].zone == zone and entries[index].subzone == subzone then
+            return true
+        end
+    end
+    return false
+end
+
+function View:TogglePlaceMenu()
+    if self.placeMenu ~= nil and self.placeCatcher:IsShown() then
+        self:ClosePlaceMenu()
+        return
+    end
+    if self.placeMenu == nil then
+        self:BuildPlaceMenu()
+    end
+    self:FillPlaceMenu()
+    self.placeMenu:ClearAllPoints()
+    self.placeMenu:SetPoint("TOPRIGHT", self.placeButton, "BOTTOMRIGHT", 0, -4)
+    self.placeCatcher:Show()
+end
+
+function View:ClosePlaceMenu()
+    if self.placeCatcher ~= nil then
+        self.placeCatcher:Hide()
+    end
+end
+
 
 -- Lays the dropdown out: a heading per category, a row per list.
 function View:FillListsMenu()
