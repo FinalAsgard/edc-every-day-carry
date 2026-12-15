@@ -47,6 +47,8 @@ local Theme = {
         badgeGold = hex("d4a73a", 0.18),
         badgeText = hex("e2b64a"),
         over = hex("ef5a5f"),
+        -- The launcher button's pulse while something is wrong.
+        glow = hex("e24a3f"),
         -- The dashed add box's edge, and a row picked out (a duplicate).
         dashed = hex("4a535c"),
         highlight = hex("5a646e"),

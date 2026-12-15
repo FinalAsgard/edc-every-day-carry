@@ -309,7 +309,7 @@ end
 
 function Probes.Rest(environment)
     local inInstance, instanceType = call(environment.IsInInstance)
-    return {
+    local lines = {
         "IsResting: " .. (type(environment.IsResting) == "function" and text(call(environment.IsResting)) or "missing"),
         "Zone: " .. text(call(environment.GetRealZoneText) or call(environment.GetZoneText)) ..
             ", subzone: " .. text(call(environment.GetSubZoneText)) ..
@@ -320,6 +320,18 @@ function Probes.Rest(environment)
         eventLine(environment, { "PLAYER_UPDATE_RESTING", "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA",
             "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }),
     }
+    -- The launcher button's state, once the interface has started.
+    local launcher = addon.launcher
+    if type(launcher) == "table" and type(launcher.ProbeLines) == "function" then
+        local ok, extra = pcall(launcher.ProbeLines, launcher)
+        if ok and type(extra) == "table" then
+            local index
+            for index = 1, #extra do
+                table.insert(lines, extra[index])
+            end
+        end
+    end
+    return lines
 end
 
 local function frameName(frame)

@@ -1,0 +1,323 @@
+local _, addon = ...
+
+-- The launcher: a round crosshair button that appears in rested areas and
+-- opens the Kit check out of itself. It's drawn like the window's header
+-- icon (gunmetal disc, its edge, the accent crosshair) and sits on the same
+-- saved spot, so the window grows out of it and folds back into it. It is a
+-- plain frame with round textures, not a minimap icon.
+--
+-- It shows on entering any rested area (IsResting and PLAYER_UPDATE_RESTING,
+-- also checked at login, on reload and after a loading screen) and hides
+-- when rest ends, unless the window is open. ✕ on the Kit check puts it away
+-- until the next rest entry. While something is short or over a limit and
+-- the window is folded, it pulses red. LauncherState decides; this file
+-- only gathers the facts and draws.
+--
+-- Combat: the button and window are plain (not secure) frames, so the game
+-- doesn't restrict showing them in combat. Best guess: the button stays
+-- shown and clicking it opens the window at once.
+local Theme = addon.Theme
+local LauncherState = addon.LauncherState
+
+local LauncherButton = {
+    SIZE = 40,
+    -- The red pulse: one slow breath every PULSE_SECONDS, never fully dark.
+    PULSE_SECONDS = 2.4,
+    PULSE_MIN = 0.15,
+    PULSE_MAX = 0.75,
+    EVENT_HISTORY = 6,
+    EVENTS = { "PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" },
+}
+addon.LauncherButton = LauncherButton
+
+local View = {}
+View.__index = View
+
+-- options: environment, settings (SettingsModel), state (CarryState),
+-- window (EdcWindow), now (function -> seconds, for the event history)
+function LauncherButton.Create(options)
+    local view = setmetatable({
+        environment = options.environment,
+        settings = options.settings,
+        state = options.state,
+        window = options.window,
+        now = options.now or function()
+            return 0
+        end,
+        putAway = false,
+        resting = false,
+        events = {},
+        elapsed = 0,
+    }, View)
+    view.window:SetLauncher(view)
+    view.window:OnVisibility(function(shown, reason)
+        if not shown and reason == "close" then
+            view.putAway = true
+        end
+        view:Refresh()
+    end)
+    view.settings:OnChange(function(key)
+        if key == "windowPosition" or key == "windowScale" then
+            if not view.dragging then
+                view:ApplyPosition()
+            end
+        elseif key == "buttonInRestedAreas" or key == "locked" then
+            view:Refresh()
+        end
+    end)
+    view.state:OnChange(function()
+        view:Refresh()
+    end)
+    return view
+end
+
+function View:CreateFrame(frameType, parent, name)
+    return self.environment.CreateFrame(frameType, name, parent)
+end
+
+-- Whether the player is resting. Best guess: IsResting exists on both
+-- clients; without it, never resting (the button then never shows by
+-- itself, and /edc still works).
+function View:IsResting()
+    local isResting = self.environment.IsResting
+    if type(isResting) ~= "function" then
+        return false
+    end
+    local ok, resting = pcall(isResting)
+    return ok and resting == true
+end
+
+-- Listens for rest changes and checks rest now (login and reload).
+function View:Start()
+    local button = self:Build()
+    if button ~= nil then
+        local index
+        for index = 1, #LauncherButton.EVENTS do
+            pcall(self.eventFrame.RegisterEvent, self.eventFrame, LauncherButton.EVENTS[index])
+        end
+    end
+    self:UpdateRest("start")
+end
+
+-- A rest event (or the start): entering rest clears "put away".
+function View:UpdateRest(event)
+    local resting = self:IsResting()
+    table.insert(self.events, 1, { event = event, resting = resting, at = self.now() })
+    while #self.events > LauncherButton.EVENT_HISTORY do
+        table.remove(self.events)
+    end
+    if resting and not self.resting then
+        self.putAway = false
+    end
+    self.resting = resting
+    self:Refresh()
+end
+
+-- The window may fold into the button only where the button can show.
+function View:CanFold()
+    return self.resting and self.settings:Get("buttonInRestedAreas") == true
+end
+
+function View:Counts()
+    local summary = self.state:Summary()
+    return #summary.stillNeed, #summary.leaveBehind
+end
+
+-- LauncherState's verdict for now.
+function View:Evaluate()
+    local short, over = self:Counts()
+    return LauncherState.Evaluate({
+        enabled = self.settings:Get("buttonInRestedAreas") == true,
+        resting = self.resting,
+        windowOpen = self.window:IsShown(),
+        putAway = self.putAway,
+        short = short,
+        over = over,
+    })
+end
+
+function View:Build()
+    if self.button ~= nil then
+        return self.button
+    end
+    local environment = self.environment
+    if type(environment.CreateFrame) ~= "function" then
+        return nil
+    end
+    local button = self:CreateFrame("Button", environment.UIParent, "EveryDayCarryLauncher")
+    button:SetSize(LauncherButton.SIZE, LauncherButton.SIZE)
+    button:SetFrameStrata("HIGH")
+    button:SetClampedToScreen(true)
+    button:SetMovable(true)
+    button:EnableMouse(true)
+    button:RegisterForClicks("LeftButtonUp")
+    button:RegisterForDrag("LeftButton")
+    -- The glow sits behind the disc and spills past it.
+    local glow = Theme.Texture(button, "BACKGROUND", Theme.TEXTURES.circle, "glow")
+    glow:SetDrawLayer("BACKGROUND", -1)
+    glow:SetPoint("CENTER", button, "CENTER", 0, 0)
+    glow:SetSize(LauncherButton.SIZE + 18, LauncherButton.SIZE + 18)
+    glow:Hide()
+    local disc = Theme.Texture(button, "BACKGROUND", Theme.TEXTURES.circle, "surface")
+    disc:SetDrawLayer("BACKGROUND", 1)
+    disc:SetAllPoints(button)
+    local edge = Theme.Texture(button, "BORDER", Theme.TEXTURES.ring, "iconEdge")
+    edge:SetAllPoints(button)
+    local crosshair = Theme.Texture(button, "ARTWORK", Theme.TEXTURES.crosshair, "accent")
+    crosshair:SetSize(22, 22)
+    crosshair:SetPoint("CENTER", button, "CENTER", 0, 0)
+    button.glow, button.edge = glow, edge
+
+    button:SetScript("OnClick", function()
+        self:Open()
+    end)
+    button:SetScript("OnDragStart", function()
+        self:StartDrag()
+    end)
+    button:SetScript("OnDragStop", function()
+        self:StopDrag()
+    end)
+    button:SetScript("OnEnter", function()
+        edge:SetVertexColor(Theme.Color("label"))
+        self:ShowTooltip()
+    end)
+    button:SetScript("OnLeave", function()
+        edge:SetVertexColor(Theme.Color("iconEdge"))
+        self:HideTooltip()
+    end)
+    button:SetScript("OnUpdate", function(_, elapsed)
+        self:Pulse(elapsed)
+    end)
+    button:Hide()
+    self.button = button
+
+    local events = self:CreateFrame("Frame", environment.UIParent)
+    events:SetScript("OnEvent", function(_, event)
+        self:UpdateRest(event)
+    end)
+    self.eventFrame = events
+    self:ApplyPosition()
+    return button
+end
+
+-- Sits on the window's icon spot, at the window's scale.
+function View:ApplyPosition()
+    local button = self.button
+    if button == nil then
+        return
+    end
+    local spot = self.window:IconSpot()
+    local scale = self.settings:Get("windowScale")
+    button:SetScale(scale)
+    button:ClearAllPoints()
+    if spot ~= nil then
+        button:SetPoint("CENTER", self.environment.UIParent, "BOTTOMLEFT", spot.x / scale, spot.y / scale)
+    else
+        button:SetPoint("CENTER", self.environment.UIParent, "CENTER", 0, 0)
+    end
+end
+
+-- Dragging the button moves the window too: they share the saved spot.
+function View:StartDrag()
+    if self.settings:Get("locked") then
+        return
+    end
+    self.dragging = true
+    self.button:StartMoving()
+end
+
+function View:StopDrag()
+    if not self.dragging then
+        return
+    end
+    self.dragging = false
+    local button = self.button
+    button:StopMovingOrSizing()
+    local x, y = button:GetCenter()
+    if type(x) == "number" and type(y) == "number" then
+        local scale = button:GetScale() or 1
+        self.settings:Set("windowPosition", { x = x * scale, y = y * scale })
+    end
+    self:ApplyPosition()
+end
+
+-- Click: the Kit check grows out of the button, and the button hides.
+function View:Open()
+    self:HideTooltip()
+    self.window:OpenFromLauncher()
+end
+
+function View:Refresh()
+    local button = self.button
+    if button == nil then
+        return
+    end
+    local verdict = self:Evaluate()
+    self.verdict = verdict
+    if verdict.shown then
+        button:Show()
+    else
+        button:Hide()
+    end
+    if verdict.glow then
+        button.glow:Show()
+    else
+        button.glow:Hide()
+        self.elapsed = 0
+    end
+    if self.tooltipShown then
+        self:ShowTooltip()
+    end
+end
+
+-- The red pulse: a slow sine between PULSE_MIN and PULSE_MAX alpha.
+function View:Pulse(elapsed)
+    if self.verdict == nil or not self.verdict.glow then
+        return
+    end
+    self.elapsed = (self.elapsed + (elapsed or 0)) % LauncherButton.PULSE_SECONDS
+    local wave = (1 - math.cos(self.elapsed / LauncherButton.PULSE_SECONDS * 2 * math.pi)) / 2
+    self.button.glow:SetAlpha(LauncherButton.PULSE_MIN + (LauncherButton.PULSE_MAX - LauncherButton.PULSE_MIN) * wave)
+end
+
+function View:ShowTooltip()
+    local tooltip = self.environment.GameTooltip
+    if type(tooltip) ~= "table" or self.button == nil then
+        return
+    end
+    local verdict = self.verdict or self:Evaluate()
+    pcall(tooltip.SetOwner, tooltip, self.button, "ANCHOR_RIGHT")
+    pcall(tooltip.SetText, tooltip, verdict.lines[1], 1, 1, 1)
+    pcall(tooltip.AddLine, tooltip, verdict.lines[2], 0.72, 0.75, 0.78)
+    pcall(tooltip.Show, tooltip)
+    self.tooltipShown = true
+end
+
+function View:HideTooltip()
+    self.tooltipShown = false
+    local tooltip = self.environment.GameTooltip
+    if type(tooltip) == "table" and type(tooltip.Hide) == "function" then
+        pcall(tooltip.Hide, tooltip)
+    end
+end
+
+-- `/edc probe rest`: the button's state and the last rest events seen.
+function View:ProbeLines()
+    local verdict = self:Evaluate()
+    local short, over = self:Counts()
+    local lines = {
+        "Launcher: " .. (verdict.shown and "shown" or "hidden") .. (verdict.glow and ", glowing" or "")
+            .. "; setting " .. tostring(self.settings:Get("buttonInRestedAreas"))
+            .. ", resting " .. tostring(self.resting) .. ", put away " .. tostring(self.putAway)
+            .. ", window " .. (self.window:IsShown() and "open" or "folded")
+            .. ", " .. short .. " short, " .. over .. " over",
+    }
+    local parts = {}
+    local index
+    for index = 1, #self.events do
+        local entry = self.events[index]
+        table.insert(parts, entry.event .. (entry.resting and " (resting)" or " (not resting)"))
+    end
+    table.insert(lines, "Last rest events: " .. (#parts > 0 and table.concat(parts, ", ") or "none"))
+    return lines
+end

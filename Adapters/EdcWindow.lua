@@ -6,11 +6,12 @@ local addonName, addon = ...
 --   expanded  a side panel (Base loadout, My lists, Library; Settings and
 --             the version at the bottom) and the selected page
 -- The header starts with the round crosshair icon. The window's saved
--- position is that icon's spot, so the launcher button (#32) can sit exactly
--- on it, and switching views grows the window out from it. ✕ and the icon
--- step down (the expanded window back to the Kit check, the Kit check
--- closed or folded away), and so does Escape. The frame is built the
--- first time it's shown.
+-- position is that icon's spot, so the launcher button (LauncherButton)
+-- sits exactly on it: the window grows out of the button and folds back
+-- into it. ✕ and the icon step down (the expanded window back to the Kit
+-- check; from the Kit check, ✕ closes and puts the button away, the icon
+-- folds into the button), and so does Escape. The frame is built the first
+-- time it's shown.
 local Theme = addon.Theme
 local WindowModel = addon.WindowModel
 local SettingsModel = addon.SettingsModel
@@ -30,6 +31,12 @@ local EdcWindow = {
     FONT_REFRESH_SECONDS = 0.5,
     SETTINGS_GAP = 16,
     SETTINGS_STEP = 40,
+    -- Growing out of the launcher button, and folding back into it.
+    ANIMATION_SECONDS = 0.15,
+    ANIMATION_FROM = 0.1,
+    -- With no saved spot, the window's top-left sits this far from the
+    -- screen's middle (frame units), so the icon is ICON_X/ICON_Y further.
+    DEFAULT_OFFSET = { x = -190, y = 220 },
     PLACEHOLDERS = {
         compact = "Nothing to check yet. Your base list and modifier lists arrive in a later update; ✎ opens the editor.",
         base = "This character's base list arrives in a later update.",
@@ -69,6 +76,7 @@ function EdcWindow.Create(options)
         end,
         frameName = addonName .. "Window",
         views = options.views or {},
+        visibilityListeners = {},
         settingsCards = options.settingsCards or {},
         switches = {},
     }, Window)
@@ -583,8 +591,150 @@ function Window:ApplyPosition()
     if x ~= nil then
         frame:SetPoint("TOPLEFT", self.environment.UIParent, "BOTTOMLEFT", x, y)
     else
-        frame:SetPoint("TOPLEFT", self.environment.UIParent, "CENTER", -EdcWindow.COMPACT.width / 2, 220)
+        frame:SetPoint("TOPLEFT", self.environment.UIParent, "CENTER", EdcWindow.DEFAULT_OFFSET.x,
+            EdcWindow.DEFAULT_OFFSET.y)
     end
+end
+
+-- The icon's spot in screen units: the saved one, or where the window opens
+-- with none saved. The launcher button sits here. Nil when the screen's size
+-- isn't known.
+function Window:IconSpot()
+    local saved = self.settings:Get("windowPosition")
+    if type(saved) == "table" then
+        return { x = saved.x, y = saved.y }
+    end
+    local parent = self.environment.UIParent
+    local x, y
+    if type(parent) == "table" and type(parent.GetCenter) == "function" then
+        x, y = parent:GetCenter()
+    end
+    if type(x) ~= "number" or type(y) ~= "number" then
+        return nil
+    end
+    local scale = self.settings:Get("windowScale")
+    return {
+        x = x + (EdcWindow.DEFAULT_OFFSET.x + WindowModel.ICON_X) * scale,
+        y = y + (EdcWindow.DEFAULT_OFFSET.y - WindowModel.ICON_Y) * scale,
+    }
+end
+
+-- listener(shown, reason) runs whenever the window shows or hides. Reasons
+-- for hiding: "close" (✕ or Escape on the Kit check: the launcher button is
+-- put away until the next rested area), "fold" (the icon: back into the
+-- button), or "toggle" (/edc, the minimap button).
+function Window:OnVisibility(listener)
+    table.insert(self.visibilityListeners, listener)
+end
+
+function Window:NotifyVisibility(shown, reason)
+    local index
+    for index = 1, #self.visibilityListeners do
+        self.visibilityListeners[index](shown, reason)
+    end
+end
+
+-- The launcher button, which the icon folds into (see LauncherButton).
+function Window:SetLauncher(launcher)
+    self.launcher = launcher
+end
+
+-- Sets a Scale animation's start and end, whichever names the client has.
+local function setScale(animation, from, to)
+    if type(animation.SetScaleFrom) == "function" then
+        animation:SetScaleFrom(from, from)
+        animation:SetScaleTo(to, to)
+    elseif type(animation.SetFromScale) == "function" then
+        animation:SetFromScale(from, from)
+        animation:SetToScale(to, to)
+    else
+        -- Best guess for an older client: a relative scale.
+        animation:SetScale(to / from, to / from)
+    end
+end
+
+-- The grow/fold animation: scale and fade anchored at the round icon, so
+-- the window opens out of the launcher button and folds back into it. Nil
+-- when the client has no animation groups (the window then just shows or
+-- hides).
+function Window:Animation()
+    if self.animation ~= nil then
+        return self.animation
+    end
+    local frame = self.frame
+    if frame == nil or type(frame.CreateAnimationGroup) ~= "function" then
+        return nil
+    end
+    local ok, group = pcall(frame.CreateAnimationGroup, frame)
+    if not ok or type(group) ~= "table" then
+        return nil
+    end
+    local built = pcall(function()
+        group.scale = group:CreateAnimation("Scale")
+        group.scale:SetDuration(EdcWindow.ANIMATION_SECONDS)
+        group.scale:SetOrigin("TOPLEFT", WindowModel.ICON_X, -WindowModel.ICON_Y)
+        group.alpha = group:CreateAnimation("Alpha")
+        group.alpha:SetDuration(EdcWindow.ANIMATION_SECONDS)
+    end)
+    if not built then
+        return nil
+    end
+    group:SetScript("OnFinished", function()
+        local done = self.animationDone
+        self.animationDone = nil
+        if done ~= nil then
+            done()
+        end
+    end)
+    self.animation = group
+    return group
+end
+
+-- Plays the animation growing (true) or folding (false), then `done`. With
+-- no animation, `done` runs at once.
+function Window:Animate(grow, done)
+    local group = self:Animation()
+    if group == nil then
+        if done ~= nil then
+            done()
+        end
+        return
+    end
+    local small, full = EdcWindow.ANIMATION_FROM, 1
+    local ok = pcall(function()
+        group:Stop()
+        setScale(group.scale, grow and small or full, grow and full or small)
+        group.alpha:SetFromAlpha(grow and 0 or 1)
+        group.alpha:SetToAlpha(grow and 1 or 0)
+    end)
+    if not ok then
+        if done ~= nil then
+            done()
+        end
+        return
+    end
+    self.animationDone = done
+    group:Play()
+end
+
+-- The launcher button was clicked: the Kit check grows out of it.
+function Window:OpenFromLauncher()
+    self.model:ShowCompact()
+    if not self:Show() then
+        return false
+    end
+    self:Animate(true)
+    return true
+end
+
+-- The icon on the Kit check: back into the launcher button.
+function Window:Fold()
+    if not self:IsShown() then
+        return
+    end
+    self:Animate(false, function()
+        self:Hide("fold")
+    end)
 end
 
 function Window:ApplyScale()
@@ -682,6 +832,9 @@ function Window:OnSettingChanged(key)
     end
     if key == "windowScale" then
         self:ApplyScale()
+    elseif key == "windowPosition" and not self.dragging then
+        -- The launcher button was dragged: follow it.
+        self:ApplyPosition()
     end
     self:RefreshSettings()
 end
@@ -697,8 +850,12 @@ function Window:Show()
     local ok, text = pcall(self.subtitleOf)
     self.subtitleText = ok and type(text) == "string" and text or ""
     self:Refresh()
+    local wasShown = self.frame:IsShown() == true
     self.frame:Show()
     self:SyncEscape()
+    if not wasShown then
+        self:NotifyVisibility(true)
+    end
     return true
 end
 
@@ -749,10 +906,15 @@ function Window:SyncEscape()
     self.syncingEscape = false
 end
 
-function Window:Hide()
+-- Hides the window; `reason` as for OnVisibility (default "toggle").
+function Window:Hide(reason)
     if self.frame ~= nil then
+        local wasShown = self.frame:IsShown() == true
         self.frame:Hide()
         self:SyncEscape()
+        if wasShown then
+            self:NotifyVisibility(false, reason or "toggle")
+        end
     end
 end
 
@@ -768,25 +930,27 @@ function Window:Toggle()
 end
 
 -- ✕: from the expanded window back to the Kit check; from the Kit check,
--- closed.
+-- closed, and the launcher button put away until the next rested area.
 function Window:Close()
     if self.model:IsExpanded() then
         self.model:ShowCompact()
         self:Refresh()
     else
-        self:Hide()
+        self:Hide("close")
     end
 end
 
 -- The round crosshair icon steps down: an expanded page goes back to the
--- Kit check, and the Kit check folds away. Until the launcher button (#32)
--- exists, folding just closes the window.
+-- Kit check, and the Kit check folds into the launcher button. Outside a
+-- rested area (no button to fold into), folding just closes the window.
 function Window:StepDown()
     if self.model:IsExpanded() then
         self.model:ShowCompact()
         self:Refresh()
+    elseif self.launcher ~= nil and self.launcher:CanFold() then
+        self:Fold()
     else
-        self:Hide()
+        self:Hide("fold")
     end
 end
 

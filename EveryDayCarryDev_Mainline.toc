@@ -29,6 +29,7 @@ Core/CarrySummary.lua
 Core/Library.lua
 Core/ActiveRequirements.lua
 Core/CarryState.lua
+Core/LauncherState.lua
 Adapters/Theme.lua
 Adapters/BagScanner.lua
 Adapters/ItemInfo.lua
@@ -41,6 +42,7 @@ Adapters/LibraryBrowser.lua
 Adapters/CategorySettings.lua
 Adapters/CharacterSettings.lua
 Adapters/EdcWindow.lua
+Adapters/LauncherButton.lua
 Adapters/MinimapButton.lua
 Adapters/AddonOptions.lua
 Adapters/Probes.lua

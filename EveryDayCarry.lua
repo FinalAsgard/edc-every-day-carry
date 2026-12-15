@@ -188,6 +188,17 @@ local function startInterface(database, characterKey, character)
         openSettings = openSettings,
     })
     addon.minimapButton:Start()
+    -- The round button in rested areas, which the Kit check opens out of.
+    addon.launcher = addon.LauncherButton.Create({
+        environment = environment,
+        settings = settings,
+        state = carry,
+        window = window,
+        now = function()
+            return client:GetTime()
+        end,
+    })
+    addon.launcher:Start()
     addon.addonOptions = addon.AddonOptions.Create({ environment = environment, open = openSettings })
     addon.addonOptions:Register()
 end

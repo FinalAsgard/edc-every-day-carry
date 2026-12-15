@@ -6,7 +6,7 @@ A World of Warcraft add-on for **WoW Forever** and **WoW Retail** that makes sur
 - When you enter a city or an inn, a small window shows what you're still short of and what you should leave behind.
 - Items you track get an outline in your bags: **gold** when on target, **blue** when short, **red** for the extra stacks to bank or sell.
 
-Status: each character's base list and the Kit check work. Modifier lists, opening by itself in rested areas, bag outlines and bank hints come next. See [docs/design.md](docs/design.md) for the full design.
+Status: each character's base list, modifier lists, the Kit check and the button in rested areas work. Opening by itself when something's short, bag outlines and bank hints come next. See [docs/design.md](docs/design.md) for the full design.
 
 ## Using it
 
@@ -20,6 +20,15 @@ Status: each character's base list and the Kit check work. Modifier lists, openi
 The minimap button opens and closes the window (left-click) or opens Settings (right-click). Every setting lives on the window's Settings page; the game's AddOns options only hold a button that opens it.
 
 In the window, ✎ switches between the compact Kit check and the expanded editor. Drag the window by its header or its round crosshair icon; it reopens in the same place. Drag the bottom-right corner to make it bigger or smaller. ✕, Escape and the crosshair icon step down: the editor or Settings goes back to the Kit check, and the Kit check closes.
+
+### The button in rested areas
+
+In any rested area (a city or an inn) a round crosshair button appears, at login, after a reload or hearth, or when you walk in. Click it and the Kit check grows out of it, its round icon right where the button was; click that icon to fold the window back into the button. Outside rested areas the icon just closes the window. ✕ (and Escape) on the Kit check puts the button away until your next rested area.
+
+- While anything is short or over a limit, the folded button pulses red. Hover it for "N short · M to leave behind", or "Squared away".
+- Drag the button or the window: they share one spot, and **Lock button and window** in Settings pins both.
+- Turn it off with **Button in rested areas** in Settings; `/edc` and the minimap button still work.
+- `/edc probe rest` reports the rest state, zone, the button's state and the last rest events seen.
 
 ### Your base list
 
