@@ -496,6 +496,7 @@ test.test("the browser lists every list by name with category, item count and us
     test.assertEqual("Not used", browserRow(world, "Ahn'Qiraj").used.text)
     test.assertTrue(browserRow(world, "Molten Core").linkedMark:IsShown(), "already linked here")
     test.assertTrue(browserRow(world, "Fishing").linkButton:IsShown())
+    test.assertEqual("Add to My lists", browserRow(world, "Fishing").linkButton.label.text)
 end)
 
 test.test("Link adds the list to this character, then shows Linked", function()

@@ -4,8 +4,9 @@ local _, addon = ...
 -- every modifier list on the account, by name, with category filter tabs
 -- (All, then the player's categories). Each row shows the list's name,
 -- category and item count, the characters that use it (or "Not used"),
--- and Link, or Linked when this character already has it. Linking is a
--- link, not a copy. My lists' "Add existing" opens this page.
+-- and "Add to My lists", or Linked when this character already has it.
+-- Adding links the list, never copies it. My lists' "Add existing" opens
+-- this page.
 local Theme = addon.Theme
 
 local LibraryBrowser = {
@@ -177,21 +178,21 @@ function View:Row(index)
     Theme.Border(row, "divider")
     row.title = Theme.Text(row, "", "semibold", 12, "text")
     row.title:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -8)
-    row.title:SetPoint("RIGHT", row, "RIGHT", -110, 0)
+    row.title:SetPoint("RIGHT", row, "RIGHT", -150, 0)
     row.title:SetJustifyH("LEFT")
     row.title:SetWordWrap(false)
     row.used = Theme.Text(row, "", "regular", 11, "muted")
     row.used:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -4)
-    row.used:SetPoint("RIGHT", row, "RIGHT", -110, 0)
+    row.used:SetPoint("RIGHT", row, "RIGHT", -150, 0)
     row.used:SetJustifyH("LEFT")
     row.used:SetWordWrap(false)
 
     local link = self:CreateFrame("Button", row)
-    link:SetSize(64, 28)
+    link:SetSize(128, 28)
     link:SetPoint("RIGHT", row, "RIGHT", -8, 0)
     Theme.Fill(link, "raised")
     Theme.Border(link, "dash")
-    link.label = Theme.Text(link, "Link", "semibold", 12, "text")
+    link.label = Theme.Text(link, "Add to My lists", "semibold", 12, "text")
     link.label:SetPoint("CENTER", link, "CENTER", 0, 0)
     link:SetScript("OnClick", function()
         if row.listId ~= nil then
