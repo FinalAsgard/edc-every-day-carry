@@ -41,7 +41,9 @@ end
 local function button(self, parent, label, fill, edge, width)
     local b = self:CreateFrame("Button", parent)
     b:SetSize(width, 34)
-    Theme.Fill(b, fill)
+    if fill ~= nil then
+        Theme.Fill(b, fill)
+    end
     if edge ~= nil then
         Theme.Border(b, edge)
     end
@@ -106,7 +108,8 @@ function Dialog:Build()
     self.note:SetPoint("RIGHT", frame, "RIGHT", -pad, 0)
     self.note:SetJustifyH("LEFT")
 
-    self.createButton = button(self, frame, "Create", "accent", nil, 80)
+    self.createButton = button(self, frame, "Create", nil, nil, 80)
+    Theme.Primary(self.createButton, self.createButton.label)
     self.createButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -pad, pad)
     self.createButton:SetScript("OnClick", function()
         self:Submit()

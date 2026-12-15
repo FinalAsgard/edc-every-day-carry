@@ -823,21 +823,27 @@ function View:AcceptDrops(frame, drop)
     end)
 end
 
--- The Undo notice at the bottom of the page, over the hint.
+-- The Undo notice: a pop-up at the top of the page, over the heading, with
+-- a primary Undo button.
 function View:BuildNotice(page)
     local notice = self:CreateFrame("Frame", page)
-    notice:SetHeight(30)
-    notice:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 20, 6)
-    notice:SetPoint("RIGHT", page, "RIGHT", -20, 0)
-    Theme.Fill(notice, "toast")
-    Theme.Border(notice, "border")
+    notice:SetSize(460, 40)
+    notice:SetPoint("TOP", page, "TOP", 0, -10)
+    notice:SetFrameStrata("DIALOG")
+    notice:EnableMouse(true)
+    Theme.Fill(notice, "menu")
+    Theme.Border(notice, "highlight")
     notice.text = Theme.Text(notice, "", "regular", 12, "text")
-    notice.text:SetPoint("LEFT", notice, "LEFT", 12, 0)
+    notice.text:SetPoint("LEFT", notice, "LEFT", 14, 0)
+    notice.text:SetPoint("RIGHT", notice, "RIGHT", -88, 0)
+    notice.text:SetJustifyH("LEFT")
+    notice.text:SetWordWrap(false)
     local undo = self:CreateFrame("Button", notice)
-    undo:SetSize(60, 24)
+    undo:SetSize(68, 28)
     undo:SetPoint("RIGHT", notice, "RIGHT", -6, 0)
     undo.label = Theme.Text(undo, "Undo", "semibold", 12, "text")
     undo.label:SetPoint("CENTER", undo, "CENTER", 0, 0)
+    Theme.Primary(undo, undo.label)
     undo:SetScript("OnClick", function()
         self:HideNotice()
         self:Target():Undo()
@@ -855,7 +861,6 @@ function View:Notice(text)
     end
     notice.text:SetText(text)
     notice:Show()
-    self.hint:Hide()
     self.noticeSerial = (self.noticeSerial or 0) + 1
     local serial = self.noticeSerial
     self:After(BaseEditor.NOTICE_SECONDS, function()
@@ -868,7 +873,6 @@ end
 function View:HideNotice()
     if self.notice ~= nil then
         self.notice:Hide()
-        self.hint:Show()
     end
 end
 
@@ -896,12 +900,15 @@ function View:BuildConfirm(page)
         local b = self:CreateFrame("Button", confirm)
         b:SetSize(84, 28)
         b:SetPoint("BOTTOMRIGHT", confirm, "BOTTOMRIGHT", x, 14)
-        Theme.Fill(b, fill)
+        if fill ~= nil then
+            Theme.Fill(b, fill)
+        end
         b.label = Theme.Text(b, label, "semibold", 12, "text")
         b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
         return b
     end
-    confirm.clear = button("Clear", "accent", -14)
+    confirm.clear = button("Clear", nil, -14)
+    Theme.Primary(confirm.clear, confirm.clear.label)
     confirm.cancel = button("Cancel", "raised", -104)
     confirm.clear:SetScript("OnClick", function()
         confirm:Hide()

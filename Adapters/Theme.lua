@@ -33,6 +33,12 @@ local Theme = {
         faint = hex("6b7480"),
         dash = hex("4a535c"),
         accent = hex("b8402f"),
+        -- Primary buttons (Undo, Create, Clear): the accent, deeper, so it
+        -- reads as a button rather than a warning; hovering brightens it to
+        -- the accent.
+        primary = hex("9a3426"),
+        primaryHover = hex("b8402f"),
+        onPrimary = hex("ffffff"),
         -- Item states, as the canvas draws them: short counts in blue, on
         -- target in gold, over a limit in red.
         short = hex("5aa9f2"),
@@ -152,6 +158,20 @@ function Theme.ClampScroll(scroll, contentHeight, viewHeight)
         scroll.offset = offset
         scroll:SetVerticalScroll(offset)
     end
+end
+
+-- Makes `button` a primary button: deep red fill, white `label`, brighter
+-- while hovered. Returns the fill.
+function Theme.Primary(button, label)
+    local fill = Theme.Fill(button, "primary")
+    label:SetTextColor(Theme.Color("onPrimary"))
+    button:SetScript("OnEnter", function()
+        fill:SetVertexColor(Theme.Color("primaryHover"))
+    end)
+    button:SetScript("OnLeave", function()
+        fill:SetVertexColor(Theme.Color("primary"))
+    end)
+    return fill
 end
 
 -- A font string on `frame`.

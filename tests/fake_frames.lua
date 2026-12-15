@@ -78,6 +78,10 @@ function methods:SetHeight(height)
     self.height = height
 end
 
+function methods:SetFrameStrata(strata)
+    self.strata = strata
+end
+
 function methods:SetScale(scale)
     self.scale = scale
 end
