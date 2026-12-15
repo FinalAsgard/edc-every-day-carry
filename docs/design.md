@@ -79,24 +79,32 @@ For each item, across the base list plus every active modifier:
 |---|---|
 | On target | minimum ≤ carried ≤ maximum |
 | Short | 0 < carried < minimum (Carry only) |
-| Missing | carried = 0 and minimum > 0 (popup only; nothing to outline) |
+| Missing | carried = 0 and minimum > 0 (Kit check only; nothing to outline) |
 | Over | carried > maximum |
 
-## Popup (compact view)
+## Launcher button
 
-- It opens automatically on **entering any rested area** (`IsResting()` and `PLAYER_UPDATE_RESTING`), including logging in there. There is no list of cities.
-- It opens **even when nothing is short**, showing "All set ✓".
-- It never opens in combat; it waits until combat ends.
-- **Suppression**: after it shows or is dismissed, it won't open automatically again for 10 minutes, or until the player has been out of rested areas for more than 2 minutes, whichever comes first. The manual commands always open it.
+- A **round button** with the crosshair icon (gunmetal fill, accent crosshair), the same size and look as the Kit check's header icon.
+- It **appears on entering any rested area** (`IsResting()` and `PLAYER_UPDATE_RESTING`), including logging in there, and leaves when you leave rest. There is no list of cities.
+- **Clicking it opens the Kit check from the button.** The window is anchored so that its round header icon sits exactly where the button was, and it grows out from there. Clicking the header icon folds the window back into the button. ✕ and "Moving out" close the window and put the button away until the next rested area.
+- Outside rested areas, the window can still be opened with `/edc`, `/everydaycarry` or the minimap button. Folding it there just closes it.
+- It can be dragged; the window follows it. The position is saved, and "Lock button and window" pins both.
+- **Red glow**: while something is short or over a limit and the window is folded, the button pulses red slowly (about 2.4 s a cycle). Its tooltip says "EDC – Kit check" and "4 short · 2 to leave behind". When nothing is wrong there is no glow.
+
+## Kit check (compact view)
+
+- **Opening by itself**: on entering a rested area, if something is short or over a limit and **"Open when something's short"** is on, the window opens from the button. When it is off, the button glows instead. When nothing is wrong, only the button appears; clicking it shows "Squared away".
+- It never opens by itself in combat; it waits until combat ends.
+- **Suppression**: after it opens by itself or is dismissed, it won't open by itself again for 10 minutes, or until the player has been out of rested areas for more than 2 minutes, whichever comes first. The button still appears and glows. Clicking the button and the commands always open it.
 - **Contents**:
   - The header: **Base** (always on), then one **Lists** dropdown with a count badge (gray at 0, gold at 1+) and the active list names beside it. The dropdown lists this character's lists under category headings, with checkboxes, and ends with "New list…".
   - **Still need**: missing and short Carry items, as `have / need`, with the bank hint.
   - **Leave behind**: Limit items over their limit, such as "Peacebloom 12 (limit 0)". Over-carrying a Carry item is not shown here, only as a bag outline.
-- **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". Exclusions are account-wide and can be removed in settings.
+- **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". In an excluded place the window doesn't open by itself and the button doesn't glow; the button still appears. Exclusions are account-wide and can be removed in settings.
 - `/edc`, `/everydaycarry` and the minimap button open the window at any time.
 
 ```
-┌ EDC ─────────────────────────── ✕ ┐
+┌ (⌖) EDC – Kit check ─────────── ✕ ┐
 │ Base ● Healer ● Molten Core ○  ✎  │
 ├───────────────────────────────────┤
 │ STILL NEED                        │
@@ -111,7 +119,7 @@ For each item, across the base list plus every active modifier:
 
 ## Editor (expanded view)
 
-There is **one window with two views**. ✎ expands the popup in place into the editor: the lists sit on the left, and the selected list's **Carry** and **Limit** sections on the right. A row shows the icon, the name, a count box, the mode toggle, flag tags ("N+", "any rank") and a remove button.
+There is **one window with two views**. ✎ expands the Kit check in place into the editor: the lists sit on the left, and the selected list's **Carry** and **Limit** sections on the right. A row shows the icon, the name, a count box, the mode toggle, flag tags ("N+", "any rank") and a remove button.
 
 ## Bag outlines (default Blizzard bags only in v1)
 
@@ -126,13 +134,14 @@ There is **one window with two views**. ✎ expands the popup in place into the 
 
 | Setting | Default |
 |---|---|
-| Open automatically in rested areas | On |
+| Button in rested areas | On |
+| Open when something's short (off: the button glows instead) | On |
 | Excluded locations (a list, each removable) | Empty |
 | Bag outlines | On |
 | −/+ corner markers | On |
-| Popup sound | Off |
+| Sound when it opens by itself | Off |
 | Minimap button | Shown |
-| Window: position remembered, scale slider, lock | Unlocked, 100% |
+| Button and window: position remembered (they move together), scale slider, lock | Unlocked, 100% |
 
 Settings live only in the EDC window (Settings in the side panel, or ⚙ in the compact view). WoW's AddOns options panel holds just a button that opens them. Settings also hold the **List categories** card.
 
