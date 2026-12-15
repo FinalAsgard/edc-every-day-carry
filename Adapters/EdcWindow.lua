@@ -373,6 +373,11 @@ function Window:Build()
     frame:SetScript("OnDragStop", function()
         self:StopDrag()
     end)
+    -- Closing mid-drag (Escape) skips OnDragStop; end the drag here so the
+    -- frame stops moving and the spot is saved.
+    frame:SetScript("OnHide", function()
+        self:StopDrag()
+    end)
     Theme.Fill(frame, "background")
     local sweep = Theme.Texture(frame, "BACKGROUND", Theme.TEXTURES.sweep, "sweep")
     sweep:SetAllPoints(frame)

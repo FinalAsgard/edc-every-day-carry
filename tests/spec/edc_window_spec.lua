@@ -155,6 +155,19 @@ test.test("dragging saves the icon's spot", function()
     test.assertFalse(window.frame.moving)
 end)
 
+test.test("closing the window mid-drag ends the drag and saves the spot", function()
+    local window, _, settings = newWindow()
+    window:Show()
+
+    window.frame.scripts.OnDragStart(window.frame)
+    window.frame.left, window.frame.top = 200, 600
+    window.frame.scripts.OnHide(window.frame)
+
+    test.assertFalse(window.frame.moving)
+    test.assertEqual(230, settings:Get("windowPosition").x)
+    test.assertEqual(570, settings:Get("windowPosition").y)
+end)
+
 test.test("a locked window can't be dragged", function()
     local window, _, settings = newWindow({ locked = true })
     window:Show()
