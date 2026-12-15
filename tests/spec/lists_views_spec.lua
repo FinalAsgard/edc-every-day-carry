@@ -20,6 +20,7 @@ local addon = test.newAddon(
     "Adapters/MyLists.lua",
     "Adapters/NewListDialog.lua",
     "Adapters/LibraryBrowser.lua",
+    "Adapters/CharacterSettings.lua",
     "Adapters/EdcWindow.lua"
 )
 
@@ -100,6 +101,7 @@ local function newWorld(base)
         onCopied = function(id)
             window:EditList(id)
         end })
+    world.characters = addon.CharacterSettings.Create({ environment = environment, state = state })
     window = addon.EdcWindow.Create({
         environment = environment,
         settings = addon.SettingsModel.Create({}),
@@ -111,6 +113,7 @@ local function newWorld(base)
             lists = world.lists,
             library = world.browser,
         },
+        settingsCards = { world.characters },
     })
     world.window = window
     return world
@@ -821,22 +824,28 @@ test.test("Delete in the library asks first, naming every user, then removes it 
     test.assertContains(texts(world), "No lists in the library yet.")
 end)
 
-test.test("the library lists characters with Forget, never for the one playing now", function()
+test.test("Settings lists characters with Forget, never for the one playing now; the library doesn't", function()
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3")
     openLibrary(world)
+    test.assertEqual(nil, string.find(texts(world), "CHARACTERS", 1, true), "not up front in the library")
+    world.window:OpenSettings()
     test.assertContains(texts(world), "CHARACTERS")
-    local rows = world.browser.characterRows
+    local rows = world.characters.rows
     test.assertEqual("Aria", rows[1].name.text)
     test.assertFalse(rows[1].forget:IsShown())
     test.assertTrue(rows[1].playing:IsShown())
     test.assertEqual("Brin Hollowmere", rows[2].name.text)
 
     click(rows[2].forget)
-    test.assertEqual("Forget Brin Hollowmere?", world.browser.confirm.title.text)
-    click(world.browser.confirm.ok)
+    test.assertEqual("Forget Brin Hollowmere?", world.characters.confirm.title.text)
+    click(world.characters.confirm.cancel)
+    test.assertTrue(world.database.characters.bryn ~= nil, "Cancel keeps it")
+    click(rows[2].forget)
+    click(world.characters.confirm.ok)
 
     test.assertEqual(nil, world.database.characters.bryn)
-    test.assertEqual("Not used", browserRow(world, "Molten Core").used.text)
     test.assertFalse(rows[2]:IsShown())
+    openLibrary(world)
+    test.assertEqual("Not used", browserRow(world, "Molten Core").used.text)
 end)

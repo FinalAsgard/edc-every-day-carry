@@ -46,7 +46,7 @@ Some days need more than the base list: a dungeon as a healer, a raid, an herb r
 - **Switch lists on and off** with the switches on My lists, or the checkboxes in the Kit check's Lists dropdown. Each character has its own switches, and a list stays on until you switch it off. The Lists chip counts the lists that are on (gold once one is) and names them beside it.
 - **Rename, move or stop using a list**: right-click it on My lists. Rename and Change category apply on every character using it; Stop using takes it off this character only, and the library keeps it ("Not used" if nobody has it).
 - **Delete a list everywhere** with the bin on its Library row: it asks first, naming every character that uses it.
-- **Forget a character** you no longer play from the Characters section at the bottom of the Library. Its saved data and its place on every list go; its lists stay. The character you're playing can't be forgotten.
+- **Forget a character** you no longer play from the Characters card at the end of Settings. Its saved data and its place on every list go; its lists stay. The character you're playing can't be forgotten.
 - **Remove a list** from the Lists dropdown: the bin deletes a list only this character uses (it asks first); on a list other characters share, ✕ stops using it here and they keep it.
 - **How lists combine**: for each item, you need the highest Carry count of the base list and every list that's on (not the sum), and may carry up to the highest count of any of them, Carry or Limit. If any of them allows extras, there's no limit. So a list can only add needs or loosen limits, never tighten them: "Limit Peacebloom 40" on an herb-run list lifts the base list's "Never". Each Kit check row names the list that decided it.
 

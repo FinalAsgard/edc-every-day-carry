@@ -29,6 +29,7 @@ local MANIFEST_FILES = {
     "Adapters/MyLists.lua",
     "Adapters/NewListDialog.lua",
     "Adapters/LibraryBrowser.lua",
+    "Adapters/CharacterSettings.lua",
     "Adapters/EdcWindow.lua",
     "Adapters/MinimapButton.lua",
     "Adapters/AddonOptions.lua",

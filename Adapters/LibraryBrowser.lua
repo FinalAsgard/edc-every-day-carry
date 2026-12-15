@@ -8,10 +8,8 @@ local _, addon = ...
 -- character using it; "Using" once this character does) and "Make a copy"
 -- (a list of its own on My lists, unlinked). A short tooltip says which is
 -- which. A bin deletes a list from the library and every character, after
--- a confirmation naming everyone using it. Below the lists, Characters names
--- every saved character with Forget (never the one playing now), which
--- removes its data and its place on every list. My lists' "Add existing"
--- opens this page.
+-- a confirmation naming everyone using it. My lists' "Add existing" opens
+-- this page. (Forgetting a character is on the Settings page.)
 local Theme = addon.Theme
 
 local LibraryBrowser = {
@@ -27,11 +25,6 @@ local LibraryBrowser = {
     USE_TIP = "Share this list. Edits change it for every character using it.",
     COPY_TIP = "Copy it to My lists. Edits change only your copy.",
     DELETE_TIP = "Delete this list from every character.",
-    CHARACTERS = "Characters",
-    CHARACTER_HEIGHT = 34,
-    SECTION_GAP = 18,
-    HEADING_HEIGHT = 24,
-    PLAYING = "Playing now",
 }
 addon.LibraryBrowser = LibraryBrowser
 
@@ -46,7 +39,6 @@ function LibraryBrowser.Create(options)
         state = options.state,
         onCopied = options.onCopied or function() end,
         rows = {},
-        characterRows = {},
         tabs = {},
         filter = nil,
     }, View)
@@ -97,7 +89,6 @@ function View:Build(parent)
     self.scroll, self.list = scroll, list
     self.empty = Theme.Text(list, "", "regular", 12, "muted")
     self.empty:SetPoint("TOPLEFT", list, "TOPLEFT", 0, 0)
-    self.charactersHeading = Theme.Text(list, string.upper(LibraryBrowser.CHARACTERS), "semibold", 12, "label")
 
     self:Refresh()
     return page
@@ -276,32 +267,7 @@ function View:HideTip()
     end
 end
 
--- A Characters row: the name, and Forget (or "Playing now").
-function View:CharacterRow(index)
-    local row = self.characterRows[index]
-    if row ~= nil then
-        return row
-    end
-    row = self:CreateFrame("Frame", self.list)
-    row:SetHeight(LibraryBrowser.CHARACTER_HEIGHT)
-    Theme.Fill(row, "surface")
-    Theme.Border(row, "divider")
-    row.name = Theme.Text(row, "", "regular", 12, "text")
-    row.name:SetPoint("LEFT", row, "LEFT", 12, 0)
-    row.playing = Theme.Text(row, LibraryBrowser.PLAYING, "regular", 11, "label")
-    row.playing:SetPoint("RIGHT", row, "RIGHT", -14, 0)
-    row.forget = self:ActionButton(row, "Forget", 70, nil, function()
-        if row.characterKey ~= nil then
-            self:ConfirmForget(row.characterKey, row.characterName)
-        end
-    end)
-    row.forget:SetHeight(24)
-    row.forget:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-    self.characterRows[index] = row
-    return row
-end
-
--- The question before Delete or Forget: a title, a body and a primary
+-- The question before Delete: a title, a body and a primary
 -- button that runs `confirm.action`.
 function View:BuildConfirm()
     local confirm = self:CreateFrame("Frame", self.page)
@@ -378,14 +344,6 @@ function View:ConfirmDelete(id)
     end)
 end
 
--- "Forget Brin?": its saved data and its place on every list go.
-function View:ConfirmForget(key, name)
-    self:Ask("Forget " .. (name or key) .. "?",
-        "Its saved data goes, and it leaves every list's users. Lists stay in the library.", "Forget", function()
-            self.state:ForgetCharacter(key)
-        end)
-end
-
 -- A small neutral button with a one-line tooltip.
 function View:ActionButton(parent, label, width, tip, onClick)
     local button = self:CreateFrame("Button", parent)
@@ -455,47 +413,13 @@ function View:Refresh()
     if #lists == 0 then
         self.empty:SetText(self.filter == nil and LibraryBrowser.EMPTY or LibraryBrowser.EMPTY_FILTER)
         self.empty:Show()
-        y = y + LibraryBrowser.HEADING_HEIGHT
     else
         self.empty:Hide()
     end
-    y = self:LayoutCharacters(y + LibraryBrowser.SECTION_GAP)
     self.list.contentHeight = y
     self.list:SetHeight(math.max(1, y))
     local height = type(self.scroll.GetHeight) == "function" and self.scroll:GetHeight() or nil
     Theme.ClampScroll(self.scroll, y, tonumber(height) or 0)
-end
-
--- The Characters section from `y` down; returns the bottom.
-function View:LayoutCharacters(y)
-    local characters = self.state:Characters()
-    self.charactersHeading:ClearAllPoints()
-    self.charactersHeading:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -y - 6)
-    y = y + LibraryBrowser.HEADING_HEIGHT
-    local index
-    for index = 1, #characters do
-        local character = characters[index]
-        local row = self:CharacterRow(index)
-        row.characterKey, row.characterName = character.key, character.name
-        row.name:SetText(character.name)
-        if character.current then
-            row.forget:Hide()
-            row.playing:Show()
-        else
-            row.playing:Hide()
-            row.forget:Show()
-        end
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -y)
-        row:SetPoint("RIGHT", self.list, "RIGHT", 0, 0)
-        row:Show()
-        y = y + LibraryBrowser.CHARACTER_HEIGHT + LibraryBrowser.ROW_GAP
-    end
-    for index = #characters + 1, #self.characterRows do
-        self.characterRows[index].characterKey = nil
-        self.characterRows[index]:Hide()
-    end
-    return y
 end
 
 -- Shows only one category's lists, by id (nil: all of them).

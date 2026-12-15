@@ -46,6 +46,8 @@ Window.__index = Window
 --                Refresh(); the compact view also has Height() and calls its
 --                onLayout when that changes; a page view with Reset() has it
 --                called when its side-panel button is clicked
+--   settingsCards optional cards after the switches on the Settings page,
+--                each with Build(page, width) -> frame (the Characters card)
 function EdcWindow.Create(options)
     local window = setmetatable({
         environment = options.environment,
@@ -57,6 +59,7 @@ function EdcWindow.Create(options)
         end,
         frameName = addonName .. "Window",
         views = options.views or {},
+        settingsCards = options.settingsCards or {},
         switches = {},
     }, Window)
     window.settings:OnChange(function(key)
@@ -303,6 +306,15 @@ function Window:BuildSettingsPage(parent)
     local index
     for index = 1, #sections do
         local card = self:SettingsCard(page, sections[index])
+        if previous == nil then
+            card:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -16)
+        else
+            card:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -16)
+        end
+        previous = card
+    end
+    for index = 1, #self.settingsCards do
+        local card = self.settingsCards[index]:Build(page, EdcWindow.CARD_WIDTH)
         if previous == nil then
             card:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -16)
         else

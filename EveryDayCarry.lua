@@ -173,6 +173,10 @@ local function startInterface(database, characterKey, character)
                 end,
             }),
         },
+        -- Rarely needed, so it lives at the end of Settings.
+        settingsCards = {
+            addon.CharacterSettings.Create({ environment = environment, state = carry }),
+        },
     })
     addon.window = window
     scanner:Start()
