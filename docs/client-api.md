@@ -2,25 +2,35 @@
 
 What each client offers EDC, from the `/edc probe` topics run in game (issue #9). Later slices choose their APIs from this page; a "best guess" in the code should point here once it is confirmed.
 
-Status: **Forever** checked on build 1.60.1 (71427), interface 16001, except `bank`. **Retail** not checked yet.
+Status: all six probes checked on **Forever** build 1.60.1 (71427), interface 16001, and on **Retail** build 12.1.7 (71423), interface 120107.
 
 ## Summary
 
-Forever exposes the modern, Retail-style APIs for everything EDC needs so far. Neither client needs the legacy globals.
+Both clients expose the same modern APIs for everything EDC needs so far, and neither has the legacy globals. EDC can use one code path, with the differences below handled as data.
 
-| Need | Forever (16001) | Retail |
+| Need | Forever (16001) | Retail (120107) |
 |---|---|---|
-| Bag contents | `C_Container` (no legacy `GetContainerNumSlots`) | not checked |
-| Reagent bag | yes: bag ID 5 (`Enum.BagIndex.ReagentBag`), `NUM_REAGENTBAG_SLOTS` 1 | not checked |
-| Item info | `C_Item.GetItemInfo`, `C_Item.GetItemCount` (bank and reagent-bank flags work) | not checked |
-| Quality ranks | `C_TradeSkillUI` present; reagent and crafted quality are `nil` for ordinary items | not checked |
-| Resting | `IsResting`, `PLAYER_UPDATE_RESTING` | not checked |
-| Combat | `UnitAffectingCombat`, `InCombatLockdown`, `PLAYER_REGEN_ENABLED`/`DISABLED` | not checked |
-| Bag windows | `ContainerFrameCombinedBags` and `ContainerFrameN`, item buttons via `EnumerateValidItems` | not checked |
-| Tooltips | `TooltipDataProcessor.AddTooltipPostCall`; no `OnTooltipSetItem` script | not checked |
-| Options panel | `Settings` API; no `InterfaceOptions_AddCategory` | not checked |
-| Slash commands | `RegisterNewSlashCommand` | not checked |
-| Bank | not checked yet | not checked |
+| Bag contents | `C_Container` (no legacy `GetContainerNumSlots`) | same |
+| Reagent bag | bag ID 5 (`Enum.BagIndex.ReagentBag`), `NUM_REAGENTBAG_SLOTS` 1 | same; 0 slots when no reagent bag is equipped |
+| Item info | `C_Item.GetItemInfo`, `C_Item.GetItemCount` (bank and reagent-bank flags work) | same |
+| Quality ranks | `C_TradeSkillUI` present; `nil` for unranked items | same; still unchecked on a ranked reagent |
+| Resting | `IsResting`, `PLAYER_UPDATE_RESTING` | same |
+| Combat | `UnitAffectingCombat`, `InCombatLockdown`, `PLAYER_REGEN_ENABLED`/`DISABLED` | same |
+| Bag windows | Combined window (`ContainerFrameCombinedBags`) plus `ContainerFrame6` for the reagent bag | separate windows `ContainerFrame1`–`5` (combined window off) |
+| Item buttons | unnamed, via `EnumerateValidItems`, with `GetBagID`, `GetID`, `IconBorder` | same |
+| Tooltips | `TooltipDataProcessor.AddTooltipPostCall`; no `OnTooltipSetItem` | same |
+| Options panel | `Settings` API; no `InterfaceOptions_AddCategory` | same |
+| Slash commands | `RegisterNewSlashCommand` | same |
+| Bank | tabs only: `Enum.BagIndex.CharacterBankTab_1`–`6` = bag IDs 6–11, `C_Bank` present | same |
+| `WOW_PROJECT_ID` | 18 | 1 |
+
+What this means for later slices:
+
+- **Bag scanning (PRD #2):** scan bags 0–5 through `C_Container`, skipping containers with 0 slots.
+- **Auto-open (PRD #4):** use `IsResting()` and `PLAYER_UPDATE_RESTING`, not zone names. Zone names change between an inn and its town.
+- **Bag outlines (PRD #5):** walk every shown `ContainerFrameCombinedBags` and `ContainerFrameN` window and call `EnumerateValidItems`. The layout is a player setting (combined on the Forever character, separate on the Retail one), so both must work. Never look buttons up by global name.
+- **Bank hint (PRD #6):** the bank is six character tabs at bag IDs 6–11 on both clients. There is no `BANK_CONTAINER`, no bank bag slots and no reagent bank. Record the tabs on `BANKFRAME_OPENED` and `PLAYERBANKSLOTS_CHANGED`. The warband bank is out of scope.
+- **Quality ranks (PRD #7):** still needs a probe of a ranked reagent on Retail (and on Forever, if it has any).
 
 ## Forever details
 
@@ -62,4 +72,18 @@ Forever exposes the modern, Retail-style APIs for everything EDC needs so far. N
 
 ### bank
 
-Not checked yet: run `/edcdev probe bank` with the bank open.
+- Character bank tabs only: `Enum.BagIndex.CharacterBankTab_1` is 6, and tabs 1–6 are bag IDs 6–11. `BANK_CONTAINER`, `NUM_BANKBAGSLOTS`, `REAGENTBANK_CONTAINER` and `Enum.BagIndex.Bank` are all `nil`.
+- Unbought tabs report 0 slots. Tab 1 had 48 slots and tab 2 had 8.
+- `C_Bank` exists. `BANKFRAME_OPENED`, `BANKFRAME_CLOSED` and `PLAYERBANKSLOTS_CHANGED` exist; `PLAYERBANKBAGSLOTS_CHANGED` and `PLAYERREAGENTBANKSLOTS_CHANGED` do not.
+- Bank items use the same `GetContainerItemInfo` table as bags.
+
+## Retail details
+
+Only the differences from Forever; everything else matched.
+
+- **client:** `WOW_PROJECT_ID` 1, build 12.1.7 (71423), interface 120107. The manifests and `RETAIL_INTERFACE` must say 120107, or Retail lists EDC as out of date.
+- **bags:** the reagent bag (ID 5) had 0 slots because none was equipped. `GetItemCount` with the bank flag counted bank tabs (Snowball: 59 in bags, 99 with bank).
+- **rest:** `IsResting()` true in Orgrimmar (Valley of Strength) and false in Durotar.
+- **bagframes:** the combined window was off, so each bag had its own window, `ContainerFrame1`–`5` with IDs 0–4. Buttons work the same way as on Forever.
+- **tooltip:** same as Forever: `GetTooltipData()` type 0, with `id` the item ID.
+- **bank:** the same six tabs at bag IDs 6–11; tab 1 had 98 slots. The same events exist and are missing as on Forever.

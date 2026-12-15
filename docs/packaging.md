@@ -125,7 +125,7 @@ variables, not from the committed manifests:
 | Variable | Client | Current value |
 | --- | --- | --- |
 | `FOREVER_INTERFACE` | WoW Forever | `16000, 16001` |
-| `RETAIL_INTERFACE` | WoW Retail | `120100` |
+| `RETAIL_INTERFACE` | WoW Retail | `120107` |
 
 Each is a comma-separated list. Just before packaging, the Release workflow
 writes them into the production manifests (`tools/apply-interfaces.sh`). A

@@ -48,7 +48,7 @@ local BUILDS = {
 -- tools/set-interface.sh edits these lines; keep their shape.
 local CLIENTS = {
     { name = "Forever", label = "WoW Forever", interface = "16000, 16001" },
-    { name = "Retail", label = "WoW Retail", interface = "120100" },
+    { name = "Retail", label = "WoW Retail", interface = "120107" },
 }
 local SUFFIXES = { Forever = "_Camelot", Retail = "_Mainline" }
 

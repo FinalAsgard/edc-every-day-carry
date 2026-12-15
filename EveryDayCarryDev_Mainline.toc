@@ -1,4 +1,4 @@
-## Interface: 120100
+## Interface: 120107
 ## Title: EDC – Every Day Carry (Dev)
 ## Notes: Development build of EDC – Every Day Carry.
 ## Author: FinalAsgard
