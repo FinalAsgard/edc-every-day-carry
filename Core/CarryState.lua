@@ -45,10 +45,6 @@ function State:SetCounts(counts)
     self:Changed()
 end
 
-function State:Carried(itemID)
-    return self.counts[itemID] or 0
-end
-
 function State:Sources()
     return { { name = CarryState.BASE, entries = self.base } }
 end

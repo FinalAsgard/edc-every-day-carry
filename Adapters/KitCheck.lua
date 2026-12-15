@@ -148,14 +148,15 @@ end
 
 -- "12 / 20": the count carried in the short color, the need muted.
 function KitCheck.CountText(have, need)
-    return "|cff5aa9f2" .. tostring(have) .. "|r|cff8a939b / " .. tostring(need) .. "|r"
+    return Theme.ColorCode("short") .. tostring(have) .. "|r" .. Theme.ColorCode("label") .. " / "
+        .. tostring(need) .. "|r"
 end
 
 -- "8 (carry 20)" or "12 (limit 0)": how many to leave behind in the over
 -- color, then the rule it's over, muted.
 function KitCheck.LeaveText(extra, mode, max)
-    return "|cffef5a5f" .. tostring(extra) .. "|r|cff8a939b (" .. (mode == "limit" and "limit " or "carry ")
-        .. tostring(max) .. ")|r"
+    return Theme.ColorCode("over") .. tostring(extra) .. "|r" .. Theme.ColorCode("label") .. " ("
+        .. (mode == "limit" and "limit " or "carry ") .. tostring(max) .. ")|r"
 end
 
 KitCheck.SECTION_HEADING = 20
@@ -232,6 +233,7 @@ function View:Refresh()
         need.list:SetHeight(math.max(1, y))
         need.scroll.viewHeight = view
         need.scroll:SetHeight(math.max(1, view))
+        Theme.ClampScroll(need.scroll, y, view)
         self.contentHeight = view
     end
     if self.onLayout ~= nil then

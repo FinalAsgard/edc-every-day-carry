@@ -712,3 +712,45 @@ test.test("the mouse wheel takes a Limit row down to Never", function()
     test.assertEqual("0", row.countBox.text)
     test.assertEqual("Never", row.tag.label.text)
 end)
+
+test.test("a scrolled Kit check scrolls back when its list gets shorter", function()
+    local base = {}
+    local itemID
+    for itemID = 1001, 1012 do
+        table.insert(base, carry(itemID, 1))
+    end
+    local world = newWorld(base)
+    world.window:Show()
+    local scroll = world.kitCheck.need.scroll
+
+    scroll.scripts.OnMouseWheel(scroll, -1)
+    scroll.scripts.OnMouseWheel(scroll, -1)
+    test.assertTrue(scroll.offset > 0)
+
+    local counts = {}
+    for itemID = 1001, 1010 do
+        counts[itemID] = 1
+    end
+    world.state:SetCounts(counts)
+
+    test.assertContains(texts(world), "STILL NEED · 2")
+    test.assertEqual(0, scroll.offset, "the two left are in view")
+end)
+
+test.test("the editor's list scrolls back when rows are removed", function()
+    local base = {}
+    local itemID
+    for itemID = 1001, 1003 do
+        table.insert(base, carry(itemID, 1))
+    end
+    local world = newWorld(base)
+    openEditor(world)
+    world.editor.scroll.GetHeight = function()
+        return 400
+    end
+    world.editor.scroll.offset = 500
+
+    world.state:Remove(1001)
+
+    test.assertEqual(0, world.editor.scroll.offset)
+end)

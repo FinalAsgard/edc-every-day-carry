@@ -130,6 +130,25 @@ function Theme.Font(text, style, size, color)
     return text
 end
 
+-- "|cffRRGGBB" for the color `name`, to color part of a text.
+function Theme.ColorCode(name)
+    local r, g, b = Theme.Color(name)
+    return string.format("|cff%02x%02x%02x", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5),
+        math.floor(b * 255 + 0.5))
+end
+
+-- Keeps a scroll frame's offset inside its content: when the list shrinks
+-- (rows removed, items no longer short), a stale offset would scroll the
+-- remaining rows out of sight.
+function Theme.ClampScroll(scroll, contentHeight, viewHeight)
+    local range = math.max(0, (contentHeight or 0) - (viewHeight or 0))
+    local offset = math.max(0, math.min(range, scroll.offset or 0))
+    if offset ~= (scroll.offset or 0) then
+        scroll.offset = offset
+        scroll:SetVerticalScroll(offset)
+    end
+end
+
 -- A font string on `frame`.
 function Theme.Text(frame, text, style, size, color)
     local fontString = frame:CreateFontString(nil, "OVERLAY")

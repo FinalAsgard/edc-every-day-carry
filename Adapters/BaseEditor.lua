@@ -448,6 +448,8 @@ function View:Refresh()
     end
     self.list.contentHeight = y
     self.list:SetHeight(math.max(1, y))
+    local height = type(self.scroll.GetHeight) == "function" and self.scroll:GetHeight() or nil
+    Theme.ClampScroll(self.scroll, y, tonumber(height) or 0)
 end
 
 -- The right-click menu: a small panel by the cursor with the row's actions,
