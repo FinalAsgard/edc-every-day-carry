@@ -6,7 +6,7 @@ A World of Warcraft add-on for **WoW Forever** and **WoW Retail** that makes sur
 - When you enter a city or an inn, a small window shows what you're still short of and what you should leave behind.
 - Items you track get an outline in your bags: **gold** when on target, **blue** when short, **red** for the extra stacks to bank or sell.
 
-Status: the foundation is built: EDC loads on both clients, keeps its saved data safe, and opens an empty window. The carry lists come next. See [docs/design.md](docs/design.md) for the full design.
+Status: each character's base list and the Kit check work. Modifier lists, opening by itself in rested areas, bag outlines and bank hints come next. See [docs/design.md](docs/design.md) for the full design.
 
 ## Using it
 
@@ -15,11 +15,32 @@ Status: the foundation is built: EDC loads on both clients, keeps its saved data
 | `/edc` | Opens or closes the EDC window. `/everydaycarry` works too, in case another add-on has taken `/edc`. |
 | `/edc settings` | Opens the window on its Settings page. |
 | `/edc help` | Lists the commands and shows the version. |
-| `/edc probe` | Lists read-only reports on what the game client offers. `/edc probe client` is the first. |
+| `/edc probe` | For testing: read-only reports on what the game client offers (`/edc probe client`, `bags`, `bank`, …). Not listed in help. |
 
 The minimap button opens and closes the window (left-click) or opens Settings (right-click). Every setting lives on the window's Settings page; the game's AddOns options only hold a button that opens it.
 
-In the window, ✎ switches between the compact Kit check and the expanded editor. Drag the window by its header or its round crosshair icon; it reopens in the same place. ✕ or Escape closes it.
+In the window, ✎ switches between the compact Kit check and the expanded editor. Drag the window by its header or its round crosshair icon; it reopens in the same place. Drag the bottom-right corner to make it bigger or smaller. ✕, Escape and the crosshair icon step down: the editor or Settings goes back to the Kit check, and the Kit check closes.
+
+### Your base list
+
+Each character has its own **base list**: what it always carries. Open it with ✎ (Base loadout).
+
+- **Add an item**: drag it from your bags onto the add box or the list, or click the add box and shift-click any item link (chat, a vendor, the Auction House, your bags). You can also type an item ID and press Enter. A new row starts at a count of 1.
+- **Set the count** in the row's box (0–9999). Counts are items, not stacks.
+- **Right-click a row** for more:
+  - **Allow extras** (Carry rows): no upper limit, shown as "N+".
+  - **Move to Limit / Move to Carry**: Carry means "bring exactly N"; Limit means "carry at most N". A Limit of 0 reads **Never**.
+  - **Remove**.
+- **Replace an item**: drop a new item onto a row. It keeps the row's mode, count and settings.
+- Remove, replace and **Clear base list** (the ⋯ button) can be undone for a few seconds.
+
+### The Kit check
+
+The compact window compares your bags and reagent bag (never the bank) with your base list, live:
+
+- **Still need**: missing and short items, as "have / need", missing first.
+- **Leave behind**: Limit items you're over on, such as "Peacebloom 12 (limit 0)".
+- **Squared away** when both are empty. Carrying more than a Carry count isn't listed here.
 
 ## Development
 
