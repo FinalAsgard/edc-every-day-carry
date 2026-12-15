@@ -26,7 +26,7 @@ In the window, ✎ switches between the compact Kit check and the expanded edito
 Each character has its own **base list**: what it always carries. Open it with ✎ (Base loadout).
 
 - **Add an item**: drag it from your bags onto the add box or the list. A new row starts at a count of 1.
-- **Set the count** in the row's box (0–9999), or roll the mouse wheel over it (down stops at 1). Counts are items, not stacks.
+- **Set the count** in the row's box (0–9999), or roll the mouse wheel over it (down stops at 1 on Carry rows, 0 — Never — on Limit rows). Counts are items, not stacks.
 - **Right-click a row** for more:
   - **Allow extras** (Carry rows): no upper limit, shown as "N+".
   - **Move to Limit / Move to Carry**: Carry means "bring exactly N"; Limit means "carry at most N". A Limit of 0 reads **Never**.

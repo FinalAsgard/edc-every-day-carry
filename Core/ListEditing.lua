@@ -172,13 +172,15 @@ function ListEditing.Restore(entries, snapshot)
     return true
 end
 
--- The count after one mouse-wheel notch: up adds 1 (to 9999), down takes 1
--- but never below 1. A count already at 0 (Never) stays put going down.
-function ListEditing.StepCount(count, delta)
+-- The count after one mouse-wheel notch on a `mode` row: up adds 1 (to
+-- 9999), down takes 1. A Carry row stops at 1 going down; a Limit row goes
+-- on to 0 (Never). Typing still takes any count.
+function ListEditing.StepCount(count, delta, mode)
     count = ListEditing.ParseCount(count) or ListEditing.NEW_COUNT
+    local floor = mode == "limit" and 0 or 1
     if delta > 0 then
         return math.min(ListEditing.MAX_COUNT, count + 1)
-    elseif delta < 0 and count > 1 then
+    elseif delta < 0 and count > floor then
         return count - 1
     end
     return count

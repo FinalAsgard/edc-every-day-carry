@@ -228,7 +228,7 @@ function View:StepCount(row, delta)
         return
     end
     local current = addon.ListEditing.ParseCount(row.countBox:GetText()) or self.state.base[index].count
-    local count = addon.ListEditing.StepCount(current, delta)
+    local count = addon.ListEditing.StepCount(current, delta, self.state.base[index].mode)
     row.countBox:SetText(tostring(count))
     if count ~= self.state.base[index].count then
         self.state:SetCount(row.itemID, count)
@@ -328,7 +328,8 @@ function View:Row(index)
     countBox:SetScript("OnEnterPressed", function()
         countBox:ClearFocus()
     end)
-    -- The mouse wheel steps the count (down stops at 1) and saves it.
+    -- The mouse wheel steps the count (down stops at 1 on Carry rows, 0 on
+    -- Limit rows) and saves it.
     countBox:EnableMouseWheel(true)
     countBox:SetScript("OnMouseWheel", function(_, delta)
         self:StepCount(row, delta)

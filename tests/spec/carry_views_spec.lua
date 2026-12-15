@@ -698,3 +698,17 @@ test.test("the mouse wheel over a count box steps the count and saves it", funct
     test.assertEqual(41, base[1].count, "steps from what's typed")
     test.assertEqual("41", box.text)
 end)
+
+test.test("the mouse wheel takes a Limit row down to Never", function()
+    local base = { limit(200, 1) }
+    local world = newWorld(base)
+    openEditor(world)
+    local row = world.editor.rows[1]
+
+    row.countBox.scripts.OnMouseWheel(row.countBox, -1)
+    row.countBox.scripts.OnMouseWheel(row.countBox, -1)
+
+    test.assertEqual(0, base[1].count)
+    test.assertEqual("0", row.countBox.text)
+    test.assertEqual("Never", row.tag.label.text)
+end)

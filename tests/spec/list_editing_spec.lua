@@ -206,7 +206,7 @@ test.test("a snapshot restores the exact previous list, and stays its own copy",
     test.assertEqual(1, snapshot[1].count, "restoring copies, so the snapshot can be reused")
 end)
 
-test.test("a wheel step adds or takes one, never below 1 or above 9999", function()
+test.test("a wheel step on a Carry row adds or takes one, never below 1 or above 9999", function()
     test.assertEqual(21, ListEditing.StepCount(20, 1))
     test.assertEqual(19, ListEditing.StepCount(20, -1))
     test.assertEqual(2, ListEditing.StepCount(1, 1))
@@ -216,4 +216,12 @@ test.test("a wheel step adds or takes one, never below 1 or above 9999", functio
     test.assertEqual(1, ListEditing.StepCount(0, 1))
     test.assertEqual(9999, ListEditing.StepCount(9999, 1))
     test.assertEqual(6, ListEditing.StepCount("5", 1), "from the text in the box")
+end)
+
+test.test("a wheel step on a Limit row goes down to 0 (Never)", function()
+    test.assertEqual(1, ListEditing.StepCount(2, -1, "limit"))
+    test.assertEqual(0, ListEditing.StepCount(1, -1, "limit"))
+    test.assertEqual(0, ListEditing.StepCount(0, -1, "limit"), "and stops there")
+    test.assertEqual(1, ListEditing.StepCount(0, 1, "limit"))
+    test.assertEqual(0, ListEditing.StepCount(1, -1, "carry") - 1, "Carry still stops at 1")
 end)
