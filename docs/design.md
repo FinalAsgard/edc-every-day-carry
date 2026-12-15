@@ -125,7 +125,7 @@ For each item, across the base list plus every active modifier:
 - Only Moving out shows a quote. ✕ and folding back into the button don't.
 - Quotes are picked at random with no repeat until every quote has been shown (a shuffled order, account-wide).
 - The quotes ship with the addon as a data file built from the maintainer's quote list (PRD #33). Adding your own quotes in game is a later candidate.
-- Setting: "Quote when moving out" (default on).
+- Setting: "Quote when moving out" (default on), **per character**. The shuffled order stays account-wide.
 
 ## Editor (expanded view)
 
@@ -150,7 +150,7 @@ There is **one window with two views**. ✎ expands the Kit check in place into 
 | Bag outlines | On |
 | −/+ corner markers | On |
 | Sound when it opens by itself | Off |
-| Quote when moving out | On |
+| Quote when moving out (per character; the only per-character setting) | On |
 | Minimap button | Shown |
 | Button and window: position remembered (they move together), scale slider, lock | Unlocked, 100% |
 
