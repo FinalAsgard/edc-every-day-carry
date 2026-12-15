@@ -117,6 +117,16 @@ For each item, across the base list plus every active modifier:
 └───────────────────────────────────┘
 ```
 
+## Moving out: a quote, then gone
+
+- Clicking **Moving out** shrinks the Kit check into a small card where the launcher button sits. The card shows one quote and its attribution from the quote list, with a thin line counting down along its bottom edge.
+- It fades after about 4 s plus 0.05 s per character, at most 12 s, then fades out over 1 s. The button goes away with it.
+- Hovering holds it; clicking dismisses it. Combat starting dismisses it at once.
+- Only Moving out shows a quote. ✕ and folding back into the button don't.
+- Quotes are picked at random with no repeat until every quote has been shown (a shuffled order, account-wide).
+- The quotes ship with the addon as a data file built from Harry's list (PRD #33). Adding your own quotes in game is a later candidate.
+- Setting: "Quote when moving out" (default on).
+
 ## Editor (expanded view)
 
 There is **one window with two views**. ✎ expands the Kit check in place into the editor: the lists sit on the left, and the selected list's **Carry** and **Limit** sections on the right. A row shows the icon, the name, a count box, the mode toggle, flag tags ("N+", "any rank") and a remove button.
@@ -140,6 +150,7 @@ There is **one window with two views**. ✎ expands the Kit check in place into 
 | Bag outlines | On |
 | −/+ corner markers | On |
 | Sound when it opens by itself | Off |
+| Quote when moving out | On |
 | Minimap button | Shown |
 | Button and window: position remembered (they move together), scale slider, lock | Unlocked, 100% |
 
