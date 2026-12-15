@@ -40,6 +40,9 @@ function KitCheck.Create(options)
         onNewList = options.onNewList or function() end,
         exclusions = options.exclusions,
         zone = options.zone,
+        -- bankHint(itemID, shortfall) -> "(8 in bank)" or nil, and the age
+        -- text shown on hover ("Bank seen 3 h ago").
+        bankHint = options.bankHint,
         rows = {},
     }, View)
     view.state:OnChange(function()
@@ -499,6 +502,25 @@ function View:Row(index)
     row.source:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
     row.count = Theme.Text(row, "", "regular", 13, "label")
     row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+    -- "(8 in bank)" after the source; hovering it shows the bank's age.
+    local bank = self:CreateFrame("Button", row)
+    bank:SetHeight(14)
+    bank:SetPoint("LEFT", row.source, "RIGHT", 6, 0)
+    bank.text = Theme.Text(bank, "", "regular", 11, "muted")
+    bank.text:SetPoint("LEFT", bank, "LEFT", 0, 0)
+    bank:SetScript("OnEnter", function()
+        local tooltip = self.environment.GameTooltip
+        if type(tooltip) == "table" and bank.age ~= nil then
+            tooltip:SetOwner(bank, "ANCHOR_TOP")
+            tooltip:SetText(bank.age, 1, 1, 1)
+            tooltip:Show()
+        end
+    end)
+    bank:SetScript("OnLeave", function()
+        addon.ItemTooltip.Hide(self.environment)
+    end)
+    bank:Hide()
+    row.bank = bank
     row:SetScript("OnEnter", function()
         addon.ItemTooltip.Show(self.environment, row, row.itemID)
     end)
@@ -551,6 +573,20 @@ function View:Section(heading, title, items, countText, y, rowIndex)
         row.name:SetText(name)
         row.source:SetText(item.source or "")
         row.count:SetText(countText(item))
+        local hint, age
+        if self.bankHint ~= nil and item.need ~= nil then
+            hint, age = self.bankHint(item.itemID, item.need - (item.have or 0))
+        end
+        if hint ~= nil then
+            row.bank.text:SetText(hint)
+            row.bank.age = age
+            local width = row.bank.text:GetStringWidth()
+            row.bank:SetWidth(math.max(20, tonumber(width) or (#hint * 6)))
+            row.bank:Show()
+        else
+            row.bank.age = nil
+            row.bank:Hide()
+        end
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
         row:SetPoint("RIGHT", list, "RIGHT", 0, 0)

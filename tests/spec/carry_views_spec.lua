@@ -11,6 +11,7 @@ local addon = test.newAddon(
     "Core/Library.lua",
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
+    "Core/BankSnapshot.lua",
     "Adapters/Theme.lua",
     "Adapters/ItemInfo.lua",
     "Adapters/ItemTooltip.lua",
@@ -70,7 +71,11 @@ local function newWorld(base, loaded)
             return itemInfo:Name(itemID)
         end,
     })
-    local kitCheck = addon.KitCheck.Create({ environment = environment, state = state, itemInfo = itemInfo })
+    local bank = {}
+    local kitCheck = addon.KitCheck.Create({ environment = environment, state = state, itemInfo = itemInfo,
+        bankHint = function(itemID, shortfall)
+            return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, 4600)
+        end })
     local editor = addon.BaseEditor.Create({
         environment = environment,
         state = state,
@@ -86,7 +91,7 @@ local function newWorld(base, loaded)
         version = "1.0",
         views = { compact = kitCheck, base = editor },
     })
-    return {
+    return { bank = bank,
         environment = environment,
         state = state,
         itemInfo = itemInfo,
@@ -811,4 +816,18 @@ test.test("the editor's list scrolls back when rows are removed", function()
     world.state:Remove(1001)
 
     test.assertEqual(0, world.editor.scroll.offset)
+end)
+
+test.test("Still need rows show the bank hint, with its age on hover; never before a visit", function()
+    local world = newWorld({ carry(100, 20), carry(200, 5) })
+    world.state:SetCounts({ [100] = 12 })
+    world.window:Show()
+    test.assertFalse(world.kitCheck.rows[1].bank:IsShown(), "bank never seen: no hint")
+
+    addon.BankSnapshot.Record(world.bank, { [100] = 3, [200] = 9 }, 1000)
+    world.state:SetCounts({ [100] = 12 })
+    test.assertEqual("(9 in bank ✓)", world.kitCheck.rows[1].bank.text.text, "covers the 5 missing")
+    test.assertEqual("(3 in bank)", world.kitCheck.rows[2].bank.text.text, "short of the 8 needed")
+    test.assertEqual("Bank seen 1 h ago", world.kitCheck.rows[1].bank.age)
+    test.assertEqual(addon.KitCheck.CountText(12, 20), world.kitCheck.rows[2].count.text, "the bank never counts as carried")
 end)

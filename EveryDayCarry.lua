@@ -130,6 +130,33 @@ local function startInterface(database, characterKey, character)
         return text("GetRealZoneText") or text("GetZoneText") or "", text("GetSubZoneText") or ""
     end
 
+    -- This character's bank as last seen: a hint on Still need rows and
+    -- the tooltip line; it never counts as carried.
+    local bank = character.bank
+    local function epoch()
+        return type(environment.time) == "function" and environment.time() or 0
+    end
+    local function bankHint(itemID, shortfall)
+        return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, epoch())
+    end
+    addon.bankWatcher = addon.BankWatcher.Create({
+        environment = environment,
+        bank = bank,
+        now = epoch,
+        onChange = function()
+            carry:Changed()
+        end,
+    })
+    addon.bankWatcher:Start()
+    addon.tooltipHook = addon.TooltipHook.Create({
+        environment = environment,
+        state = carry,
+        bankCount = function(itemID)
+            return addon.BankSnapshot.Count(bank, itemID)
+        end,
+    })
+    addon.tooltipHook:Start()
+
     local function getCharacterName()
         return characterName
     end
@@ -164,6 +191,7 @@ local function startInterface(database, characterKey, character)
                 onNewList = openNewList,
                 exclusions = exclusions,
                 zone = currentZone,
+                bankHint = bankHint,
             }),
             base = addon.BaseEditor.Create({
                 environment = environment,
@@ -198,6 +226,14 @@ local function startInterface(database, characterKey, character)
     })
     addon.window = window
     scanner:Start()
+    -- Outlines and corner markers on the default bags.
+    addon.bagOverlay = addon.BagOverlay.Create({
+        environment = environment,
+        settings = settings,
+        state = carry,
+        scanner = scanner,
+    })
+    addon.bagOverlay:Start()
     addon.minimapButton = addon.MinimapButton.Create({
         environment = environment,
         settings = settings,

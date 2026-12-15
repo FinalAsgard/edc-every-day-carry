@@ -517,6 +517,18 @@ function Probes.Bank(environment)
     return lines
 end
 
+-- Adds what an EDC part reports about itself (its ProbeLines) to `lines`.
+function Probes.With(lines, part)
+    if type(part) == "table" and type(part.ProbeLines) == "function" then
+        local more = part:ProbeLines()
+        local index
+        for index = 1, #more do
+            table.insert(lines, more[index])
+        end
+    end
+    return lines
+end
+
 -- Registers every topic above with a probe registry.
 function Probes.RegisterAll(probe, environment)
     probe:Register("bags", "bag and reagent-bag APIs, and the item on the cursor", function()
@@ -526,13 +538,13 @@ function Probes.RegisterAll(probe, environment)
         return Probes.Rest(environment)
     end)
     probe:Register("bagframes", "the open bag windows and their item buttons", function()
-        return Probes.BagFrames(environment)
+        return Probes.With(Probes.BagFrames(environment), addon.bagOverlay)
     end)
     probe:Register("tooltip", "the item tooltip and its hooks", function()
-        return Probes.Tooltip(environment)
+        return Probes.With(Probes.Tooltip(environment), addon.tooltipHook)
     end)
     probe:Register("bank", "bank containers and events", function()
-        return Probes.Bank(environment)
+        return Probes.With(Probes.Bank(environment), addon.bankWatcher)
     end)
     probe:Register("item", "an item's details and quality rank by ID, owned or not", function(arguments)
         return Probes.Item(environment, arguments)

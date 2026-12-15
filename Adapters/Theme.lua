@@ -43,6 +43,10 @@ local Theme = {
         -- target in gold, over a limit in red.
         short = hex("5aa9f2"),
         gold = hex("d4a73a"),
+        -- Bag outlines: on target and kept, short, excess.
+        outlineGold = hex("e2b64a"),
+        outlineBlue = hex("4a9be2"),
+        outlineRed = hex("e24a3f"),
         -- The Lists chip's count badge when a list is on: gold, faint.
         badgeGold = hex("d4a73a", 0.18),
         badgeText = hex("e2b64a"),

@@ -197,9 +197,6 @@ local function repairCharacters(characters)
     return characters
 end
 
--- The categories as an array of { id, name }, in order, with distinct ids
--- and names. A missing or damaged list gets the defaults; a player's empty
--- list stays empty. A bare name (older data) gets a fresh id.
 -- Keeps exclusions with a zone name, and a subzone name or none.
 local function repairExclusions(exclusions)
     local kept = {}
@@ -217,6 +214,9 @@ local function repairExclusions(exclusions)
     return kept
 end
 
+-- The categories as an array of { id, name }, in order, with distinct ids
+-- and names. A missing or damaged list gets the defaults; a player's empty
+-- list stays empty. A bare name (older data) gets a fresh id.
 local function repairCategories(categories)
     if type(categories) ~= "table" then
         return defaultCategories()
