@@ -1087,3 +1087,48 @@ test.test("+ New category in the New list dialog makes the category and selects 
     world.dialog:Submit()
     test.assertEqual(pvp.id, world.library:Linked("aria")[1].list.categoryId)
 end)
+
+test.test("Create uses a category typed into the new-category box without pressing Enter", function()
+    local world = newWorld()
+    world.window:Show()
+    world.dialog:Show(world.window.frame)
+    world.dialog.nameBox:SetText("Arena")
+    click(world.dialog.newCategoryChip)
+    world.dialog.categoryBox:SetText("  PvP ")
+
+    click(world.dialog.createButton)
+
+    local pvp = world.state:Categories()[6]
+    test.assertEqual("PvP", pvp.name)
+    test.assertEqual(pvp.id, world.library:Linked("aria")[1].list.categoryId, "the list is in PvP, not Role")
+    test.assertFalse(world.dialog:IsShown())
+end)
+
+test.test("Create with a clashing typed category says so and makes nothing", function()
+    local world = newWorld()
+    world.window:Show()
+    world.dialog:Show(world.window.frame)
+    world.dialog.nameBox:SetText("Arena")
+    click(world.dialog.newCategoryChip)
+    world.dialog.categoryBox:SetText("raid")
+
+    click(world.dialog.createButton)
+
+    test.assertEqual("There's already a category called that.", world.dialog.categoryProblem.text)
+    test.assertEqual(0, #world.library:Linked("aria"))
+    test.assertEqual(5, #world.state:Categories())
+    test.assertTrue(world.dialog:IsShown())
+end)
+
+test.test("Create with no list name makes no category either", function()
+    local world = newWorld()
+    world.window:Show()
+    world.dialog:Show(world.window.frame)
+    click(world.dialog.newCategoryChip)
+    world.dialog.categoryBox:SetText("PvP")
+
+    click(world.dialog.createButton)
+
+    test.assertEqual("Give the list a name.", world.dialog.problem.text)
+    test.assertEqual(5, #world.state:Categories())
+end)
