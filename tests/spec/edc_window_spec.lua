@@ -77,7 +77,24 @@ test.test("the edit button switches between compact and expanded in place", func
     test.assertFalse(window.editButton.isPressed)
 end)
 
-test.test("on the Kit check the close button, the icon and Escape all close the window", function()
+-- The game's Escape: hides every shown frame named in UISpecialFrames.
+local function pressEscape(environment)
+    local closed = false
+    local index
+    for index = 1, #environment.UISpecialFrames do
+        local frame = environment[environment.UISpecialFrames[index]]
+        if frame ~= nil and frame:IsShown() then
+            frame:Hide()
+            if frame.scripts.OnHide ~= nil then
+                frame.scripts.OnHide(frame)
+            end
+            closed = true
+        end
+    end
+    return closed
+end
+
+test.test("on the Kit check the close button and the icon close the window", function()
     local window, environment = newWindow()
     window:Show()
     click(window.closeButton)
@@ -87,7 +104,6 @@ test.test("on the Kit check the close button, the icon and Escape all close the 
     click(window.icon)
     test.assertFalse(window:IsShown())
 
-    test.assertEqual(window.frameName, environment.UISpecialFrames[1])
     test.assertEqual(window.frame, environment[window.frameName])
 end)
 
@@ -319,4 +335,39 @@ test.test("the gradient draws above the window's fill", function()
 
     test.assertEqual("BACKGROUND", window.sweep.layer)
     test.assertTrue(window.sweep.sublevel > window.fill.sublevel)
+end)
+
+test.test("Escape steps down like ✕: the expanded window to the Kit check, then closed", function()
+    local window, environment = newWindow()
+    window:OpenSettings()
+    test.assertFalse(environment.UISpecialFrames[1] == window.frameName, "the window itself isn't listed")
+
+    test.assertTrue(pressEscape(environment))
+    test.assertTrue(window:IsShown())
+    test.assertFalse(window.expanded:IsVisible())
+    test.assertContains(window.title.text, "KIT CHECK")
+
+    test.assertTrue(pressEscape(environment))
+    test.assertFalse(window:IsShown())
+    test.assertFalse(pressEscape(environment), "with the window closed, Escape falls through to the game")
+end)
+
+test.test("hiding the stand-in only with its parent (Alt-Z) isn't an Escape", function()
+    local window = newWindow()
+    window:OpenSettings()
+
+    window.escape.scripts.OnHide(window.escape)
+
+    test.assertTrue(window.expanded:IsVisible())
+end)
+
+test.test("closing the window any other way takes the Escape stand-in with it", function()
+    local window = newWindow()
+    window:Show()
+    test.assertTrue(window.escape:IsShown())
+
+    click(window.closeButton)
+    test.assertFalse(window.escape:IsShown())
+    window:Toggle()
+    test.assertTrue(window.escape:IsShown())
 end)
