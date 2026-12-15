@@ -4,7 +4,9 @@ local _, addon = ...
 -- on) and one Lists chip (a count badge, gray at 0 and gold at 1+, with the
 -- active list names beside it), then Still need and Leave behind, or
 -- Squared away. The chip opens a dropdown of this character's lists under
--- category headings, each with a checkbox, ending with "New list…". It
+-- category headings, each with a checkbox, ending with "New list…". Each
+-- row also has Delete (a list only this character uses, after asking) or
+-- Stop using (a shared list; the others keep it). It
 -- redraws when the carry state changes (edits, bag changes, lists switched
 -- on or off, an item's data arriving), and tells the window its height so
 -- the window fits it.
@@ -19,6 +21,8 @@ local KitCheck = {
     MENU_WIDTH = 260,
     MENU_ROW = 32,
     MENU_HEADING = 24,
+    DELETE_TIP = "Delete this list.",
+    STOP_TIP = "Stop using this list. Other characters keep it.",
 }
 addon.KitCheck = KitCheck
 
@@ -185,6 +189,98 @@ function View:MenuButton(menu)
     return item
 end
 
+-- A row's small icon button: Delete, or Stop using for a shared list.
+function View:BuildRowAction(item)
+    local action = self:CreateFrame("Button", item)
+    action:SetSize(22, 22)
+    action:SetPoint("RIGHT", item, "RIGHT", -4, 0)
+    action.icon = Theme.Texture(action, "ARTWORK", Theme.TEXTURES.trash, "faint")
+    action.icon:SetSize(12, 12)
+    action.icon:SetPoint("CENTER", action, "CENTER", 0, 0)
+    action:SetScript("OnEnter", function()
+        action.icon:SetVertexColor(Theme.Color("text"))
+        local tooltip = self.environment.GameTooltip
+        if type(tooltip) == "table" then
+            pcall(tooltip.SetOwner, tooltip, action, "ANCHOR_RIGHT")
+            pcall(tooltip.SetText, tooltip, action.tip, 1, 1, 1, 1, true)
+            pcall(tooltip.Show, tooltip)
+        end
+    end)
+    action:SetScript("OnLeave", function()
+        action.icon:SetVertexColor(Theme.Color("faint"))
+        local tooltip = self.environment.GameTooltip
+        if type(tooltip) == "table" and type(tooltip.Hide) == "function" then
+            pcall(tooltip.Hide, tooltip)
+        end
+    end)
+    action:SetScript("OnClick", function()
+        if item.listId == nil then
+            return
+        end
+        if item.shared then
+            self.state:Unlink(item.listId)
+        else
+            self:CloseListsMenu()
+            self:ConfirmDelete(item.listId, item.listName)
+        end
+    end)
+    item.items:ClearAllPoints()
+    item.items:SetPoint("RIGHT", action, "LEFT", -4, 0)
+    item.action = action
+end
+
+-- "Delete <name>?": asks first, over the Kit check.
+function View:BuildConfirm()
+    local confirm = self:CreateFrame("Frame", self.environment.UIParent)
+    confirm:SetSize(320, 124)
+    confirm:SetFrameStrata("DIALOG")
+    confirm:EnableMouse(true)
+    Theme.Fill(confirm, "menu")
+    Theme.Border(confirm, "iconEdge")
+    confirm.title = Theme.Text(confirm, "", "semibold", 14, "text")
+    confirm.title:SetPoint("TOPLEFT", confirm, "TOPLEFT", 16, -16)
+    confirm.title:SetPoint("RIGHT", confirm, "RIGHT", -16, 0)
+    confirm.title:SetJustifyH("LEFT")
+    confirm.body = Theme.Text(confirm, "It comes out of your library. This can't be undone.", "regular", 12, "muted")
+    confirm.body:SetPoint("TOPLEFT", confirm.title, "BOTTOMLEFT", 0, -8)
+    confirm.body:SetPoint("RIGHT", confirm, "RIGHT", -16, 0)
+    confirm.body:SetJustifyH("LEFT")
+    local function button(label, x)
+        local b = self:CreateFrame("Button", confirm)
+        b:SetSize(84, 28)
+        b:SetPoint("BOTTOMRIGHT", confirm, "BOTTOMRIGHT", x, 14)
+        b.label = Theme.Text(b, label, "semibold", 12, "text")
+        b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+        return b
+    end
+    confirm.delete = button("Delete", -14)
+    Theme.Primary(confirm.delete, confirm.delete.label)
+    confirm.cancel = button("Cancel", -104)
+    Theme.Fill(confirm.cancel, "raised")
+    confirm.delete:SetScript("OnClick", function()
+        confirm:Hide()
+        if confirm.listId ~= nil then
+            self.state:DeleteList(confirm.listId)
+        end
+    end)
+    confirm.cancel:SetScript("OnClick", function()
+        confirm:Hide()
+    end)
+    confirm:Hide()
+    self.confirm = confirm
+end
+
+function View:ConfirmDelete(id, name)
+    if self.confirm == nil then
+        self:BuildConfirm()
+    end
+    self.confirm.listId = id
+    self.confirm.title:SetText("Delete " .. (name or "this list") .. "?")
+    self.confirm:ClearAllPoints()
+    self.confirm:SetPoint("CENTER", self.page or self.environment.UIParent, "CENTER", 0, 0)
+    self.confirm:Show()
+end
+
 local function drawCheckbox(box, on)
     box.fill:SetVertexColor(Theme.Color(on and "soft" or "input"))
     if on then
@@ -225,9 +321,13 @@ function View:FillListsMenu()
                         self.state:SetActive(item.listId, not item.active)
                     end
                 end)
+                self:BuildRowAction(item)
                 menu.items[itemIndex] = item
             end
-            item.listId, item.active = entry.id, entry.active
+            item.listId, item.active, item.listName = entry.id, entry.active, entry.list.name
+            item.shared = self.state:IsShared(entry.id)
+            item.action.icon:SetTexture(item.shared and Theme.TEXTURES.close or Theme.TEXTURES.trash)
+            item.action.tip = item.shared and KitCheck.STOP_TIP or KitCheck.DELETE_TIP
             item.label:SetText(entry.list.name)
             local count = #entry.list.items
             item.items:SetText(count .. (count == 1 and " item" or " items"))

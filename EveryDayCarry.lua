@@ -25,6 +25,9 @@ if missingLibraries ~= nil then
     client:Print(missingLibraries)
 end
 
+-- EDC's bundled fonts load now, well before any window draws with them.
+addon.Theme.Preload(environment)
+
 local persistence = addon.Persistence.Create(client)
 addon.persistence = persistence
 
@@ -60,6 +63,9 @@ probe:Register("client", "the client, its build, and which APIs it has", functio
     return client:ClientFacts(clientProfile)
 end)
 addon.Probes.RegisterAll(probe, environment)
+probe:Register("fonts", "whether EDC's bundled fonts load and draw", function()
+    return addon.Theme.FontReport(environment)
+end)
 addon.probe = probe
 
 local router = addon.CommandRouter.Create(print)

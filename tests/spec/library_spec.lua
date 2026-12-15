@@ -259,3 +259,38 @@ test.test("make a copy: same name, category and items, linked here only, never s
     test.assertEqual("unknown list", select(2, library:CopyList("list99", "aria")))
     test.assertEqual("unknown character", select(2, library:CopyList(original, "nobody")))
 end)
+
+test.test("unlink stops one character using a list, clears its state, and leaves others alone", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    local id = library:CreateList("Molten Core", "aria", "cat3")
+    library:Link("bryn", id)
+    library:SetActive("aria", id, true)
+    library:SetActive("bryn", id, true)
+
+    test.assertTrue(library:Unlink("aria", id))
+
+    test.assertFalse(library:IsLinked("aria", id))
+    test.assertEqual(nil, database.characters.aria.activeLists[id])
+    test.assertTrue(library:IsActive("bryn", id), "the other character keeps it, on")
+    test.assertEqual("not linked", select(2, library:Unlink("aria", id)))
+    library:Unlink("bryn", id)
+    test.assertTrue(database.lists[id] ~= nil, "a list nobody uses is kept")
+end)
+
+test.test("delete removes a list everywhere and returns who used it", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    database.characters.aria.displayName = "Aria"
+    database.characters.bryn.displayName = "Bryn"
+    local id = library:CreateList("Molten Core", "aria", "cat3")
+    library:Link("bryn", id)
+    library:SetActive("bryn", id, true)
+
+    local users = library:DeleteList(id)
+
+    test.assertEqual("Aria,Bryn", table.concat(users, ","))
+    test.assertEqual(nil, database.lists[id])
+    test.assertEqual(nil, database.characters.aria.linkedLists[id])
+    test.assertEqual(nil, database.characters.bryn.linkedLists[id])
+    test.assertEqual(nil, database.characters.bryn.activeLists[id])
+    test.assertEqual("unknown list", select(2, library:DeleteList(id)))
+end)

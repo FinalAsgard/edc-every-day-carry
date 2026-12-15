@@ -202,3 +202,35 @@ function State:SharedWith(id)
     end
     return self.library:UsedBy(id, self.characterKey)
 end
+
+-- Whether other characters use list `id` too.
+function State:IsShared(id)
+    return #self:SharedWith(id) > 0
+end
+
+-- Stop using: this character drops the list; others keep it.
+function State:Unlink(id)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local ok, reason = self.library:Unlink(self.characterKey, id)
+    if ok then
+        self.editors[id] = nil
+        self:Changed()
+    end
+    return ok, reason
+end
+
+-- Deletes a list from the library and every character. Returns the names
+-- of the characters that used it, or nil and why.
+function State:DeleteList(id)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local users, reason = self.library:DeleteList(id)
+    if users ~= nil then
+        self.editors[id] = nil
+        self:Changed()
+    end
+    return users, reason
+end

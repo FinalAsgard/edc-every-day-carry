@@ -22,6 +22,7 @@ local EdcWindow = {
     SIDEBAR_WIDTH = 200,
     CARD_WIDTH = 340,
     ROW_HEIGHT = 40,
+    FONT_REFRESH_SECONDS = 0.5,
     PLACEHOLDERS = {
         compact = "Nothing to check yet. Your base list and modifier lists arrive in a later update; ✎ opens the editor.",
         base = "This character's base list arrives in a later update.",
@@ -404,6 +405,14 @@ function Window:Build()
     self:BuildExpanded(frame)
     self:BuildResizeGrip(frame)
     self:ApplyScale()
+    -- Text drawn before its font loaded can stay blank: redraw it all once
+    -- the window has been up a moment.
+    local timer = environment.C_Timer
+    if type(timer) == "table" and type(timer.After) == "function" then
+        timer.After(EdcWindow.FONT_REFRESH_SECONDS, function()
+            Theme.RefreshFonts()
+        end)
+    end
     return frame
 end
 

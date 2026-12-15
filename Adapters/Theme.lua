@@ -179,5 +179,83 @@ function Theme.Text(frame, text, style, size, color)
     local fontString = frame:CreateFontString(nil, "OVERLAY")
     Theme.Font(fontString, style, size, color)
     fontString:SetText(text or "")
+    Theme.texts[fontString] = { style = style, size = size }
     return fontString
+end
+
+-- Every font string Theme.Text made (weakly held), for RefreshFonts.
+Theme.texts = setmetatable({}, { __mode = "k" })
+
+Theme.SAMPLE = "EDC Lists 0123"
+
+-- The game loads a font file the first time something uses it, and text
+-- drawn before it has loaded can stay blank until the text changes. EDC's
+-- fonts are bundled files, so they're loaded while the add-on loads: a
+-- hidden font string per style, drawn once. Returns those font strings.
+function Theme.Preload(environment)
+    if Theme.preloaded ~= nil then
+        return Theme.preloaded
+    end
+    if type(environment.CreateFrame) ~= "function" then
+        return nil
+    end
+    local frame = environment.CreateFrame("Frame", nil, environment.UIParent)
+    frame:SetSize(1, 1)
+    frame:SetPoint("TOPLEFT", environment.UIParent, "TOPLEFT", -100, 100)
+    frame:SetAlpha(0)
+    frame:Show()
+    local preloaded = {}
+    local style
+    for style in pairs(Theme.FONTS) do
+        local sample = frame:CreateFontString(nil, "OVERLAY")
+        local ok, set = pcall(sample.SetFont, sample, Theme.FONTS[style], 12, "")
+        sample:SetText(Theme.SAMPLE)
+        preloaded[style] = { fontString = sample, set = ok and set ~= false }
+    end
+    Theme.preloaded = preloaded
+    return preloaded
+end
+
+-- Sets every EDC font string's font again and redraws its text, for any
+-- that were drawn blank before their font had loaded.
+function Theme.RefreshFonts()
+    local fontString, font
+    for fontString, font in pairs(Theme.texts) do
+        pcall(fontString.SetFont, fontString, Theme.FONTS[font.style] or Theme.FONTS.regular, font.size or 12, "")
+        local text = fontString:GetText()
+        if text ~= nil and text ~= "" then
+            fontString:SetText("")
+            fontString:SetText(text)
+        end
+    end
+end
+
+-- `/edc probe fonts`: whether each bundled font loaded and draws.
+function Theme.FontReport(environment)
+    local preloaded = Theme.Preload(environment)
+    if preloaded == nil then
+        return { "No frames on this client." }
+    end
+    local lines = {}
+    local styles = {}
+    local style
+    for style in pairs(Theme.FONTS) do
+        table.insert(styles, style)
+    end
+    table.sort(styles)
+    local index
+    for index = 1, #styles do
+        local entry = preloaded[styles[index]]
+        local sample = entry.fontString
+        local path = sample.GetFont ~= nil and sample:GetFont() or nil
+        local width = sample.GetStringWidth ~= nil and sample:GetStringWidth() or nil
+        table.insert(lines, styles[index] .. ": SetFont " .. (entry.set and "ok" or "refused")
+            .. ", font " .. tostring(path) .. ", sample width " .. tostring(width))
+    end
+    local count = 0
+    for _ in pairs(Theme.texts) do
+        count = count + 1
+    end
+    table.insert(lines, "EDC font strings: " .. count .. ". A sample width of 0 or nil means the font isn't drawing.")
+    return lines
 end

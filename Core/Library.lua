@@ -272,3 +272,33 @@ function Store:CopyList(id, characterKey)
     end
     return copyId
 end
+
+-- Stops one character using list `id`: the link and its on/off state go.
+-- Other characters keep the list; one nobody uses stays in the library.
+-- Returns true, or nil and "not linked".
+function Store:Unlink(characterKey, id)
+    if not self:IsLinked(characterKey, id) then
+        return nil, "not linked"
+    end
+    local character = self:Character(characterKey)
+    character.linkedLists[id] = nil
+    character.activeLists[id] = nil
+    return true
+end
+
+-- Deletes list `id` from the library and from every character at once.
+-- Returns the names of the characters that used it, or nil and
+-- "unknown list".
+function Store:DeleteList(id)
+    if self:Get(id) == nil then
+        return nil, "unknown list"
+    end
+    local users = self:UsedBy(id)
+    local _, character
+    for _, character in pairs(self.database.characters) do
+        character.linkedLists[id] = nil
+        character.activeLists[id] = nil
+    end
+    self.database.lists[id] = nil
+    return users
+end

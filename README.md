@@ -44,6 +44,7 @@ Some days need more than the base list: a dungeon as a healer, a raid, an herb r
   - **Make a copy**: a list of your own on My lists, starting from the same items. Edits to the copy change only the copy.
 - **Edit it** from **My lists**: click a list to open it in the same editor as the base list, with the same rows, right-click menu and Undo. ‹ goes back.
 - **Switch lists on and off** with the switches on My lists, or the checkboxes in the Kit check's Lists dropdown. Each character has its own switches, and a list stays on until you switch it off. The Lists chip counts the lists that are on (gold once one is) and names them beside it.
+- **Remove a list** from the Lists dropdown: the bin deletes a list only this character uses (it asks first); on a list other characters share, ✕ stops using it here and they keep it.
 - **How lists combine**: for each item, you need the highest Carry count of the base list and every list that's on (not the sum), and may carry up to the highest count of any of them, Carry or Limit. If any of them allows extras, there's no limit. So a list can only add needs or loosen limits, never tighten them: "Limit Peacebloom 40" on an herb-run list lifts the base list's "Never". Each Kit check row names the list that decided it.
 
 ### The Kit check
