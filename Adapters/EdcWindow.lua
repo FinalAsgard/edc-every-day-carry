@@ -31,11 +31,11 @@ local EdcWindow = {
     FONT_REFRESH_SECONDS = 0.5,
     SETTINGS_GAP = 16,
     SETTINGS_STEP = 40,
-    -- Growing out of the launcher button, and folding back into it. Growing
-    -- eases out (it slows as it settles into place, rather than stopping
-    -- dead); folding eases in. The fade is quicker than the scale: opening,
-    -- the window is solid well before it lands; folding, it fades only at
-    -- the end.
+    -- Growing out of the launcher button, and folding back into it, from
+    -- ANIMATION_FROM of full size. Growing eases out (it slows as it settles
+    -- into place); folding eases in. The fade is quicker than the scale:
+    -- opening, the window is solid well before it lands; folding, it fades
+    -- only at the end.
     GROW_SECONDS = 0.24,
     FOLD_SECONDS = 0.18,
     FADE_SECONDS = 0.1,
@@ -645,88 +645,122 @@ function Window:SetLauncher(launcher)
     self.launcher = launcher
 end
 
--- Sets a Scale animation's start and end, whichever names the client has.
-local function setScale(animation, from, to)
-    if type(animation.SetScaleFrom) == "function" then
-        animation:SetScaleFrom(from, from)
-        animation:SetScaleTo(to, to)
-    elseif type(animation.SetFromScale) == "function" then
-        animation:SetFromScale(from, from)
-        animation:SetToScale(to, to)
-    else
-        -- Best guess for an older client: a relative scale.
-        animation:SetScale(to / from, to / from)
-    end
+-- Easing: out (fast, then settling) for growing, in (slow, then quick) for
+-- folding.
+local function easeOut(t)
+    local inverse = 1 - t
+    return 1 - inverse * inverse * inverse
 end
 
--- The grow/fold animation: scale and fade anchored at the round icon, so
--- the window opens out of the launcher button and folds back into it. Nil
--- when the client has no animation groups (the window then just shows or
--- hides).
-function Window:Animation()
-    if self.animation ~= nil then
-        return self.animation
-    end
+local function easeIn(t)
+    return t * t * t
+end
+
+-- Draws the window at `factor` of its size with the round icon still on its
+-- spot, at `alpha`. The real scale and position change, so nothing has to
+-- snap back when the animation ends.
+function Window:DrawAt(factor, alpha)
     local frame = self.frame
-    if frame == nil or type(frame.CreateAnimationGroup) ~= "function" then
-        return nil
+    local base = self.settings:Get("windowScale")
+    local scale = math.max(0.01, base * factor)
+    frame:SetScale(scale)
+    frame:ClearAllPoints()
+    local spot = self:IconSpot()
+    local x, y
+    if spot ~= nil then
+        x, y = WindowModel.FrameOffset(spot, scale)
     end
-    local ok, group = pcall(frame.CreateAnimationGroup, frame)
-    if not ok or type(group) ~= "table" then
-        return nil
+    if x ~= nil then
+        frame:SetPoint("TOPLEFT", self.environment.UIParent, "BOTTOMLEFT", x, y)
+    else
+        self:ApplyPosition()
     end
-    local built = pcall(function()
-        group.scale = group:CreateAnimation("Scale")
-        group.scale:SetOrigin("TOPLEFT", WindowModel.ICON_X, -WindowModel.ICON_Y)
-        group.alpha = group:CreateAnimation("Alpha")
-        group.alpha:SetDuration(EdcWindow.FADE_SECONDS)
-    end)
-    if not built then
-        return nil
-    end
-    group:SetScript("OnFinished", function()
-        local done = self.animationDone
-        self.animationDone = nil
-        if done ~= nil then
-            done()
-        end
-    end)
-    self.animation = group
-    return group
+    frame:SetAlpha(alpha)
 end
 
--- Plays the animation growing (true) or folding (false), then `done`. With
--- no animation, `done` runs at once.
+-- Back to the window's own scale, place and opacity.
+function Window:EndAnimation()
+    self.animating = nil
+    if self.frame ~= nil then
+        self.frame:SetAlpha(1)
+        self:ApplyScale()
+    end
+end
+
+-- One frame of the grow or fold.
+function Window:StepAnimation(elapsed)
+    local animation = self.animating
+    if animation == nil then
+        return
+    end
+    animation.elapsed = animation.elapsed + (elapsed or 0)
+    local t = math.min(1, animation.elapsed / animation.seconds)
+    local small = EdcWindow.ANIMATION_FROM
+    local factor, alpha
+    if animation.grow then
+        factor = small + (1 - small) * easeOut(t)
+        alpha = math.min(1, animation.elapsed / EdcWindow.FADE_SECONDS)
+    else
+        factor = 1 - (1 - small) * easeIn(t)
+        local left = animation.seconds - animation.elapsed
+        alpha = math.max(0, math.min(1, left / EdcWindow.FADE_SECONDS))
+    end
+    if t >= 1 then
+        local done = animation.done
+        if animation.grow then
+            self:EndAnimation()
+        else
+            -- Hidden while still small and clear, then reset for next time.
+            self.animating = nil
+            if done ~= nil then
+                done()
+            end
+            self:EndAnimation()
+            return
+        end
+        if done ~= nil then
+            done()
+        end
+        return
+    end
+    self:DrawAt(factor, alpha)
+end
+
+-- Plays the grow (true) or fold (false), then `done`. Driven frame by
+-- frame by an OnUpdate, with the window's real scale and position, rather
+-- than the game's scale animations (which can draw a frame or two at the
+-- window's old place when they end).
 function Window:Animate(grow, done)
-    local group = self:Animation()
-    if group == nil then
+    local frame = self.frame
+    if frame == nil then
         if done ~= nil then
             done()
         end
         return
     end
-    local small, full = EdcWindow.ANIMATION_FROM, 1
-    local ok = pcall(function()
-        group:Stop()
-        setScale(group.scale, grow and small or full, grow and full or small)
-        local seconds = grow and EdcWindow.GROW_SECONDS or EdcWindow.FOLD_SECONDS
-        group.scale:SetDuration(seconds)
-        group.alpha:SetFromAlpha(grow and 0 or 1)
-        group.alpha:SetToAlpha(grow and 1 or 0)
-        group.alpha:SetStartDelay(grow and 0 or seconds - EdcWindow.FADE_SECONDS)
-        -- Easing, where the client has it.
-        if type(group.scale.SetSmoothing) == "function" then
-            group.scale:SetSmoothing(grow and "OUT" or "IN")
-        end
-    end)
-    if not ok then
-        if done ~= nil then
-            done()
-        end
-        return
+    if self.animator == nil then
+        local animator = self:CreateFrame("Frame", self.environment.UIParent)
+        animator:SetScript("OnUpdate", function(_, elapsed)
+            self:StepAnimation(elapsed)
+        end)
+        self.animator = animator
     end
-    self.animationDone = done
-    group:Play()
+    -- A newer animation replaces one still running.
+    if self.animating ~= nil then
+        self:EndAnimation()
+    end
+    self.animating = {
+        grow = grow,
+        done = done,
+        elapsed = 0,
+        seconds = grow and EdcWindow.GROW_SECONDS or EdcWindow.FOLD_SECONDS,
+    }
+    self.animator:Show()
+    if grow then
+        self:DrawAt(EdcWindow.ANIMATION_FROM, 0)
+    else
+        self:DrawAt(1, 1)
+    end
 end
 
 -- The launcher button was clicked: the Kit check grows out of it, then
@@ -928,6 +962,10 @@ function Window:Hide(reason)
     if self.frame ~= nil then
         local wasShown = self.frame:IsShown() == true
         self.frame:Hide()
+        -- Closed mid-animation: back to its own size for next time.
+        if self.animating ~= nil then
+            self:EndAnimation()
+        end
         self:SyncEscape()
         if wasShown then
             self:NotifyVisibility(false, reason or "toggle")

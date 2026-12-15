@@ -65,6 +65,11 @@ local function click(widget)
     widget.scripts.OnClick(widget, "LeftButton")
 end
 
+-- Runs the window's grow/fold animation for `seconds`.
+local function animate(world, seconds)
+    world.window.animator.scripts.OnUpdate(world.window.animator, seconds)
+end
+
 -- Rest changes, as the game reports them.
 local function setResting(world, resting)
     world.rest.resting = resting
@@ -93,16 +98,18 @@ test.test("clicking it opens the Kit check on its spot; the icon folds it back",
     local world = newWorld({ resting = true })
 
     click(world.button)
+    animate(world, 1)
 
     test.assertTrue(world.window:IsShown())
     test.assertFalse(world.window.model:IsExpanded(), "always the compact Kit check")
-    test.assertFalse(world.button:IsShown(), "never both shown")
+    test.assertFalse(world.button:IsShown(), "never both shown once it's open")
     local spot = world.window:IconSpot()
     local point = world.button.points[1]
     test.assertEqual(spot.x, point[4])
     test.assertEqual(spot.y, point[5])
 
     click(world.window.icon)
+    animate(world, 1)
     test.assertFalse(world.window:IsShown())
     test.assertTrue(world.button:IsShown(), "back into the button")
 end)
@@ -231,52 +238,58 @@ test.test("/edc probe rest reports the button's state and the last rest events",
     addon.launcher = nil
 end)
 
-test.test("the window grows out of the button and only hides once the fold animation ends", function()
+test.test("the window grows from the icon's spot at its real scale, easing into place", function()
+    local world = newWorld({ resting = true, saved = { windowPosition = { x = 400, y = 300 } } })
+    local EdcWindow = addon.EdcWindow
+
+    click(world.button)
+    local frame = world.window.frame
+    test.assertEqual(EdcWindow.ANIMATION_FROM, frame:GetScale(), "starts small")
+    test.assertEqual(0, frame.alpha)
+    local function iconSpot()
+        local point = frame.points[1]
+        return addon.WindowModel.IconPosition(point[4], point[5], frame:GetScale())
+    end
+    test.assertTrue(math.abs(iconSpot().x - 400) < 1e-9, "the icon stays on the spot")
+
+    animate(world, EdcWindow.GROW_SECONDS / 2)
+    local halfway = frame:GetScale()
+    test.assertTrue(halfway > 0.5 + EdcWindow.ANIMATION_FROM / 2, "eased out: past halfway at half time")
+    test.assertEqual(1, frame.alpha, "solid early")
+    test.assertTrue(math.abs(iconSpot().y - 300) < 1e-9, "still on the spot")
+    test.assertTrue(world.button:IsShown(), "the button stays while it grows")
+
+    animate(world, EdcWindow.GROW_SECONDS)
+    test.assertEqual(1, frame:GetScale(), "its own scale, no snap")
+    test.assertFalse(world.button:IsShown(), "then the button goes")
+    test.assertEqual(nil, world.window.animating)
+end)
+
+test.test("folding shrinks the window into the button, fading at the end, then hides it", function()
     local world = newWorld({ resting = true })
     click(world.button)
-    local played, scripts = {}, {}
-    -- An animation that records each setter's arguments in `calls`.
-    local function animation()
-        local calls = {}
-        return setmetatable({ calls = calls }, { __index = function(_, key)
-            return function(_, a, b)
-                calls[key] = { a, b }
-            end
-        end })
-    end
-    local group = {
-        CreateAnimation = function()
-            return animation()
-        end,
-        SetScript = function(_, name, handler)
-            scripts[name] = handler
-        end,
-        Stop = function() end,
-        Play = function(self)
-            table.insert(played, self.scale.calls.SetScaleTo[1])
-        end,
-    }
-    world.window.frame.CreateAnimationGroup = function()
-        return group
-    end
+    animate(world, 1)
+    local frame = world.window.frame
 
     click(world.window.icon)
-
-    test.assertEqual(addon.EdcWindow.ANIMATION_FROM, played[1], "folds down toward the button")
-    test.assertEqual("TOPLEFT", group.scale.calls.SetOrigin[1], "anchored at the icon")
-    test.assertEqual("IN", group.scale.calls.SetSmoothing[1], "folding eases in")
-    test.assertEqual(addon.EdcWindow.FOLD_SECONDS - addon.EdcWindow.FADE_SECONDS,
-        group.alpha.calls.SetStartDelay[1], "it fades only at the end of folding")
-    test.assertTrue(world.window:IsShown(), "still shown while folding")
-    scripts.OnFinished()
+    test.assertTrue(world.button:IsShown(), "the button is back first")
+    animate(world, addon.EdcWindow.FOLD_SECONDS / 2)
+    test.assertTrue(frame:GetScale() > 0.5, "eased in: still large at half time")
+    test.assertTrue(frame.alpha > 0.8, "barely fading yet")
+    test.assertTrue(world.window:IsShown())
+    animate(world, 1)
     test.assertFalse(world.window:IsShown())
-    test.assertTrue(world.button:IsShown())
+    test.assertEqual(1, frame:GetScale(), "reset for next time")
+    test.assertEqual(1, frame.alpha)
+end)
 
+test.test("closing mid-grow resets the window", function()
+    local world = newWorld({ resting = true })
     click(world.button)
-    test.assertEqual(1, played[2], "grows back to full size")
-    test.assertEqual("OUT", group.scale.calls.SetSmoothing[1], "growing eases out, settling into place")
-    test.assertEqual(addon.EdcWindow.GROW_SECONDS, group.scale.calls.SetDuration[1])
-    test.assertEqual(0, group.alpha.calls.SetStartDelay[1], "solid early when opening")
+    animate(world, 0.05)
+    world.window:Toggle()
+    test.assertEqual(nil, world.window.animating)
+    test.assertEqual(1, world.window.frame:GetScale())
 end)
 
 -- Runs the button's frame updates for `seconds`.
