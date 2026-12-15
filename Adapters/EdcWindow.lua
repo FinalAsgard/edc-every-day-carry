@@ -20,8 +20,16 @@ local EdcWindow = {
     EXPANDED = { width = 900, height = 640 },
     HEADER_HEIGHT = 64,
     SIDEBAR_WIDTH = 200,
-    CARD_WIDTH = 340,
+    -- Two columns of Settings cards fill the 700-pixel content area:
+    -- 20 + 322 + 16 + 322 + 20.
+    CARD_WIDTH = 322,
+    -- Each settings section's column; cards from settingsCards go to the
+    -- shorter one.
+    SETTINGS_COLUMNS = { kitCheck = 1, bags = 1, window = 2 },
     ROW_HEIGHT = 40,
+    FONT_REFRESH_SECONDS = 0.5,
+    SETTINGS_GAP = 16,
+    SETTINGS_STEP = 40,
     PLACEHOLDERS = {
         compact = "Nothing to check yet. Your base list and modifier lists arrive in a later update; ✎ opens the editor.",
         base = "This character's base list arrives in a later update.",
@@ -40,9 +48,16 @@ Window.__index = Window
 --   model        the WindowModel
 --   version      the add-on's version text
 --   subtitle     function() -> the line under the title (the character)
---   views        optional { compact = KitCheck, base = BaseEditor }: each
---                has Build(parent) -> frame and Refresh(); the compact view
---                also has Height() and calls its onLayout when that changes
+--   views        optional { compact = KitCheck, base = BaseEditor,
+--                lists = MyLists, library = LibraryBrowser }: each has Build(parent) -> frame and
+--                Refresh(); the compact view also has Height() and calls its
+--                onLayout when that changes; a page view with Reset() has it
+--                called when its side-panel button is clicked
+--   settingsCards optional cards after the switches on the Settings page,
+--                each with Build(parent, width, overlay) -> frame (the
+--                Characters card); overlay is the page, for its dialogs. A
+--                card calls its onLayout when its height changes. The page
+--                scrolls when the cards don't fit.
 function EdcWindow.Create(options)
     local window = setmetatable({
         environment = options.environment,
@@ -54,6 +69,7 @@ function EdcWindow.Create(options)
         end,
         frameName = addonName .. "Window",
         views = options.views or {},
+        settingsCards = options.settingsCards or {},
         switches = {},
     }, Window)
     window.settings:OnChange(function(key)
@@ -295,19 +311,70 @@ end
 function Window:BuildSettingsPage(parent)
     local page = self:CreateFrame("Frame", parent)
     page:SetAllPoints(parent)
+    local scroll = self:CreateFrame("ScrollFrame", page)
+    scroll:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
+    scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
+    local content = self:CreateFrame("Frame", scroll)
+    content:SetSize(EdcWindow.CARD_WIDTH * 2 + EdcWindow.SETTINGS_GAP + 40, 1)
+    scroll:SetScrollChild(content)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(_, delta)
+        local range = math.max(0, (content.contentHeight or 0) - self:SettingsViewHeight())
+        local offset = math.max(0, math.min(range, (scroll.offset or 0) - delta * EdcWindow.SETTINGS_STEP))
+        scroll.offset = offset
+        scroll:SetVerticalScroll(offset)
+    end)
+    self.settingsScroll, self.settingsContent = scroll, content
+    self.settingsFrames = {}
     local sections = SettingsModel.Sections()
-    local previous
     local index
     for index = 1, #sections do
-        local card = self:SettingsCard(page, sections[index])
-        if previous == nil then
-            card:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -16)
-        else
-            card:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -16)
-        end
-        previous = card
+        local card = self:SettingsCard(content, sections[index])
+        card.column = EdcWindow.SETTINGS_COLUMNS[sections[index].id] or 1
+        table.insert(self.settingsFrames, card)
     end
+    for index = 1, #self.settingsCards do
+        local view = self.settingsCards[index]
+        view.onLayout = function()
+            self:LayoutSettings()
+        end
+        table.insert(self.settingsFrames, view:Build(content, EdcWindow.CARD_WIDTH, page))
+    end
+    self:LayoutSettings()
     return page
+end
+
+function Window:SettingsViewHeight()
+    local scroll = self.settingsScroll
+    local height = type(scroll.GetHeight) == "function" and scroll:GetHeight() or nil
+    return tonumber(height) or 0
+end
+
+-- Stacks the Settings cards in two columns and sizes the scrolled content
+-- to the taller one.
+function Window:LayoutSettings()
+    if self.settingsContent == nil then
+        return
+    end
+    local content = self.settingsContent
+    local gap = EdcWindow.SETTINGS_GAP
+    local bottoms = { gap, gap }
+    local index
+    for index = 1, #self.settingsFrames do
+        local card = self.settingsFrames[index]
+        local column = card.column
+        if column == nil then
+            column = bottoms[2] < bottoms[1] and 2 or 1
+        end
+        card:ClearAllPoints()
+        card:SetPoint("TOPLEFT", content, "TOPLEFT", 20 + (column - 1) * (EdcWindow.CARD_WIDTH + gap),
+            -bottoms[column])
+        bottoms[column] = bottoms[column] + (tonumber(card:GetHeight()) or 0) + gap
+    end
+    local y = math.max(bottoms[1], bottoms[2])
+    content.contentHeight = y
+    content:SetHeight(math.max(1, y))
+    Theme.ClampScroll(self.settingsScroll, y, self:SettingsViewHeight())
 end
 
 function Window:BuildExpanded(frame)
@@ -402,6 +469,14 @@ function Window:Build()
     self:BuildExpanded(frame)
     self:BuildResizeGrip(frame)
     self:ApplyScale()
+    -- Text drawn before its font loaded can stay blank: redraw it all once
+    -- the window has been up a moment.
+    local timer = environment.C_Timer
+    if type(timer) == "table" and type(timer.After) == "function" then
+        timer.After(EdcWindow.FONT_REFRESH_SECONDS, function()
+            Theme.RefreshFonts()
+        end)
+    end
     return frame
 end
 
@@ -723,7 +798,22 @@ end
 
 function Window:ShowPage(id)
     self.model:ShowPage(id)
+    local view = self.views[id]
+    if self.frame ~= nil and view ~= nil and type(view.Reset) == "function" then
+        view:Reset()
+    end
     self:Refresh()
+end
+
+-- Opens the window on My lists, editing list `id` (a list just made).
+function Window:EditList(id)
+    local view = self.views.lists
+    if view == nil or self:Build() == nil then
+        return false
+    end
+    self.model:ShowPage("lists")
+    view:Edit(id)
+    return self:Show()
 end
 
 -- Opens the window on its Settings page.

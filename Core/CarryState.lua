@@ -1,15 +1,16 @@
 local _, addon = ...
 
--- The character's carry check in one place: the base list it edits, the
--- bag counts the scanner reports, and the summary the Kit check draws. Views
--- listen with OnChange and redraw. Pure Lua: the bag counts and item names
--- come in from the adapters.
-local ListEditing = addon.ListEditing
-local Requirement = addon.Requirement
+-- The character's carry check in one place: its base list, the modifier
+-- lists it links from the library (and which are on), the bag counts the
+-- scanner reports, and the summary the Kit check draws. Views listen with
+-- OnChange and redraw. Pure Lua: the bag counts and item names come in from
+-- the adapters.
+local ActiveRequirements = addon.ActiveRequirements
 local CarrySummary = addon.CarrySummary
+local EditableList = addon.EditableList
 
 local CarryState = {
-    BASE = "Base",
+    BASE = ActiveRequirements.BASE,
 }
 addon.CarryState = CarryState
 
@@ -17,16 +18,25 @@ local State = {}
 State.__index = State
 
 -- options:
---   base    the character's saved base list (an item-entry array, edited in
---           place so it saves with the character)
---   nameOf  function(itemID) -> name, for sorting
+--   base          the character's saved base list (an item-entry array,
+--                 edited in place so it saves with the character)
+--   nameOf        function(itemID) -> name, for sorting
+--   library       the Library (optional: without it, only Base applies)
+--   characterKey  this character's key in the library
 function CarryState.Create(options)
-    return setmetatable({
+    local state = setmetatable({
         base = options.base,
         nameOf = options.nameOf,
+        library = options.library,
+        characterKey = options.characterKey,
         counts = {},
         listeners = {},
+        editors = {},
     }, State)
+    state.baseList = EditableList.Create(state.base, function()
+        state:Changed()
+    end)
+    return state
 end
 
 function State:OnChange(listener)
@@ -45,92 +55,288 @@ function State:SetCounts(counts)
     self:Changed()
 end
 
+-- Base, then each active modifier by name; and their names.
 function State:Sources()
-    return { { name = CarryState.BASE, entries = self.base } }
+    return ActiveRequirements.Sources(self.base, self.library, self.characterKey)
 end
 
 function State:Requirements()
-    return Requirement.Build(self:Sources())
+    return (ActiveRequirements.Build(self.base, self.library, self.characterKey))
 end
 
 function State:Summary()
+    local requirements, names = ActiveRequirements.Build(self.base, self.library, self.characterKey)
     return CarrySummary.Build({
-        requirements = self:Requirements(),
+        requirements = requirements,
         carried = self.counts,
         nameOf = self.nameOf,
-        activeLists = { CarryState.BASE },
+        activeLists = names,
     })
 end
 
--- Edits pass ListEditing's results through and announce a change on
--- success.
-local function edited(self, ok, ...)
+-- The base list's editor (EditableList). The base list's own edits below
+-- go through it.
+function State:BaseList()
+    return self.baseList
+end
+
+local EDITS = { "Add", "Remove", "Replace", "Clear", "CanUndo", "Undo", "SetCount", "SetMode", "SetAllowExtras" }
+local index
+for index = 1, #EDITS do
+    local name = EDITS[index]
+    State[name] = function(self, ...)
+        return self.baseList[name](self.baseList, ...)
+    end
+end
+
+-- Modifier lists ---------------------------------------------------------
+
+-- This character's lists grouped by category (Library:Groups).
+function State:Groups()
+    if self.library == nil then
+        return {}
+    end
+    return self.library:Groups(self.characterKey)
+end
+
+-- The names of the modifiers switched on, by name.
+function State:ActiveNames()
+    local _, names = self:Sources()
+    table.remove(names, 1)
+    return names
+end
+
+function State:Categories()
+    if self.library == nil then
+        return {}
+    end
+    return self.library:Categories()
+end
+
+function State:List(id)
+    return self.library ~= nil and self.library:Get(id) or nil
+end
+
+function State:IsActive(id)
+    return self.library ~= nil and self.library:IsActive(self.characterKey, id)
+end
+
+-- Creates a list in category `categoryId` (nil: Uncategorized), linked to
+-- this character. Returns its id, or nil and why.
+function State:CreateList(name, categoryId)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local id, reason = self.library:CreateList(name, self.characterKey, categoryId)
+    if id ~= nil then
+        self:Changed()
+    end
+    return id, reason
+end
+
+-- Switches one of this character's lists on or off.
+function State:SetActive(id, on)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local ok, reason = self.library:SetActive(self.characterKey, id, on)
     if ok then
         self:Changed()
     end
-    return ok, ...
+    return ok, reason
 end
 
--- Edits that can't be undone make the last undo stale.
-local function plain(self, ok, ...)
+-- The editor (EditableList) for a linked list, kept per list so its Undo
+-- survives switching between lists. Nil when this character doesn't link it.
+function State:ListEditor(id)
+    if self.library == nil or not self.library:IsLinked(self.characterKey, id) then
+        return nil
+    end
+    local list = self.library:Get(id)
+    local editor = self.editors[id]
+    if editor == nil or editor.entries ~= list.items then
+        editor = EditableList.Create(list.items, function()
+            self:Changed()
+        end)
+        self.editors[id] = editor
+    end
+    return editor
+end
+
+-- Links a library list to this character (Add existing). Linking twice
+-- changes nothing.
+function State:Link(id)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local wasLinked = self.library:IsLinked(self.characterKey, id)
+    local ok, reason = self.library:Link(self.characterKey, id)
+    if ok and not wasLinked then
+        self:Changed()
+    end
+    return ok, reason
+end
+
+function State:IsLinked(id)
+    return self.library ~= nil and self.library:IsLinked(self.characterKey, id)
+end
+
+-- Makes a copy of a library list for this character only (not linked to
+-- the original). Returns the copy's id, or nil and why.
+function State:CopyList(id)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local copyId, reason = self.library:CopyList(id, self.characterKey)
+    if copyId ~= nil then
+        self:Changed()
+    end
+    return copyId, reason
+end
+
+-- The other characters using list `id`, by name: a shared list's editor
+-- names them.
+function State:SharedWith(id)
+    if self.library == nil then
+        return {}
+    end
+    return self.library:UsedBy(id, self.characterKey)
+end
+
+-- Whether other characters use list `id` too.
+function State:IsShared(id)
+    return #self:SharedWith(id) > 0
+end
+
+-- Stop using: this character drops the list; others keep it.
+function State:Unlink(id)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local ok, reason = self.library:Unlink(self.characterKey, id)
     if ok then
-        self.undo = nil
+        self.editors[id] = nil
+        self:Changed()
     end
-    return edited(self, ok, ...)
+    return ok, reason
 end
 
-function State:Add(itemID)
-    return plain(self, ListEditing.Add(self.base, itemID))
-end
-
--- Runs an edit that can be undone: on success the list as it was is kept,
--- and Undo puts it back. Any other edit forgets it.
-local function undoable(self, edit, ...)
-    local before = ListEditing.Snapshot(self.base)
-    local results = { edit(self.base, ...) }
-    if results[1] then
-        self.undo = before
+-- Deletes a list from the library and every character. Returns the names
+-- of the characters that used it, or nil and why.
+function State:DeleteList(id)
+    if self.library == nil then
+        return nil, "no library"
     end
-    return edited(self, unpack(results, 1, table.maxn(results)))
-end
-
-function State:Remove(itemID)
-    return undoable(self, ListEditing.Remove, itemID)
-end
-
-function State:Replace(itemID, newItemID)
-    return undoable(self, ListEditing.Replace, itemID, newItemID)
-end
-
-function State:Clear()
-    if #self.base == 0 then
-        return nil, "already empty"
+    local users, reason = self.library:DeleteList(id)
+    if users ~= nil then
+        self.editors[id] = nil
+        self:Changed()
     end
-    return undoable(self, ListEditing.Clear)
+    return users, reason
 end
 
-function State:CanUndo()
-    return self.undo ~= nil
-end
-
--- Puts the list back as it was before the last remove, replace or clear.
-function State:Undo()
-    if self.undo == nil then
-        return nil, "nothing to undo"
+function State:RenameList(id, name)
+    if self.library == nil then
+        return nil, "no library"
     end
-    local snapshot = self.undo
-    self.undo = nil
-    return edited(self, ListEditing.Restore(self.base, snapshot))
+    local ok, reason = self.library:RenameList(id, name)
+    if ok then
+        self:Changed()
+    end
+    return ok, reason
 end
 
-function State:SetCount(itemID, count)
-    return plain(self, ListEditing.SetCount(self.base, itemID, count))
+function State:SetCategory(id, categoryId)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local ok, reason = self.library:SetCategory(id, categoryId)
+    if ok then
+        self:Changed()
+    end
+    return ok, reason
 end
 
-function State:SetMode(itemID, mode)
-    return plain(self, ListEditing.SetMode(self.base, itemID, mode))
+-- Every saved character, with `current` marking the one playing now.
+function State:Characters()
+    if self.library == nil then
+        return {}
+    end
+    local characters = self.library:Characters()
+    local index
+    for index = 1, #characters do
+        characters[index].current = characters[index].key == self.characterKey
+    end
+    return characters
 end
 
-function State:SetAllowExtras(itemID, allow)
-    return plain(self, ListEditing.SetAllowExtras(self.base, itemID, allow))
+function State:ForgetCharacter(key)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local ok, reason = self.library:ForgetCharacter(key, self.characterKey)
+    if ok then
+        self:Changed()
+    end
+    return ok, reason
+end
+
+-- Make a copy instead: this character stops using shared list `id` and
+-- gets a copy of its own with the same name, items and on/off state. The
+-- other characters keep the original. Returns the copy's id, or nil and why.
+function State:CopyInstead(id)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    if not self.library:IsLinked(self.characterKey, id) then
+        return nil, "not linked"
+    end
+    local active = self.library:IsActive(self.characterKey, id)
+    -- Unlink first, so the copy keeps the name rather than "(copy)".
+    self.library:Unlink(self.characterKey, id)
+    self.editors[id] = nil
+    local copyId, reason = self.library:CopyList(id, self.characterKey)
+    if copyId == nil then
+        self.library:Link(self.characterKey, id)
+        self.library:SetActive(self.characterKey, id, active)
+        return nil, reason
+    end
+    self.library:SetActive(self.characterKey, copyId, active)
+    self:Changed()
+    return copyId
+end
+
+local function changedIf(state, ok, reason)
+    if ok ~= nil then
+        state:Changed()
+    end
+    return ok, reason
+end
+
+function State:AddCategory(name)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    return changedIf(self, self.library:AddCategory(name))
+end
+
+function State:RenameCategory(id, name)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    return changedIf(self, self.library:RenameCategory(id, name))
+end
+
+function State:DeleteCategory(id)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    return changedIf(self, self.library:DeleteCategory(id))
+end
+
+function State:CategoryCount(id)
+    if self.library == nil then
+        return 0
+    end
+    return self.library:CategoryCount(id)
 end

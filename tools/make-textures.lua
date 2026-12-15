@@ -123,10 +123,11 @@ write("Ring.tga", 64, 64, function(x, y)
 end)
 
 -- The window's sweep: an ellipse fading out from the top-left corner,
--- stretched over the whole window and tinted the accent at low alpha.
+-- stretched over the whole window and tinted the accent at low alpha. It
+-- reaches about a third further than the canvas's 70%.
 write("Sweep.tga", 128, 128, function(x, y)
     local distance = math.sqrt((x / 128 / 0.85) ^ 2 + (y / 128 / 0.45) ^ 2)
-    return 1 - distance / 0.7
+    return 1 - distance / 0.95
 end)
 
 -- A pill for switch tracks (twice the 32 x 18 they're drawn at).
@@ -204,3 +205,15 @@ icon("Grip.tga", 32, {
     lines = { { 21, 9, 9, 21 }, { 21, 14, 14, 21 }, { 21, 19, 19, 21 } },
 })
 
+
+-- The Lists chip's dropdown arrow.
+icon("Chevron.tga", 32, {
+    stroke = 2.6,
+    lines = { { 6, 9, 12, 15, 18, 9 } },
+})
+
+-- A My lists row: click through to edit the list.
+icon("ChevronRight.tga", 32, {
+    stroke = 2.2,
+    lines = { { 9, 5, 16, 12, 9, 19 } },
+})

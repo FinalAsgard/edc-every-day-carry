@@ -34,9 +34,25 @@ Each character has its own **base list**: what it always carries. Open it with �
 - **Replace an item**: drop a new item onto a row. It keeps the row's mode, count and settings.
 - Remove, replace and **Clear base list** (the ⋯ button) can be undone for a few seconds.
 
+### Modifier lists
+
+Some days need more than the base list: a dungeon as a healer, a raid, an herb run. **Modifier lists** cover those. They live in an account-wide library and are linked to characters, not copied, so editing a list changes it for every character that uses it.
+
+- **Make one** with **New list** on the My lists page, or **New list…** at the bottom of the Kit check's **Lists** dropdown. Give it a name and a category (Role, Dungeon, Raid, Professions or Other). It's linked to this character and opens in the editor.
+- **Use a list from another character** with **Add existing** on My lists (or the **Library** page): it shows every list on your account, filterable by category, with who uses each one ("Not used" if nobody does). Each list offers two buttons:
+  - **Use list**: share it. It's the same list on every character that uses it, so an edit on one changes it for all of them. While editing a shared list, a gold line names the other characters, and My lists marks it "shared". **Make a copy instead** beside that line swaps the shared list for a copy of your own (same name, items and on/off); the other characters keep the original.
+  - **Make a copy**: a list of your own on My lists, starting from the same items. Edits to the copy change only the copy.
+- **Edit it** from **My lists**: click a list to open it in the same editor as the base list, with the same rows, right-click menu and Undo. ‹ goes back.
+- **Switch lists on and off** with the switches on My lists, or the checkboxes in the Kit check's Lists dropdown. Each character has its own switches, and a list stays on until you switch it off. The Lists chip counts the lists that are on (gold once one is) and names them beside it.
+- **Rename, move or stop using a list**: right-click it on My lists. Rename and Change category apply on every character using it; Stop using takes it off this character only, and the library keeps it ("Not used" if nobody has it).
+- **Delete a list everywhere** from the ⋯ menu beside its name in the editor, or the bin on its Library row: it asks first, naming every character that uses it.
+- **Categories** are shared by every character. Add, rename or delete them in the List categories card in Settings, or make one with **+ New category** in the New list dialog. Names must be unique (case doesn't matter). Deleting a category that holds lists asks first and moves them to Uncategorized, which shows last and only while it has lists.
+- **Forget a character** you no longer play from the Characters card at the end of Settings. Its saved data and its place on every list go; its lists stay. The character you're playing can't be forgotten.
+- **How lists combine**: for each item, you need the highest Carry count of the base list and every list that's on (not the sum), and may carry up to the highest count of any of them, Carry or Limit. If any of them allows extras, there's no limit. So a list can only add needs or loosen limits, never tighten them: "Limit Peacebloom 40" on an herb-run list lifts the base list's "Never". Each Kit check row names the list that decided it.
+
 ### The Kit check
 
-The compact window compares your bags and reagent bag (never the bank) with your base list, live:
+The compact window compares your bags and reagent bag (never the bank) with your base list and the lists that are on, live:
 
 - **Still need**: missing and short items, as "have / need", missing first.
 - **Leave behind**: anything you carry too much of, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras never land here.

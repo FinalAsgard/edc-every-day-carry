@@ -23,13 +23,24 @@ local function initialize(database)
     return store, client, ready, reason
 end
 
+-- "id=name,..." for a database's categories.
+local function categoryText(database)
+    local parts = {}
+    local index
+    for index = 1, #database.categories do
+        local category = database.categories[index]
+        parts[index] = tostring(category.id) .. "=" .. tostring(category.name)
+    end
+    return table.concat(parts, ",")
+end
+
 local function assertDefaultShape(database)
     test.assertEqual(Persistence.SCHEMA_VERSION, database.schemaVersion)
     test.assertEqual("table", type(database.settings))
     test.assertEqual("table", type(database.lists))
     test.assertEqual("table", type(database.characters))
     test.assertEqual("table", type(database.exclusions))
-    test.assertEqual("Role,Dungeon,Raid,Professions,Other", table.concat(database.categories, ","))
+    test.assertEqual("cat1=Role,cat2=Dungeon,cat3=Raid,cat4=Professions,cat5=Other", categoryText(database))
 end
 
 test.test("a fresh install creates the full default shape", function()
@@ -43,8 +54,10 @@ end)
 
 test.test("the default categories are a copy, not the shared defaults", function()
     local _, client = initialize(nil)
-    table.insert(client.database.categories, "Mine")
+    table.insert(client.database.categories, { id = "cat6", name = "Mine" })
+    client.database.categories[1].name = "Roles"
     test.assertEqual(5, #Persistence.DEFAULT_CATEGORIES)
+    test.assertEqual("Role", Persistence.NewDatabase().categories[1].name)
 end)
 
 test.test("saved data that isn't a table is reset", function()
@@ -60,7 +73,7 @@ test.test("valid saved data is kept as it is", function()
     database.lists.healing = { name = "Healing", items = {
         { itemID = 5, mode = "carry", count = 20, allowExtras = true, anyRank = false },
     } }
-    database.categories = { "Mine" }
+    database.categories = { { id = "cat7", name = "Mine" } }
     database.futureField = "kept"
 
     local store, client, ready = initialize(database)
@@ -72,7 +85,7 @@ test.test("valid saved data is kept as it is", function()
     test.assertEqual("Healing", database.lists.healing.name)
     test.assertEqual(20, database.lists.healing.items[1].count)
     test.assertTrue(database.lists.healing.items[1].allowExtras)
-    test.assertEqual("Mine", table.concat(database.categories, ","))
+    test.assertEqual("cat7=Mine", categoryText(database))
     test.assertEqual("kept", database.futureField)
 end)
 
@@ -200,22 +213,63 @@ test.test("damaged characters are repaired or dropped", function()
     test.assertEqual(nil, database.characters.broken)
 end)
 
-test.test("damaged categories keep the usable names in order", function()
+test.test("damaged categories keep the usable ones in order, with distinct ids and names", function()
     local database = Persistence.NewDatabase()
-    database.categories = { "Raid", 5, "", "Raid", "Fishing" }
+    database.categories = {
+        { id = "cat3", name = "Raid" },
+        5,
+        { id = "cat4", name = "" },
+        { id = "cat9", name = "Raid" },
+        { id = "cat3", name = "Fishing" },
+        { name = "Herbs" },
+        "Mining",
+    }
 
     initialize(database)
 
-    test.assertEqual("Raid,Fishing", table.concat(database.categories, ","))
+    test.assertEqual("cat3=Raid,cat1=Fishing,cat2=Herbs,cat4=Mining", categoryText(database),
+        "a duplicate or missing id gets a fresh one")
 end)
 
 test.test("categories after a hole are kept", function()
     local database = Persistence.NewDatabase()
-    database.categories = { [1] = "Raid", [3] = "Fishing" }
+    database.categories = { [1] = { id = "cat1", name = "Raid" }, [3] = { id = "cat2", name = "Fishing" } }
 
     initialize(database)
 
-    test.assertEqual("Raid,Fishing", table.concat(database.categories, ","))
+    test.assertEqual("cat1=Raid,cat2=Fishing", categoryText(database))
+end)
+
+test.test("version 1 data gets category ids, and lists move from names to ids", function()
+    local database = {
+        schemaVersion = 1,
+        categories = { "Role", "Raid", "Raid", "Fishing" },
+        lists = {
+            list1 = { name = "Healer", category = "Role", items = {} },
+            list2 = { name = "Molten Core", category = "Raid", items = {} },
+            list3 = { name = "Odds", category = "Gone", items = {} },
+            list4 = { name = "Plain", items = {} },
+        },
+    }
+
+    local _, _, ready = initialize(database)
+
+    test.assertTrue(ready)
+    test.assertEqual(2, database.schemaVersion)
+    test.assertEqual("cat1=Role,cat2=Raid,cat3=Fishing", categoryText(database))
+    test.assertEqual("cat1", database.lists.list1.categoryId)
+    test.assertEqual("cat2", database.lists.list2.categoryId)
+    test.assertEqual(nil, database.lists.list3.categoryId, "a name that was no category is Uncategorized")
+    test.assertEqual(nil, database.lists.list4.categoryId)
+    test.assertEqual(nil, database.lists.list1.category, "the old name field is gone")
+end)
+
+test.test("version 1 data with the default categories gets the default ids", function()
+    local database = { schemaVersion = 1, categories = { "Role", "Dungeon", "Raid", "Professions", "Other" } }
+
+    initialize(database)
+
+    test.assertEqual("cat1=Role,cat2=Dungeon,cat3=Raid,cat4=Professions,cat5=Other", categoryText(database))
 end)
 
 test.test("a player's empty category list stays empty", function()

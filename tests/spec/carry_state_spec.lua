@@ -1,7 +1,7 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Requirement.lua", "Core/ListEditing.lua", "Core/CarrySummary.lua",
-    "Core/CarryState.lua")
+local addon = test.newAddon("Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
+    "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua")
 
 local function newState(base)
     local state = addon.CarryState.Create({ base = base })
@@ -65,4 +65,116 @@ test.test("any other edit makes the undo stale, and a refused edit keeps it", fu
     state:SetCount(100, 3)
     test.assertFalse(state:CanUndo())
     test.assertEqual("nothing to undo", select(2, state:Undo()))
+end)
+
+-- A state with a library and one character, "aria".
+local function newLibraryState(base)
+    local database = addon.Persistence.NewDatabase()
+    database.characters.aria = addon.Persistence.NewCharacter("Aria")
+    local library = addon.Library.Create(database)
+    local state = addon.CarryState.Create({ base = base or {}, library = library, characterKey = "aria" })
+    local changes = 0
+    state:OnChange(function()
+        changes = changes + 1
+    end)
+    return state, database, function()
+        return changes
+    end
+end
+
+test.test("a modifier list is edited with the same features as the base list", function()
+    local state, database, changes = newLibraryState()
+    local id = state:CreateList("Healer", "cat1")
+    local list = state:ListEditor(id)
+
+    test.assertTrue(list:Add(200))
+    test.assertTrue(list:SetCount(200, 5))
+    test.assertTrue(list:Add(300))
+    test.assertTrue(list:SetMode(300, "limit"))
+    test.assertTrue(list:SetAllowExtras(200, true))
+    test.assertTrue(list:Replace(200, 250))
+    test.assertTrue(list:Undo())
+    test.assertTrue(list:Remove(300))
+
+    local items = database.lists[id].items
+    test.assertEqual(1, #items)
+    test.assertEqual(200, items[1].itemID)
+    test.assertEqual(5, items[1].count)
+    test.assertTrue(items[1].allowExtras)
+    test.assertTrue(changes() >= 9, "every edit announces a change")
+    test.assertTrue(state:ListEditor(id) == list, "the editor, and its undo, are kept per list")
+    test.assertTrue(list:CanUndo())
+    test.assertFalse(state:BaseList():CanUndo(), "the base list has its own undo")
+end)
+
+test.test("switching a list on adds it to the summary, named as the deciding list", function()
+    local state = newLibraryState({ carry(100, 5) })
+    local id = state:CreateList("Molten Core", "cat3")
+    state:ListEditor(id):Add(100)
+    state:ListEditor(id):SetCount(100, 20)
+    state:ListEditor(id):Add(300)
+    state:SetCounts({ [100] = 6 })
+
+    local before = state:Summary()
+    test.assertEqual(0, #before.stillNeed, "the list is off")
+    test.assertEqual(1, #before.leaveBehind, "Base alone caps it at 5")
+
+    test.assertTrue(state:SetActive(id, true))
+    local after = state:Summary()
+    test.assertEqual("Base,Molten Core", table.concat(after.activeLists, ","))
+    test.assertEqual("Molten Core", table.concat(state:ActiveNames(), ","))
+    test.assertEqual(2, #after.stillNeed)
+    test.assertEqual(0, #after.leaveBehind)
+    local index
+    for index = 1, #after.stillNeed do
+        test.assertEqual("Molten Core", after.stillNeed[index].source)
+    end
+end)
+
+test.test("a list this character doesn't link has no editor and can't be switched on", function()
+    local state, database = newLibraryState()
+    database.characters.bryn = addon.Persistence.NewCharacter("Bryn")
+    local other = addon.Library.Create(database):CreateList("Bryn's", "bryn", "cat5")
+
+    test.assertEqual(nil, state:ListEditor(other))
+    test.assertEqual("not linked", select(2, state:SetActive(other, true)))
+end)
+
+test.test("without a library there are no lists, and creating one is refused", function()
+    local state = newState({})
+
+    test.assertEqual(0, #state:Groups())
+    test.assertEqual(0, #state:ActiveNames())
+    test.assertEqual("no library", select(2, state:CreateList("Healer", "cat1")))
+end)
+
+test.test("an edit on one character shows on every character linked to the list", function()
+    local aria, database = newLibraryState()
+    database.characters.bryn = addon.Persistence.NewCharacter("Bryn")
+    local bryn = addon.CarryState.Create({ base = {}, library = aria.library, characterKey = "bryn" })
+    local id = aria:CreateList("Molten Core", "cat3")
+
+    test.assertTrue(bryn:Link(id))
+    test.assertTrue(bryn:IsLinked(id))
+    aria:ListEditor(id):Add(300)
+    aria:ListEditor(id):SetCount(300, 2)
+
+    test.assertEqual(1, #bryn:ListEditor(id).entries)
+    test.assertEqual(2, bryn:ListEditor(id).entries[1].count)
+    bryn:ListEditor(id):SetCount(300, 4)
+    test.assertEqual(4, database.lists[id].items[1].count)
+    test.assertEqual(4, aria:ListEditor(id).entries[1].count)
+end)
+
+test.test("linking announces a change once; linking again changes nothing", function()
+    local state, database, changes = newLibraryState()
+    database.characters.bryn = addon.Persistence.NewCharacter("Bryn")
+    local id = addon.Library.Create(database):CreateList("Fishing", "bryn", "cat4")
+    local before = changes()
+
+    test.assertTrue(state:Link(id))
+    test.assertTrue(state:Link(id))
+
+    test.assertEqual(before + 1, changes())
+    test.assertEqual(1, #state:Groups())
 end)

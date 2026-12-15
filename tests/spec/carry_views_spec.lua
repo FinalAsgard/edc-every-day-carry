@@ -6,7 +6,10 @@ local addon = test.newAddon(
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
+    "Core/EditableList.lua",
     "Core/CarrySummary.lua",
+    "Core/Library.lua",
+    "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
     "Adapters/Theme.lua",
     "Adapters/ItemInfo.lua",
@@ -630,7 +633,9 @@ test.test("dropping onto a row replaces its item in place, with an Undo notice",
     test.assertEqual(nil, world.cursor.item)
     test.assertTrue(world.editor.notice:IsShown())
     test.assertEqual("Replaced Major Healing Potion → Thing 250", world.editor.notice.text.text)
-    test.assertFalse(world.editor.hint:IsShown(), "the notice sits where the hint was")
+    test.assertTrue(world.editor.hint:IsShown(), "the notice pops up at the top; the hint stays")
+    test.assertEqual("TOP", world.editor.notice.points[1][1])
+    test.assertEqual("DIALOG", world.editor.notice.strata)
 
     drop(world, world.editor.rows[3].iconButton, 350)
     test.assertEqual(350, base[3].itemID)
