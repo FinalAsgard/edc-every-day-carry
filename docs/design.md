@@ -86,7 +86,7 @@ For each item, across the base list plus every active modifier:
 
 - A **round button** with the crosshair icon (gunmetal fill, accent crosshair), the same size and look as the Kit check's header icon.
 - It **appears on entering any rested area** (`IsResting()` and `PLAYER_UPDATE_RESTING`), including logging in there, and leaves when you leave rest. There is no list of cities.
-- **Clicking it opens the Kit check from the button.** The window is anchored so that its round header icon sits exactly where the button was, and it grows out from there. Clicking the header icon steps down: from an expanded page (the editor or Settings) it returns to the Kit check, and from the Kit check it folds the window back into the button. ✕ and "Moving out" close the window and put the button away until the next rested area.
+- **Clicking it opens the Kit check from the button.** The window is anchored so that its round header icon sits exactly where the button was, and it grows out from there. Clicking the header icon, ✕ or Escape steps down: from an expanded page (the editor or Settings) it returns to the Kit check, and from the Kit check it folds the window back into the button. ✕ and "Moving out" close the window and put the button away until the next rested area.
 - Outside rested areas, the window can still be opened with `/edc`, `/everydaycarry` or the minimap button. Folding it there just closes it.
 - It can be dragged; the window follows it. The position is saved, and "Lock button and window" pins both.
 - **Red glow**: while something is short or over a limit and the window is folded, the button pulses red slowly (about 2.4 s a cycle). Its tooltip says "EDC – Kit check" and "4 short · 2 to leave behind". When nothing is wrong there is no glow.

@@ -9,8 +9,8 @@ local addonName, addon = ...
 -- position is that icon's spot, so the launcher button (#32) can sit exactly
 -- on it, and switching views grows the window out from it. ✕ and the icon
 -- step down (the expanded window back to the Kit check, the Kit check
--- closed or folded away); Escape closes it. The frame is built the first
--- time it's shown.
+-- closed or folded away), and so does Escape. The frame is built the
+-- first time it's shown.
 local Theme = addon.Theme
 local WindowModel = addon.WindowModel
 local SettingsModel = addon.SettingsModel
@@ -368,6 +368,7 @@ function Window:Build()
     frame:SetScript("OnHide", function()
         self:StopDrag()
         self:StopResize()
+        self:SyncEscape()
     end)
     -- The fill and the sweep share the BACKGROUND layer, where the game
     -- doesn't promise which draws on top: the sublevels put the sweep over
@@ -379,11 +380,8 @@ function Window:Build()
     sweep:SetAllPoints(frame)
     self.fill, self.sweep = fill, sweep
     Theme.Border(frame, "border")
-    -- Escape closes it, like other WoW windows.
-    if type(environment.UISpecialFrames) == "table" then
-        table.insert(environment.UISpecialFrames, self.frameName)
-    end
     self.frame = frame
+    self:BuildEscape()
 
     self:BuildHeader(frame)
     self:BuildCompact(frame)
@@ -592,12 +590,61 @@ function Window:Show()
     self.subtitleText = ok and type(text) == "string" and text or ""
     self:Refresh()
     self.frame:Show()
+    self:SyncEscape()
     return true
+end
+
+-- Escape steps down like ✕ and the icon: the expanded window back to the
+-- Kit check, the Kit check closed. The game's Escape hides every shown
+-- frame named in UISpecialFrames, so the window itself isn't listed. An
+-- invisible stand-in is, shown while the window is; when Escape hides it,
+-- EDC steps the window down (and shows the stand-in again if the window
+-- stays open). Escape still counts as handled, so it doesn't also open the
+-- game menu.
+function Window:BuildEscape()
+    local environment = self.environment
+    if type(environment.UISpecialFrames) ~= "table" then
+        return
+    end
+    local name = self.frameName .. "Escape"
+    local escape = self:CreateFrame("Frame", environment.UIParent, name)
+    escape:Hide()
+    escape:SetScript("OnHide", function()
+        -- Hidden by EDC itself, or only by its parent (the whole UI hidden
+        -- with Alt-Z): not an Escape.
+        if self.syncingEscape or escape:IsShown() then
+            return
+        end
+        self:Close()
+        self:SyncEscape()
+    end)
+    table.insert(environment.UISpecialFrames, name)
+    self.escape = escape
+end
+
+-- The stand-in is shown exactly while the window is.
+function Window:SyncEscape()
+    local escape = self.escape
+    if escape == nil then
+        return
+    end
+    local shown = self:IsShown()
+    if shown == (escape:IsShown() == true) then
+        return
+    end
+    self.syncingEscape = true
+    if shown then
+        escape:Show()
+    else
+        escape:Hide()
+    end
+    self.syncingEscape = false
 end
 
 function Window:Hide()
     if self.frame ~= nil then
         self.frame:Hide()
+        self:SyncEscape()
     end
 end
 
