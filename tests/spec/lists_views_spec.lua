@@ -1087,3 +1087,82 @@ test.test("+ New category in the New list dialog makes the category and selects 
     world.dialog:Submit()
     test.assertEqual(pvp.id, world.library:Linked("aria")[1].list.categoryId)
 end)
+
+test.test("Create uses a category typed into the new-category box without pressing Enter", function()
+    local world = newWorld()
+    world.window:Show()
+    world.dialog:Show(world.window.frame)
+    world.dialog.nameBox:SetText("Arena")
+    click(world.dialog.newCategoryChip)
+    world.dialog.categoryBox:SetText("  PvP ")
+
+    click(world.dialog.createButton)
+
+    local pvp = world.state:Categories()[6]
+    test.assertEqual("PvP", pvp.name)
+    test.assertEqual(pvp.id, world.library:Linked("aria")[1].list.categoryId, "the list is in PvP, not Role")
+    test.assertFalse(world.dialog:IsShown())
+end)
+
+test.test("Create with a clashing typed category says so and makes nothing", function()
+    local world = newWorld()
+    world.window:Show()
+    world.dialog:Show(world.window.frame)
+    world.dialog.nameBox:SetText("Arena")
+    click(world.dialog.newCategoryChip)
+    world.dialog.categoryBox:SetText("raid")
+
+    click(world.dialog.createButton)
+
+    test.assertEqual("There's already a category called that.", world.dialog.categoryProblem.text)
+    test.assertEqual(0, #world.library:Linked("aria"))
+    test.assertEqual(5, #world.state:Categories())
+    test.assertTrue(world.dialog:IsShown())
+end)
+
+test.test("Create with no list name makes no category either", function()
+    local world = newWorld()
+    world.window:Show()
+    world.dialog:Show(world.window.frame)
+    click(world.dialog.newCategoryChip)
+    world.dialog.categoryBox:SetText("PvP")
+
+    click(world.dialog.createButton)
+
+    test.assertEqual("Give the list a name.", world.dialog.problem.text)
+    test.assertEqual(5, #world.state:Categories())
+end)
+
+test.test("the pencil after a list's category in the editor changes it, on every character", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    world.state:Link(id)
+    world.window:EditList(id)
+    local editor = world.lists.editor
+    test.assertContains(editor.subheading.text, "Raid")
+    test.assertTrue(editor.subtitleButton:IsShown())
+
+    click(editor.subtitleButton)
+    local checked
+    local index
+    for index = 1, #editor.menu.items do
+        local item = editor.menu.items[index]
+        if item:IsVisible() and item.checked then
+            checked = item.label.text
+        end
+    end
+    test.assertEqual("Raid", checked, "the current category is checked")
+    chooseMenu(editor, "Dungeon")
+
+    test.assertEqual("cat2", world.database.lists[id].categoryId)
+    test.assertContains(editor.subheading.text, "Dungeon")
+    test.assertEqual("Dungeon", world.library:Groups("bryn")[1].name)
+    test.assertEqual(id, world.lists.editing, "still editing the list")
+end)
+
+test.test("the Base loadout has no category pencil", function()
+    local world = newWorld()
+    world.window:Show()
+    world.window:ShowPage("base")
+    test.assertEqual(nil, world.window.views.base.subtitleButton)
+end)

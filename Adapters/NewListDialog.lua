@@ -332,8 +332,29 @@ function Dialog:IsShown()
     return self.frame ~= nil and self.frame:IsShown() == true
 end
 
--- Create: makes the list, or says what's missing.
+-- The new-category box's text, trimmed, when it's open and filled in.
+function Dialog:PendingCategory()
+    if self.categoryBox == nil or not self.categoryBox:IsShown() then
+        return nil
+    end
+    local text = string.match(self.categoryBox:GetText() or "", "^%s*(.-)%s*$")
+    if text == "" then
+        return nil
+    end
+    return text
+end
+
+-- Create: makes the list, or says what's missing. A category typed into
+-- the new-category box (Enter not pressed) is made first and used.
 function Dialog:Submit()
+    local name = string.match(self.nameBox:GetText() or "", "^%s*(.-)%s*$")
+    if name == "" then
+        self:Problem("Give the list a name.")
+        return nil
+    end
+    if self:PendingCategory() ~= nil and self:SubmitNewCategory() == nil then
+        return nil
+    end
     local id, reason = self.state:CreateList(self.nameBox:GetText(), self.categoryId)
     if id == nil then
         self:Problem(reason == "empty name" and "Give the list a name." or "The list couldn't be made.")
