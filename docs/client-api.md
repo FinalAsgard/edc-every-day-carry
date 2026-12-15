@@ -88,6 +88,6 @@ Only the differences from Forever; everything else matched.
 - **tooltip:** same as Forever: `GetTooltipData()` type 0, with `id` the item ID.
 - **bank:** the same six tabs at bag IDs 6–11; tab 1 had 98 slots. The same events exist and are missing as on Forever.
 
-## Shift-click into the add box (PRD #2)
+## Adding items by drag (PRD #2)
 
-Not yet confirmed in game. The base-list editor takes shift-clicked links by post-hooking `ChatEdit_InsertLink` (and `ChatFrameUtil.InsertLink` where a client has it), acting only while its add box has focus. If a client routes links some other way, drag-and-drop and typing an item ID still add items. Dropped items come from `GetCursorInfo()` (`"item", itemID, link`) and are released with `ClearCursor()`.
+The base-list editor adds items by drag only; shift-click is taken by the game in the bags (stack split). Dropped items come from `GetCursorInfo()` (`"item", itemID, link`) and are released with `ClearCursor()`, which puts the item back where it came from. Confirmed working in game on PR #45.

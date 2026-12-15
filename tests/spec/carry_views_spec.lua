@@ -22,7 +22,6 @@ local NAMES = { [100] = "Morning Glory Dew", [200] = "Major Healing Potion", [30
 -- cached. Returns a world table for the specs.
 local function newWorld(base, loaded)
     local timers = {}
-    local hooks = {}
     -- The item being dragged; ClearCursor drops it back in the bag.
     local cursor = { cleared = 0 }
     local environment = FakeFrames.install({
@@ -48,10 +47,6 @@ local function newWorld(base, loaded)
                 table.insert(timers, callback)
             end,
         },
-        hooksecurefunc = function(name, hook)
-            hooks[name] = hook
-        end,
-        ChatEdit_InsertLink = function() end,
         GameTooltip = {
             SetOwner = function() end,
             SetItemByID = function(self, itemID)
@@ -96,7 +91,6 @@ local function newWorld(base, loaded)
         editor = editor,
         window = window,
         timers = timers,
-        hooks = hooks,
         cursor = cursor,
     }
 end
@@ -191,46 +185,16 @@ test.test("the editor shows the base list with names, counts and the character",
     test.assertEqual("5", world.editor.rows[2].countBox.text)
 end)
 
-test.test("shift-clicking a link while the add box has focus adds a Carry row of 1", function()
-    local base = {}
-    local world = newWorld(base)
-    openEditor(world)
-    local link = "|cffffffff|Hitem:100::::::::60:::::|h[Morning Glory Dew]|h|r"
-
-    world.hooks.ChatEdit_InsertLink(link)
-    test.assertEqual(0, #base, "ignored while the box isn't focused")
-
-    world.editor.addBox:SetFocus()
-    world.hooks.ChatEdit_InsertLink(link)
-    test.assertEqual(1, #base)
-    test.assertEqual(100, base[1].itemID)
-    test.assertEqual("carry", base[1].mode)
-    test.assertEqual(1, base[1].count)
-    test.assertEqual("1", world.editor.rows[1].countBox.text)
-    test.assertContains(texts(world), "CARRY · 1")
-end)
-
-test.test("typing an item ID and pressing Enter adds it too", function()
-    local base = {}
-    local world = newWorld(base)
-    openEditor(world)
-
-    world.editor.addBox:SetText(" 200 ")
-    world.editor.addBox.scripts.OnEnterPressed(world.editor.addBox)
-
-    test.assertEqual(200, base[1].itemID)
-    test.assertEqual("", world.editor.addBox.text)
-end)
-
 test.test("a duplicate is refused and the existing row is picked out for a moment", function()
     local base = { carry(100, 20), carry(200, 5) }
     local world = newWorld(base)
     openEditor(world)
 
-    world.editor.addBox:SetFocus()
-    world.hooks.ChatEdit_InsertLink("|Hitem:200|h[Major Healing Potion]|h")
+    world.cursor.item = 200
+    world.editor.addHolder.scripts.OnReceiveDrag(world.editor.addHolder)
 
     test.assertEqual(2, #base)
+    test.assertEqual(nil, world.cursor.item, "the item still goes back to the bag")
     test.assertContains(texts(world), "Already on your Base loadout.")
     test.assertEqual(addon.Theme.COLORS.highlight[1], world.editor.rows[2].edges[1].color[1])
     test.assertEqual(addon.Theme.COLORS.divider[1], world.editor.rows[1].edges[1].color[1])
@@ -243,16 +207,12 @@ test.test("a duplicate is refused and the existing row is picked out for a momen
     test.assertEqual(nil, string.find(texts(world), "Already on", 1, true))
 end)
 
-test.test("something that isn't an item is refused with a message", function()
-    local base = {}
-    local world = newWorld(base)
+test.test("the add box asks for a drag", function()
+    local world = newWorld({})
     openEditor(world)
 
-    world.editor.addBox:SetText("healing potion")
-    world.editor.addBox.scripts.OnEnterPressed(world.editor.addBox)
-
-    test.assertEqual(0, #base)
-    test.assertContains(texts(world), "That isn't an item link or item ID.")
+    test.assertContains(texts(world), "Drag an item here to add it")
+    test.assertEqual(nil, string.find(texts(world), "hift-click", 1, true))
 end)
 
 test.test("the count box saves on Enter and on losing focus, and refuses bad counts", function()
@@ -269,7 +229,7 @@ test.test("the count box saves on Enter and on losing focus, and refuses bad cou
 
     box:SetFocus()
     box:SetText("0")
-    world.editor.addBox:SetFocus()
+    box:ClearFocus()
     test.assertEqual(0, base[1].count, "saved when focus moved away")
 
     box:SetFocus()
@@ -491,14 +451,18 @@ test.test("Leave behind alone shows without a Still need heading", function()
     test.assertEqual(nil, string.find(shown, "SQUARED AWAY", 1, true))
 end)
 
-test.test("an over Carry item stays out of the Kit check", function()
+test.test("an over-carried Carry item is left behind by its extra amount", function()
     local world = newWorld({ carry(100, 20) })
-    world.state:SetCounts({ [100] = 40 })
+    world.state:SetCounts({ [100] = 28 })
     world.window:Show()
 
     local shown = texts(world)
-    test.assertContains(shown, "SQUARED AWAY")
-    test.assertEqual(nil, string.find(shown, "LEAVE BEHIND", 1, true))
+    test.assertContains(shown, "LEAVE BEHIND · 1")
+    test.assertEqual("|cffef5a5f8|r|cff8a939b (carry 20)|r", world.kitCheck.rows[1].count.text)
+    test.assertEqual(nil, string.find(shown, "SQUARED AWAY", 1, true))
+
+    world.state:SetAllowExtras(100, true)
+    test.assertContains(texts(world), "SQUARED AWAY")
 end)
 
 test.test("squared away only when both sections are empty", function()
@@ -581,12 +545,11 @@ test.test("dropping an item on the add box or empty space adds a Carry row of 1"
     test.assertEqual(nil, world.cursor.item, "the item went back to the bag")
 
     drop(world, world.editor.scroll, 200)
-    drop(world, world.editor.addBox, 300)
-    test.assertEqual(3, #base)
+    test.assertEqual(2, #base)
 
     world.cursor.item = 400
     world.editor.scroll.scripts.OnMouseUp(world.editor.scroll, "LeftButton")
-    test.assertEqual(400, base[4].itemID, "a picked-up item clicked onto the list adds too")
+    test.assertEqual(400, base[3].itemID, "a picked-up item clicked onto the list adds too")
 end)
 
 test.test("dropping with nothing on the cursor does nothing", function()
@@ -712,4 +675,26 @@ test.test("clearing an empty list just says so", function()
     world.editor:ConfirmClear()
     test.assertFalse(world.editor.confirm:IsShown())
     test.assertContains(texts(world), "already empty")
+end)
+
+test.test("the mouse wheel over a count box steps the count and saves it", function()
+    local base = { carry(100, 2) }
+    local world = newWorld(base)
+    openEditor(world)
+    local box = world.editor.rows[1].countBox
+
+    box.scripts.OnMouseWheel(box, 1)
+    test.assertEqual(3, base[1].count)
+    test.assertEqual("3", box.text)
+    box.scripts.OnMouseWheel(box, -1)
+    box.scripts.OnMouseWheel(box, -1)
+    box.scripts.OnMouseWheel(box, -1)
+    test.assertEqual(1, base[1].count, "floors at 1")
+    test.assertEqual("1", box.text)
+
+    box:SetFocus()
+    box:SetText("40")
+    box.scripts.OnMouseWheel(box, 1)
+    test.assertEqual(41, base[1].count, "steps from what's typed")
+    test.assertEqual("41", box.text)
 end)

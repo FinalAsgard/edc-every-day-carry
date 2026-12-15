@@ -24,10 +24,11 @@ end
 --   nameOf        function(itemID) -> the item's name (for sorting)
 --   activeLists   the names of the active lists, Base first
 -- Returns { stillNeed = { { itemID, have, need, status, source } },
---           leaveBehind = { { itemID, have, limit, source } },
+--           leaveBehind = { { itemID, have, max, extra, mode, source } },
 --           allSet, activeLists }.
--- Leave behind holds items over a maximum that a Limit decided. A Carry
--- item that's over stays out of both (PRD #5 outlines it in the bags).
+-- Leave behind holds every item over its maximum: `extra` is how many to
+-- leave, and `mode` says whether a Carry count or a Limit set the maximum.
+-- Allow extras means no maximum, so those items never land here.
 function CarrySummary.Build(options)
     local carried = options.carried or {}
     local nameOf = options.nameOf or function(itemID)
@@ -46,11 +47,13 @@ function CarrySummary.Build(options)
                 source = requirement.minSource,
                 name = nameOf(itemID) or "",
             })
-        elseif status == "over" and requirement.maxMode == "limit" then
+        elseif status == "over" then
             table.insert(leaveBehind, {
                 itemID = itemID,
                 have = have,
-                limit = requirement.max,
+                max = requirement.max,
+                extra = have - requirement.max,
+                mode = requirement.maxMode,
                 source = requirement.maxSource,
                 name = nameOf(itemID) or "",
             })

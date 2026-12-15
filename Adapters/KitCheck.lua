@@ -151,9 +151,11 @@ function KitCheck.CountText(have, need)
     return "|cff5aa9f2" .. tostring(have) .. "|r|cff8a939b / " .. tostring(need) .. "|r"
 end
 
--- "12 (limit 0)": the count carried in the over color, the limit muted.
-function KitCheck.LimitText(have, limit)
-    return "|cffef5a5f" .. tostring(have) .. "|r|cff8a939b (limit " .. tostring(limit) .. ")|r"
+-- "8 (carry 20)" or "12 (limit 0)": how many to leave behind in the over
+-- color, then the rule it's over, muted.
+function KitCheck.LeaveText(extra, mode, max)
+    return "|cffef5a5f" .. tostring(extra) .. "|r|cff8a939b (" .. (mode == "limit" and "limit " or "carry ")
+        .. tostring(max) .. ")|r"
 end
 
 KitCheck.SECTION_HEADING = 20
@@ -218,7 +220,7 @@ function View:Refresh()
             return KitCheck.CountText(item.have, item.need)
         end, 0, 1)
         y, rowIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", summary.leaveBehind, function(item)
-            return KitCheck.LimitText(item.have, item.limit)
+            return KitCheck.LeaveText(item.extra, item.mode, item.max)
         end, y, rowIndex)
         local index
         for index = rowIndex, #self.rows do

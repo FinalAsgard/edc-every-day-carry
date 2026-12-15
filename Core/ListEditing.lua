@@ -171,3 +171,15 @@ function ListEditing.Restore(entries, snapshot)
     end
     return true
 end
+
+-- The count after one mouse-wheel notch: up adds 1 (to 9999), down takes 1
+-- but never below 1. A count already at 0 (Never) stays put going down.
+function ListEditing.StepCount(count, delta)
+    count = ListEditing.ParseCount(count) or ListEditing.NEW_COUNT
+    if delta > 0 then
+        return math.min(ListEditing.MAX_COUNT, count + 1)
+    elseif delta < 0 and count > 1 then
+        return count - 1
+    end
+    return count
+end

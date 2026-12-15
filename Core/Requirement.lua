@@ -10,7 +10,7 @@ local _, addon = ...
 --        Carry entry allows extras.
 -- minSource and maxSource name the list that decided each bound, and
 -- maxMode says whether that deciding entry was a Carry or a Limit row (a tie
--- goes to Carry), so Leave behind only lists items a Limit decided.
+-- goes to Carry), so Leave behind can say "(carry 20)" or "(limit 0)".
 local Requirement = {
     UNBOUNDED = math.huge,
 }

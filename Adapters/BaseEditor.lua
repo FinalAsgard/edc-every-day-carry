@@ -1,22 +1,14 @@
 local _, addon = ...
 
 -- The Base loadout page of the expanded view, drawn as in the canvas: the
--- add box, then the Carry rows (icon, name, count box, remove).
+-- add box, then the Carry and Limit rows (icon, name, count box, remove).
 --
--- Adding: with the add box focused, shift-clicking an item link anywhere
--- (chat, a vendor, the Auction House, the bags) adds the item. The game
--- sends shift-clicked links through ChatEdit_InsertLink; EDC post-hooks it
--- (and ChatFrameUtil.InsertLink, where a client has moved it there) and
--- takes the link while its box has focus. This is a best guess for Forever,
--- not yet confirmed in game. As a fallback that needs no hook, typing an
--- item ID or pasting a link and pressing Enter adds it too.
---
--- Dragging an item from the bags onto the add box or the list's empty space
--- adds it; onto a row, it replaces that row's item. Either way the item
+-- Items are added by dragging only (shift-click already does things in the
+-- bags). Dragging an item onto the add box or the list's empty space adds
+-- it; onto a row, it replaces that row's item. Either way the item
 -- goes back to the bag (ClearCursor). Remove, replace and clear show a short
 -- notice with Undo.
 local Theme = addon.Theme
-local ItemInfo = addon.ItemInfo
 
 local BaseEditor = {
     ROW_HEIGHT = 44,
@@ -24,7 +16,7 @@ local BaseEditor = {
     HIGHLIGHT_SECONDS = 2,
     MESSAGE_SECONDS = 4,
     NOTICE_SECONDS = 6,
-    PLACEHOLDER = "Shift-click an item link, or type an item ID and press Enter",
+    PLACEHOLDER = "Drag an item here to add it",
     HINT = "Right-click an item for more: allow extras, move between Carry and Limit, remove.",
     SECTION_HEADING = 22,
     -- The widest a row's name gets (the row is 660; the count, remove and
@@ -70,17 +62,10 @@ function View:After(seconds, fn)
     end
 end
 
--- Adds the item in `link` (a link or an item ID). Returns whether it did.
-function View:AddFrom(text)
-    local itemID = ItemInfo.IDFromLink(text)
-    if itemID == nil and type(text) == "string" then
-        itemID = tonumber(string.match(text, "^%s*(%d+)%s*$"))
-    end
-    if itemID == nil then
-        self:Message("That isn't an item link or item ID.")
-        return false
-    end
-    local ok, reason, index = self.state:Add(itemID)
+-- Adds itemID as a Carry row of 1; a duplicate is refused and its row
+-- picked out. Returns whether it was added.
+function View:AddItem(itemID)
+    local ok, reason = self.state:Add(itemID)
     if ok then
         self:Message("")
         return true
@@ -88,8 +73,6 @@ function View:AddFrom(text)
     if reason == "duplicate" then
         self:Message("Already on your Base loadout.")
         self:Highlight(itemID)
-    else
-        self:Message("That isn't an item link or item ID.")
     end
     return false
 end
@@ -122,35 +105,6 @@ function View:Highlight(itemID)
     end)
 end
 
--- A shift-clicked link, while the add box has focus.
-function View:OnInsertLink(link)
-    local box = self.addBox
-    if box == nil or type(box.HasFocus) ~= "function" or not box:HasFocus() then
-        return
-    end
-    if self:AddFrom(link) then
-        box:SetText("")
-    end
-end
-
-function View:HookLinks()
-    local environment = self.environment
-    local hook = environment.hooksecurefunc
-    if type(hook) ~= "function" then
-        return
-    end
-    local function onLink(link)
-        self:OnInsertLink(link)
-    end
-    if type(environment.ChatEdit_InsertLink) == "function" then
-        pcall(hook, "ChatEdit_InsertLink", onLink)
-    end
-    local util = environment.ChatFrameUtil
-    if type(util) == "table" and type(util.InsertLink) == "function" then
-        pcall(hook, util, "InsertLink", onLink)
-    end
-end
-
 function View:BuildAddBox(page)
     local holder = self:CreateFrame("Frame", page)
     holder:SetHeight(40)
@@ -161,54 +115,17 @@ function View:BuildAddBox(page)
     plus:SetSize(14, 14)
     plus:SetPoint("LEFT", holder, "LEFT", 12, 0)
 
-    local box = self:CreateFrame("EditBox", holder)
-    box:SetPoint("LEFT", plus, "RIGHT", 8, 0)
-    box:SetPoint("RIGHT", holder, "RIGHT", -12, 0)
-    box:SetHeight(30)
-    box:SetAutoFocus(false)
-    Theme.Font(box, "regular", 12, "text")
-    local placeholder = Theme.Text(holder, BaseEditor.PLACEHOLDER, "regular", 12, "label")
-    placeholder:SetPoint("LEFT", box, "LEFT", 0, 0)
-    local function showPlaceholder()
-        local text = box:GetText()
-        if (text == nil or text == "") and not box:HasFocus() then
-            placeholder:Show()
-        else
-            placeholder:Hide()
-        end
-    end
-    box:SetScript("OnEditFocusGained", function()
-        placeholder:Hide()
-    end)
-    box:SetScript("OnEditFocusLost", showPlaceholder)
-    box:SetScript("OnTextChanged", showPlaceholder)
-    box:SetScript("OnEnterPressed", function()
-        local text = box:GetText()
-        if text ~= nil and text ~= "" and self:AddFrom(text) then
-            box:SetText("")
-        end
-    end)
-    box:SetScript("OnEscapePressed", function()
-        box:SetText("")
-        box:ClearFocus()
-    end)
+    local label = Theme.Text(holder, BaseEditor.PLACEHOLDER, "regular", 12, "label")
+    label:SetPoint("LEFT", plus, "RIGHT", 8, 0)
     holder:EnableMouse(true)
-    holder:SetScript("OnMouseDown", function()
-        box:SetFocus()
-    end)
+    -- A picked-up item clicked onto the box adds too.
     holder:SetScript("OnMouseUp", function()
         self:DropAdd()
     end)
     self:AcceptDrops(holder, function()
         self:DropAdd()
     end)
-    self:AcceptDrops(box, function()
-        self:DropAdd()
-    end)
-    box:SetScript("OnMouseUp", function()
-        self:DropAdd()
-    end)
-    self.addBox, self.addHolder, self.placeholder = box, holder, placeholder
+    self.addHolder, self.placeholder = holder, label
 
     self.message = Theme.Text(page, "", "regular", 11, "label")
     self.message:SetPoint("TOPLEFT", holder, "BOTTOMLEFT", 2, -6)
@@ -283,7 +200,6 @@ function View:Build(parent)
 
     self:BuildNotice(page)
     self:BuildConfirm(page)
-    self:HookLinks()
     self:Refresh()
     return page
 end
@@ -301,6 +217,21 @@ function View:CommitCount(row)
             row.countBox:SetText(tostring(self.state.base[index].count))
         end
         self:Message("Counts are whole numbers from 0 to 9999.")
+    end
+end
+
+-- One mouse-wheel notch on a row's count box. Starts from what's typed
+-- there when it's a valid count, else from the saved count.
+function View:StepCount(row, delta)
+    local index = row.itemID and addon.ListEditing.Find(self.state.base, row.itemID)
+    if index == nil then
+        return
+    end
+    local current = addon.ListEditing.ParseCount(row.countBox:GetText()) or self.state.base[index].count
+    local count = addon.ListEditing.StepCount(current, delta)
+    row.countBox:SetText(tostring(count))
+    if count ~= self.state.base[index].count then
+        self.state:SetCount(row.itemID, count)
     end
 end
 
@@ -396,6 +327,11 @@ function View:Row(index)
     Theme.Border(countBox, "inputEdge")
     countBox:SetScript("OnEnterPressed", function()
         countBox:ClearFocus()
+    end)
+    -- The mouse wheel steps the count (down stops at 1) and saves it.
+    countBox:EnableMouseWheel(true)
+    countBox:SetScript("OnMouseWheel", function(_, delta)
+        self:StepCount(row, delta)
     end)
     countBox:SetScript("OnEditFocusLost", function()
         self:CommitCount(row)
@@ -692,7 +628,7 @@ function View:DropAdd()
         return false
     end
     self:ReleaseCursor()
-    self:AddFrom(tostring(itemID))
+    self:AddItem(itemID)
     return true
 end
 
@@ -705,7 +641,7 @@ function View:DropOn(row)
     self:ReleaseCursor()
     local oldItemID = row.itemID
     if oldItemID == nil then
-        self:AddFrom(tostring(itemID))
+        self:AddItem(itemID)
         return true
     end
     if itemID == oldItemID then

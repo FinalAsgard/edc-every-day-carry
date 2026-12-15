@@ -25,8 +25,8 @@ In the window, ✎ switches between the compact Kit check and the expanded edito
 
 Each character has its own **base list**: what it always carries. Open it with ✎ (Base loadout).
 
-- **Add an item**: drag it from your bags onto the add box or the list, or click the add box and shift-click any item link (chat, a vendor, the Auction House, your bags). You can also type an item ID and press Enter. A new row starts at a count of 1.
-- **Set the count** in the row's box (0–9999). Counts are items, not stacks.
+- **Add an item**: drag it from your bags onto the add box or the list. A new row starts at a count of 1.
+- **Set the count** in the row's box (0–9999), or roll the mouse wheel over it (down stops at 1). Counts are items, not stacks.
 - **Right-click a row** for more:
   - **Allow extras** (Carry rows): no upper limit, shown as "N+".
   - **Move to Limit / Move to Carry**: Carry means "bring exactly N"; Limit means "carry at most N". A Limit of 0 reads **Never**.
@@ -39,8 +39,8 @@ Each character has its own **base list**: what it always carries. Open it with �
 The compact window compares your bags and reagent bag (never the bank) with your base list, live:
 
 - **Still need**: missing and short items, as "have / need", missing first.
-- **Leave behind**: Limit items you're over on, such as "Peacebloom 12 (limit 0)".
-- **Squared away** when both are empty. Carrying more than a Carry count isn't listed here.
+- **Leave behind**: anything you carry too much of, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras never land here.
+- **Squared away** when both are empty.
 
 ## Development
 

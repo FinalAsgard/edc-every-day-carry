@@ -61,7 +61,7 @@ test.test("on-target and over items stay out of still need", function()
     local result = summary({ carry(1, 20), carry(2, 5) }, { [1] = 20, [2] = 40 })
 
     test.assertEqual(0, #result.stillNeed)
-    test.assertTrue(result.allSet)
+    test.assertEqual(1, #result.leaveBehind, "the over one is left behind instead")
 end)
 
 test.test("an empty list is squared away", function()
@@ -102,8 +102,11 @@ test.test("Limit-only: never in still need; over the limit means leave behind", 
 
     test.assertEqual(0, #result.stillNeed)
     test.assertEqual("Elixir of the Mongoose 6; Morning Glory Dew 12", names(result.leaveBehind))
-    test.assertEqual(0, result.leaveBehind[2].limit)
-    test.assertEqual(5, result.leaveBehind[1].limit)
+    test.assertEqual(0, result.leaveBehind[2].max)
+    test.assertEqual(12, result.leaveBehind[2].extra)
+    test.assertEqual("limit", result.leaveBehind[2].mode)
+    test.assertEqual(5, result.leaveBehind[1].max)
+    test.assertEqual(1, result.leaveBehind[1].extra)
     test.assertEqual("Base", result.leaveBehind[1].source)
     test.assertFalse(result.allSet)
 end)
@@ -115,23 +118,33 @@ test.test("Limit-only and under every limit is squared away", function()
     test.assertEqual(0, #result.leaveBehind)
 end)
 
-test.test("Carry-only: an over Carry item is in neither section", function()
-    local result = summary({ carry(1, 20) }, { [1] = 40 })
+test.test("Carry-only: carrying more than the count means leaving the extra behind", function()
+    local result = summary({ carry(1, 20), carry(2, 5) }, { [1] = 28, [2] = 5 })
 
     test.assertEqual(0, #result.stillNeed)
+    test.assertEqual("Morning Glory Dew 28", names(result.leaveBehind))
+    test.assertEqual(8, result.leaveBehind[1].extra)
+    test.assertEqual(20, result.leaveBehind[1].max)
+    test.assertEqual("carry", result.leaveBehind[1].mode)
+    test.assertFalse(result.allSet)
+end)
+
+test.test("a Carry item with extras allowed is never left behind", function()
+    local result = summary({ { itemID = 1, mode = "carry", count = 20, allowExtras = true } }, { [1] = 400 })
+
     test.assertEqual(0, #result.leaveBehind)
     test.assertTrue(result.allSet)
 end)
 
 test.test("mixed: still need and leave behind side by side", function()
-    local result = summary({ carry(1, 20), limit(4, 0), carry(2, 5) }, { [1] = 3, [4] = 2, [2] = 9 })
+    local result = summary({ carry(1, 20), limit(4, 0), carry(2, 5) }, { [1] = 3, [4] = 2, [2] = 5 })
 
     test.assertEqual("Morning Glory Dew 3", names(result.stillNeed))
     test.assertEqual("Fire Protection Potion 2", names(result.leaveBehind))
     test.assertFalse(result.allSet)
 end)
 
-test.test("leave behind only takes items whose deciding maximum is a Limit", function()
+test.test("leave behind uses the highest maximum across lists, and names the rule that set it", function()
     local requirements = Requirement.Build({
         { name = "Base", entries = { limit(1, 5), carry(2, 3), limit(3, 2) } },
         { name = "Raid", entries = { carry(1, 5), limit(2, 4), carry(3, 1) } },
@@ -144,9 +157,14 @@ test.test("leave behind only takes items whose deciding maximum is a Limit", fun
         end,
     })
 
-    -- 1: tie at 5 goes to the Carry, so it's an over Carry item: hidden.
-    -- 2: the Limit of 4 decides: leave behind. 3: the Limit of 2 decides.
-    test.assertEqual("Elixir of the Mongoose 9; Major Healing Potion 9", names(result.leaveBehind))
-    test.assertEqual(4, result.leaveBehind[2].limit)
+    -- 1: tie at 5 goes to the Carry. 2: the Limit of 4 beats the Carry of
+    -- 3. 3: the Limit of 2 beats the Carry of 1.
+    test.assertEqual("Elixir of the Mongoose 9; Major Healing Potion 9; Morning Glory Dew 9",
+        names(result.leaveBehind))
+    test.assertEqual("carry", result.leaveBehind[3].mode)
+    test.assertEqual(4, result.leaveBehind[3].extra)
+    test.assertEqual(4, result.leaveBehind[2].max)
+    test.assertEqual("limit", result.leaveBehind[2].mode)
     test.assertEqual("Raid", result.leaveBehind[2].source)
+    test.assertEqual(7, result.leaveBehind[1].extra)
 end)

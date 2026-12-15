@@ -59,10 +59,3 @@ test.test("without any item API the placeholder icon is the question mark", func
     local _, icon = ItemInfo.Create(FakeFrames.install({})):Get(42)
     test.assertEqual(ItemInfo.PLACEHOLDER_ICON, icon)
 end)
-
-test.test("item IDs come out of links", function()
-    test.assertEqual(2136, ItemInfo.IDFromLink("|cffffffff|Hitem:2136::::::::60:::::|h[Conjured Purified Water]|h|r"))
-    test.assertEqual(2136, ItemInfo.IDFromLink("item:2136:0"))
-    test.assertEqual(nil, ItemInfo.IDFromLink("|Hspell:133|h[Fireball]|h"))
-    test.assertEqual(nil, ItemInfo.IDFromLink(nil))
-end)

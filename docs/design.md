@@ -50,9 +50,9 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 ## Items
 
 - A row tracks **one exact item** (by item ID), with no alternates.
-- You add an item by **dragging** it onto the list, or by **shift-clicking** an item link while the add box is focused. This works for items you don't own.
+- You add an item by **dragging** it onto the list. Shift-click isn't used: in the bags it already splits stacks.
 - Dropping an item **onto an existing row replaces** that row's item, keeping its mode, count, flags and position. A short "Replaced X → Y · Undo" notice appears.
-- A new row starts at **count 1**. Counts are **item counts**, not stacks.
+- A new row starts at **count 1**. Counts are **item counts**, not stacks. Type a count, or roll the mouse wheel over the box to step it by one (down stops at 1).
 - Each row is in one of two **modes**. The row's right-click menu moves it between the sections ("Move to Limit" / "Move to Carry"). There's no on-row mode control, and a one-line hint at the bottom of the editor says right-click has more options:
   - **Carry**: bring exactly N. The item is short below N and over above N.
   - **Limit**: carry at most N. Anything from 0 to N is fine, and above N is over. A limit of 0 displays as **Never**.
@@ -99,7 +99,7 @@ For each item, across the base list plus every active modifier:
 - **Contents**:
   - The header: **Base** (always on), then one **Lists** dropdown with a count badge (gray at 0, gold at 1+) and the active list names beside it. The dropdown lists this character's lists under category headings, with checkboxes, and ends with "New list…".
   - **Still need**: missing and short Carry items, as `have / need`, with the bank hint.
-  - **Leave behind**: Limit items over their limit, such as "Peacebloom 12 (limit 0)". Over-carrying a Carry item is not shown here, only as a bag outline.
+  - **Leave behind**: every item over its maximum, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras have no maximum, so they never appear here.
 - **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". In an excluded place the window doesn't open by itself and the button doesn't glow; the button still appears. Exclusions are account-wide and can be removed in settings.
 - `/edc`, `/everydaycarry` and the minimap button open the window at any time, always on the Kit check. `/edc settings` opens it on Settings.
 

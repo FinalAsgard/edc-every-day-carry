@@ -87,11 +87,3 @@ end
 function Info:OnLoaded(listener)
     table.insert(self.listeners, listener)
 end
-
--- The item ID in an item link ("|Hitem:2136:...|h"), or nil.
-function ItemInfo.IDFromLink(link)
-    if type(link) ~= "string" then
-        return nil
-    end
-    return tonumber(string.match(link, "|Hitem:(%d+)") or string.match(link, "^item:(%d+)"))
-end
