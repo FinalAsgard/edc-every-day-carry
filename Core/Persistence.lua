@@ -8,7 +8,8 @@ local _, addon = ...
 --
 --   schemaVersion  this shape's version
 --   settings       account-wide settings (SettingsModel fills them in)
---   lists          the modifier library: list id -> { name, items }
+--   lists          the modifier library: list id -> { name, category, items }
+--                  (category: a category name, or nil for Uncategorized)
 --   characters     character key -> {
 --                      displayName, class, baseList (items),
 --                      linkedLists and activeLists (list id -> true),
@@ -140,6 +141,9 @@ local function repairLists(lists)
         else
             if type(list.name) ~= "string" or list.name == "" then
                 list.name = "Untitled list"
+            end
+            if list.category ~= nil and (type(list.category) ~= "string" or list.category == "") then
+                list.category = nil
             end
             list.items = Persistence.RepairItems(list.items)
         end
