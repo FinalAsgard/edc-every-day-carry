@@ -125,3 +125,12 @@ test.test("malformed entries are skipped", function()
     test.assertEqual(2, requirements[100].min)
     test.assertEqual(nil, next(Requirement.Build(nil)))
 end)
+
+test.test("a Limit entry flagged for extras (malformed) still caps the item", function()
+    local requirement = build({ name = "Base", entries = {
+        { itemID = 100, mode = "limit", count = 3, allowExtras = true },
+    } })[100]
+
+    test.assertFalse(requirement.extrasAllowed)
+    test.assertEqual(3, requirement.max)
+end)

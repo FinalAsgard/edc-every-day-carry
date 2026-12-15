@@ -411,7 +411,7 @@ test.test("right-click moves a row to Limit and back, keeping its count", functi
 
     rightClick(world, world.editor.rows[2])
     test.assertTrue(world.editor.menuCatcher:IsShown())
-    test.assertEqual("Move to Limit,Remove", menuLabels(world))
+    test.assertEqual("Allow extras,Move to Limit,Remove", menuLabels(world))
     choose(world, "Move to Limit")
 
     test.assertFalse(world.editor.menuCatcher:IsShown())
@@ -497,4 +497,43 @@ test.test("squared away only when both sections are empty", function()
 
     world.state:SetCounts({ [100] = 2 })
     test.assertContains(texts(world), "SQUARED AWAY")
+end)
+
+test.test("Allow extras toggles from the menu on Carry rows, showing N+ and a check", function()
+    local base = { carry(100, 20) }
+    local world = newWorld(base)
+    openEditor(world)
+    local row = world.editor.rows[1]
+    test.assertFalse(row.plus:IsShown(), "off by default")
+
+    rightClick(world, row)
+    test.assertFalse(world.editor.menu.items[1].check:IsShown())
+    choose(world, "Allow extras")
+
+    test.assertTrue(base[1].allowExtras)
+    test.assertTrue(row.plus:IsShown())
+    test.assertEqual("20", row.countBox.text)
+    test.assertEqual("extras ok", row.tag.label.text)
+    test.assertEqual(addon.Requirement.UNBOUNDED, world.state:Requirements()[100].max)
+
+    rightClick(world, row)
+    test.assertTrue(world.editor.menu.items[1].check:IsShown())
+    choose(world, "Allow extras")
+    test.assertFalse(base[1].allowExtras)
+    test.assertFalse(row.plus:IsShown())
+end)
+
+test.test("Limit rows don't offer Allow extras, and moving to Limit clears it", function()
+    local base = { carry(100, 20) }
+    local world = newWorld(base)
+    openEditor(world)
+    world.state:SetAllowExtras(100, true)
+
+    rightClick(world, world.editor.rows[1])
+    choose(world, "Move to Limit")
+    test.assertFalse(base[1].allowExtras)
+    test.assertFalse(world.editor.rows[1].plus:IsShown())
+
+    rightClick(world, world.editor.rows[1])
+    test.assertEqual("Move to Carry,Remove", menuLabels(world))
 end)

@@ -19,7 +19,7 @@ local BaseEditor = {
     HIGHLIGHT_SECONDS = 2,
     MESSAGE_SECONDS = 4,
     PLACEHOLDER = "Shift-click an item link, or type an item ID and press Enter",
-    HINT = "Right-click an item for more: move between Carry and Limit, remove.",
+    HINT = "Right-click an item for more: allow extras, move between Carry and Limit, remove.",
     SECTION_HEADING = 22,
     -- The widest a row's name gets (the row is 660; the count, remove and
     -- tag need the rest).
@@ -331,7 +331,7 @@ function View:Row(index)
 
     local countBox = self:CreateFrame("EditBox", row)
     countBox:SetSize(52, 28)
-    countBox:SetPoint("RIGHT", row.removeButton, "LEFT", -6, 0)
+    countBox:SetPoint("RIGHT", row.removeButton, "LEFT", -16, 0)
     countBox:SetAutoFocus(false)
     countBox:SetNumeric(true)
     countBox:SetMaxLetters(4)
@@ -353,6 +353,10 @@ function View:Row(index)
         countBox:ClearFocus()
     end)
     row.countBox = countBox
+    -- "N+": the count has no maximum.
+    row.plus = Theme.Text(row, "+", "semibold", 13, "soft")
+    row.plus:SetPoint("LEFT", countBox, "RIGHT", 3, 0)
+    row.plus:Hide()
 
     self.rows[index] = row
     return row
@@ -392,9 +396,19 @@ function View:Section(heading, hint, title, entries, y, rowIndex)
         if not row.countBox:HasFocus() then
             row.countBox:SetText(tostring(entry.count))
         end
+        row.allowExtras = entry.mode ~= "limit" and entry.allowExtras == true
+        if row.allowExtras then
+            row.plus:Show()
+        else
+            row.plus:Hide()
+        end
         if entry.mode == "limit" and entry.count == 0 then
             row.tag.label:SetText("Never")
             row.tag:SetWidth(46)
+            row.tag:Show()
+        elseif row.allowExtras then
+            row.tag.label:SetText("extras ok")
+            row.tag:SetWidth(62)
             row.tag:Show()
         else
             row.tag.label:SetText("")
@@ -483,6 +497,9 @@ function View:MenuItem(index)
         item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
         item.fill = Theme.Fill(item, "selected")
         item.fill:Hide()
+        item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "text")
+        item.check:SetSize(12, 12)
+        item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
         item.label = Theme.Text(item, "", "regular", 12, "text")
         item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
         item:SetScript("OnEnter", function()
@@ -503,10 +520,16 @@ function View:MenuItem(index)
     return item
 end
 
--- The actions for a row, in menu order: { label, action }.
+-- The actions for a row, in menu order: { label, action, checked }.
 function View:MenuActions(row)
     local itemID = row.itemID
     local actions = {}
+    if row.mode ~= "limit" then
+        local allow = not row.allowExtras
+        table.insert(actions, { "Allow extras", function()
+            self.state:SetAllowExtras(itemID, allow)
+        end, row.allowExtras })
+    end
     if row.mode == "limit" then
         table.insert(actions, { "Move to Carry", function()
             self.state:SetMode(itemID, "carry")
@@ -535,6 +558,13 @@ function View:OpenMenu(row)
         local item = self:MenuItem(index)
         item.label:SetText(actions[index][1])
         item.action = actions[index][2]
+        -- A toggle shows a check while it's on.
+        item.checked = actions[index][3] == true
+        if item.checked then
+            item.check:Show()
+        else
+            item.check:Hide()
+        end
         item:Show()
     end
     for index = #actions + 1, #self.menu.items do

@@ -100,3 +100,17 @@ function ListEditing.SetMode(entries, itemID, mode)
     end
     return true
 end
+
+-- Turns Allow extras on or off for a Carry row (no maximum while on).
+-- Limit rows refuse it.
+function ListEditing.SetAllowExtras(entries, itemID, allow)
+    local index = ListEditing.Find(entries, itemID)
+    if index == nil then
+        return nil, "not on the list"
+    end
+    if entries[index].mode == "limit" then
+        return nil, "limit rows have no extras"
+    end
+    entries[index].allowExtras = allow == true
+    return true
+end

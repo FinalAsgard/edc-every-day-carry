@@ -106,3 +106,26 @@ test.test("set mode refuses an unknown mode or item", function()
     test.assertEqual("carry", entries[1].mode)
     test.assertEqual("not on the list", select(2, ListEditing.SetMode(entries, 999, "limit")))
 end)
+
+test.test("allow extras is off by default and toggles on a Carry row", function()
+    local entries = {}
+    ListEditing.Add(entries, 100)
+    test.assertFalse(entries[1].allowExtras)
+
+    test.assertTrue(ListEditing.SetAllowExtras(entries, 100, true))
+    test.assertTrue(entries[1].allowExtras)
+    test.assertTrue(ListEditing.SetAllowExtras(entries, 100, false))
+    test.assertFalse(entries[1].allowExtras)
+end)
+
+test.test("allow extras is refused on a Limit row, and moving to Limit clears it", function()
+    local entries = {}
+    ListEditing.Add(entries, 100)
+    ListEditing.SetAllowExtras(entries, 100, true)
+
+    ListEditing.SetMode(entries, 100, "limit")
+    test.assertFalse(entries[1].allowExtras)
+    test.assertEqual("limit rows have no extras", select(2, ListEditing.SetAllowExtras(entries, 100, true)))
+    test.assertFalse(entries[1].allowExtras)
+    test.assertEqual("not on the list", select(2, ListEditing.SetAllowExtras(entries, 999, true)))
+end)

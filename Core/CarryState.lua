@@ -90,3 +90,7 @@ end
 function State:SetMode(itemID, mode)
     return edited(self, ListEditing.SetMode(self.base, itemID, mode))
 end
+
+function State:SetAllowExtras(itemID, allow)
+    return edited(self, ListEditing.SetAllowExtras(self.base, itemID, allow))
+end
