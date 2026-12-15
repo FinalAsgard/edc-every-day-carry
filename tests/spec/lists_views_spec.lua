@@ -862,8 +862,11 @@ test.test("Settings scrolls, and grows with the Characters card, for ten charact
     world.state:Changed()
 
     test.assertEqual(10, #world.state:Characters())
-    test.assertEqual(before + 9 * addon.CharacterSettings.ROW_HEIGHT, content.contentHeight,
-        "the content grows with the card")
+    local card = world.characters.card
+    local top = -card.points[1][5]
+    test.assertTrue(content.contentHeight > before, "the content grows with the card")
+    test.assertEqual(top + card.height + addon.EdcWindow.SETTINGS_GAP, content.contentHeight,
+        "down to the bottom of the Characters card")
     local scroll = world.window.settingsScroll
     scroll.height = 300
     scroll.scripts.OnMouseWheel(scroll, -1)
@@ -872,4 +875,20 @@ test.test("Settings scrolls, and grows with the Characters card, for ten charact
     test.assertEqual(content.contentHeight - 300, scroll.offset, "stops at the bottom")
     scroll.scripts.OnMouseWheel(scroll, 100)
     test.assertEqual(0, scroll.offset)
+end)
+
+test.test("Settings sits in two columns: Kit check and Bags left, Window right, Characters in the shorter", function()
+    local world = newWorld()
+    world.window:OpenSettings()
+    local frames = world.window.settingsFrames
+    local kitCheck, bags, windowCard, characters = frames[1], frames[2], frames[3], frames[4]
+    local width = addon.EdcWindow.CARD_WIDTH + addon.EdcWindow.SETTINGS_GAP
+
+    test.assertEqual(20, kitCheck.points[1][4])
+    test.assertEqual(20, bags.points[1][4])
+    test.assertEqual(20 + width, windowCard.points[1][4], "Window is right of Kit check")
+    test.assertEqual(kitCheck.points[1][5], windowCard.points[1][5], "at the same height")
+    test.assertEqual(20 + width, characters.points[1][4], "Characters goes under Window, the shorter column")
+    test.assertTrue(20 + 2 * addon.EdcWindow.CARD_WIDTH + addon.EdcWindow.SETTINGS_GAP + 20
+        <= addon.EdcWindow.EXPANDED.width - addon.EdcWindow.SIDEBAR_WIDTH, "both columns fit the window")
 end)

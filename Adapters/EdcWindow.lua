@@ -20,7 +20,12 @@ local EdcWindow = {
     EXPANDED = { width = 900, height = 640 },
     HEADER_HEIGHT = 64,
     SIDEBAR_WIDTH = 200,
-    CARD_WIDTH = 340,
+    -- Two columns of Settings cards fill the 700-pixel content area:
+    -- 20 + 322 + 16 + 322 + 20.
+    CARD_WIDTH = 322,
+    -- Each settings section's column; cards from settingsCards go to the
+    -- shorter one.
+    SETTINGS_COLUMNS = { kitCheck = 1, bags = 1, window = 2 },
     ROW_HEIGHT = 40,
     FONT_REFRESH_SECONDS = 0.5,
     SETTINGS_GAP = 16,
@@ -310,7 +315,7 @@ function Window:BuildSettingsPage(parent)
     scroll:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
     scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
     local content = self:CreateFrame("Frame", scroll)
-    content:SetSize(EdcWindow.CARD_WIDTH + 40, 1)
+    content:SetSize(EdcWindow.CARD_WIDTH * 2 + EdcWindow.SETTINGS_GAP + 40, 1)
     scroll:SetScrollChild(content)
     scroll:EnableMouseWheel(true)
     scroll:SetScript("OnMouseWheel", function(_, delta)
@@ -324,7 +329,9 @@ function Window:BuildSettingsPage(parent)
     local sections = SettingsModel.Sections()
     local index
     for index = 1, #sections do
-        table.insert(self.settingsFrames, self:SettingsCard(content, sections[index]))
+        local card = self:SettingsCard(content, sections[index])
+        card.column = EdcWindow.SETTINGS_COLUMNS[sections[index].id] or 1
+        table.insert(self.settingsFrames, card)
     end
     for index = 1, #self.settingsCards do
         local view = self.settingsCards[index]
@@ -343,20 +350,28 @@ function Window:SettingsViewHeight()
     return tonumber(height) or 0
 end
 
--- Stacks the Settings cards and sizes the scrolled content to them.
+-- Stacks the Settings cards in two columns and sizes the scrolled content
+-- to the taller one.
 function Window:LayoutSettings()
     if self.settingsContent == nil then
         return
     end
     local content = self.settingsContent
-    local y = EdcWindow.SETTINGS_GAP
+    local gap = EdcWindow.SETTINGS_GAP
+    local bottoms = { gap, gap }
     local index
     for index = 1, #self.settingsFrames do
         local card = self.settingsFrames[index]
+        local column = card.column
+        if column == nil then
+            column = bottoms[2] < bottoms[1] and 2 or 1
+        end
         card:ClearAllPoints()
-        card:SetPoint("TOPLEFT", content, "TOPLEFT", 20, -y)
-        y = y + (tonumber(card:GetHeight()) or 0) + EdcWindow.SETTINGS_GAP
+        card:SetPoint("TOPLEFT", content, "TOPLEFT", 20 + (column - 1) * (EdcWindow.CARD_WIDTH + gap),
+            -bottoms[column])
+        bottoms[column] = bottoms[column] + (tonumber(card:GetHeight()) or 0) + gap
     end
+    local y = math.max(bottoms[1], bottoms[2])
     content.contentHeight = y
     content:SetHeight(math.max(1, y))
     Theme.ClampScroll(self.settingsScroll, y, self:SettingsViewHeight())
