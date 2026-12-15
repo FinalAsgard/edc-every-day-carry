@@ -15,12 +15,12 @@ end
 test.test("create makes an empty list in its category and links the creator", function()
     local library, database = newLibrary({ "aria", "bryn" })
 
-    local id = library:CreateList("  Healing a dungeon ", "aria", "Role")
+    local id = library:CreateList("  Healing a dungeon ", "aria", "cat1")
 
     test.assertEqual("string", type(id))
     local list = database.lists[id]
     test.assertEqual("Healing a dungeon", list.name, "the name is trimmed")
-    test.assertEqual("Role", list.category)
+    test.assertEqual("cat1", list.categoryId)
     test.assertEqual(0, #list.items)
     test.assertTrue(library:IsLinked("aria", id))
     test.assertFalse(library:IsLinked("bryn", id), "other characters aren't linked")
@@ -30,8 +30,8 @@ end)
 test.test("list ids are stable and never names", function()
     local library, database = newLibrary()
 
-    local first = library:CreateList("Raid", "aria", "Raid")
-    local second = library:CreateList("Raid", "aria", "Raid")
+    local first = library:CreateList("Raid", "aria", "cat3")
+    local second = library:CreateList("Raid", "aria", "cat3")
 
     test.assertTrue(first ~= second, "two lists may share a name")
     test.assertTrue(first ~= "Raid" and second ~= "Raid")
@@ -42,9 +42,9 @@ end)
 test.test("create refuses an empty name or an unknown character", function()
     local library, database = newLibrary()
 
-    test.assertEqual("empty name", select(2, library:CreateList("   ", "aria", "Role")))
-    test.assertEqual("empty name", select(2, library:CreateList(nil, "aria", "Role")))
-    test.assertEqual("unknown character", select(2, library:CreateList("Fishing", "nobody", "Other")))
+    test.assertEqual("empty name", select(2, library:CreateList("   ", "aria", "cat1")))
+    test.assertEqual("empty name", select(2, library:CreateList(nil, "aria", "cat1")))
+    test.assertEqual("unknown character", select(2, library:CreateList("Fishing", "nobody", "cat5")))
     test.assertEqual(nil, next(database.lists))
 end)
 
@@ -53,13 +53,14 @@ test.test("a list in no known category is Uncategorized", function()
 
     local id = library:CreateList("Odds and ends", "aria", "Not a category")
 
-    test.assertEqual(nil, database.lists[id].category)
-    test.assertEqual("Uncategorized", library:CategoryOf(database.lists[id]))
+    test.assertEqual(nil, database.lists[id].categoryId)
+    test.assertEqual("Uncategorized", select(2, library:CategoryOf(database.lists[id])))
+    test.assertEqual(addon.Library.UNCATEGORIZED_ID, (library:CategoryOf(database.lists[id])))
 end)
 
 test.test("link is a link, not a copy, and linking twice changes nothing", function()
     local library, database = newLibrary({ "aria", "bryn" })
-    local id = library:CreateList("Molten Core", "aria", "Raid")
+    local id = library:CreateList("Molten Core", "aria", "cat3")
 
     test.assertTrue(library:Link("bryn", id))
     test.assertTrue(library:Link("bryn", id))
@@ -73,7 +74,7 @@ end)
 
 test.test("link refuses an unknown list or character", function()
     local library = newLibrary()
-    local id = library:CreateList("Molten Core", "aria", "Raid")
+    local id = library:CreateList("Molten Core", "aria", "cat3")
 
     test.assertEqual("unknown list", select(2, library:Link("aria", "list99")))
     test.assertEqual("unknown character", select(2, library:Link("nobody", id)))
@@ -81,7 +82,7 @@ end)
 
 test.test("setActive needs a link, and each character has its own state", function()
     local library = newLibrary({ "aria", "bryn" })
-    local id = library:CreateList("Molten Core", "aria", "Raid")
+    local id = library:CreateList("Molten Core", "aria", "cat3")
 
     test.assertEqual("not linked", select(2, library:SetActive("bryn", id, true)))
     test.assertTrue(library:SetActive("aria", id, true))
@@ -95,7 +96,7 @@ end)
 
 test.test("the active state is saved with the character and stays until switched off", function()
     local library, database = newLibrary()
-    local id = library:CreateList("Healer", "aria", "Role")
+    local id = library:CreateList("Healer", "aria", "cat1")
     library:SetActive("aria", id, true)
 
     local reloaded = addon.Library.Create(addon.Persistence.Repair(database))
@@ -106,9 +107,9 @@ end)
 
 test.test("linked lists sort by name, and Active holds only the ones on", function()
     local library = newLibrary()
-    local tank = library:CreateList("tank", "aria", "Role")
-    local healer = library:CreateList("Healer", "aria", "Role")
-    library:CreateList("Fishing", "aria", "Professions")
+    local tank = library:CreateList("tank", "aria", "cat1")
+    local healer = library:CreateList("Healer", "aria", "cat1")
+    library:CreateList("Fishing", "aria", "cat4")
     library:SetActive("aria", tank, true)
     library:SetActive("aria", healer, true)
 
@@ -121,12 +122,12 @@ end)
 
 test.test("groups follow the category order, skip empty ones, and put Uncategorized last", function()
     local library, database = newLibrary()
-    library:CreateList("Molten Core", "aria", "Raid")
-    local healer = library:CreateList("Healer", "aria", "Role")
+    library:CreateList("Molten Core", "aria", "cat3")
+    local healer = library:CreateList("Healer", "aria", "cat1")
     library:CreateList("Odds", "aria", nil)
-    library:CreateList("Fishing", "aria", "Professions")
+    library:CreateList("Fishing", "aria", "cat4")
     library:SetActive("aria", healer, true)
-    database.lists[library:CreateList("Gone", "aria", "Other")].category = "Deleted category"
+    database.lists[library:CreateList("Gone", "aria", "cat5")].categoryId = "cat99"
 
     local groups = library:Groups("aria")
 
@@ -142,31 +143,44 @@ test.test("groups follow the category order, skip empty ones, and put Uncategori
     test.assertEqual(2, #groups[4].lists, "an unknown category counts as Uncategorized")
 end)
 
-test.test("persistence keeps a list's category name and drops a damaged one", function()
+test.test("persistence keeps a list's category id and drops a damaged one", function()
     local database = addon.Persistence.NewDatabase()
     database.lists = {
-        list1 = { name = "Healer", category = "Role", items = {} },
-        list2 = { name = "Odd", category = 7, items = {} },
-        list3 = { name = "Blank", category = "", items = {} },
+        list1 = { name = "Healer", categoryId = "cat1", items = {} },
+        list2 = { name = "Odd", categoryId = 7, items = {} },
+        list3 = { name = "Blank", categoryId = "", items = {} },
     }
 
     addon.Persistence.Repair(database)
 
-    test.assertEqual("Role", database.lists.list1.category)
-    test.assertEqual(nil, database.lists.list2.category)
-    test.assertEqual(nil, database.lists.list3.category)
+    test.assertEqual("cat1", database.lists.list1.categoryId)
+    test.assertEqual(nil, database.lists.list2.categoryId)
+    test.assertEqual(nil, database.lists.list3.categoryId)
+end)
+
+test.test("renaming a category renames it for every list, which keep its id", function()
+    local library, database = newLibrary()
+    local healer = library:CreateList("Healer", "aria", "cat1")
+    local tank = library:CreateList("Tank", "aria", "cat1")
+
+    database.categories[1].name = "Roles"
+
+    test.assertEqual("Roles", select(2, library:CategoryOf(database.lists[healer])))
+    test.assertEqual("Roles", select(2, library:CategoryOf(database.lists[tank])))
+    test.assertEqual("Roles", library:Groups("aria")[1].name)
+    test.assertEqual("cat1", library:Groups("aria")[1].id)
 end)
 
 test.test("usedBy names every character that links a list, by name", function()
     local library, database = newLibrary({ "aria", "bryn", "cole" })
     database.characters.aria.displayName = "Torvald Ashgrove"
     database.characters.bryn.displayName = "Brin Hollowmere"
-    local id = library:CreateList("Molten Core", "aria", "Raid")
+    local id = library:CreateList("Molten Core", "aria", "cat3")
     library:Link("bryn", id)
     library:Link("bryn", id)
 
     test.assertEqual("Brin Hollowmere,Torvald Ashgrove", table.concat(library:UsedBy(id), ","))
-    local unused = library:CreateList("Fishing", "aria", "Professions")
+    local unused = library:CreateList("Fishing", "aria", "cat4")
     database.characters.aria.linkedLists[unused] = nil
     test.assertEqual(0, #library:UsedBy(unused), "a list nobody links is kept, used by no one")
     test.assertTrue(database.lists[unused] ~= nil)
@@ -174,20 +188,29 @@ end)
 
 test.test("All lists every library list by name, filtered by category", function()
     local library, database = newLibrary({ "aria", "bryn" })
-    library:CreateList("Molten Core", "aria", "Raid")
-    library:CreateList("blackrock Depths", "bryn", "Dungeon")
-    library:CreateList("Ahn'Qiraj", "bryn", "Raid")
+    library:CreateList("Molten Core", "aria", "cat3")
+    library:CreateList("blackrock Depths", "bryn", "cat2")
+    library:CreateList("Ahn'Qiraj", "bryn", "cat3")
     library:CreateList("Odds", "aria", nil)
 
     local all = library:All()
     test.assertEqual(4, #all)
     test.assertEqual("Ahn'Qiraj,blackrock Depths,Molten Core,Odds",
         all[1].list.name .. "," .. all[2].list.name .. "," .. all[3].list.name .. "," .. all[4].list.name)
-    test.assertEqual(2, #library:All("Raid"))
-    test.assertEqual("Odds", library:All("Uncategorized")[1].list.name)
-    test.assertEqual("Role,Dungeon,Raid,Professions,Other,Uncategorized", table.concat(library:Filters(), ","))
-    database.lists[all[4].id].category = "Other"
-    test.assertEqual("Role,Dungeon,Raid,Professions,Other", table.concat(library:Filters(), ","),
+    test.assertEqual(2, #library:All("cat3"))
+    test.assertEqual("Odds", library:All(addon.Library.UNCATEGORIZED_ID)[1].list.name)
+    local function filterNames()
+        local names = {}
+        local index
+        for index, filter in ipairs(library:Filters()) do
+            names[index] = filter.name
+        end
+        return table.concat(names, ",")
+    end
+    test.assertEqual("Role,Dungeon,Raid,Professions,Other,Uncategorized", filterNames())
+    test.assertEqual("cat1", library:Filters()[1].id)
+    database.lists[all[4].id].categoryId = "cat5"
+    test.assertEqual("Role,Dungeon,Raid,Professions,Other", filterNames(),
         "Uncategorized is a filter only while a list is in it")
 end)
 
@@ -195,8 +218,8 @@ test.test("two lists may share a name and are told apart by their users", functi
     local library, database = newLibrary({ "aria", "bryn" })
     database.characters.aria.displayName = "Aria"
     database.characters.bryn.displayName = "Bryn"
-    local first = library:CreateList("Raid night", "aria", "Raid")
-    local second = library:CreateList("Raid night", "bryn", "Raid")
+    local first = library:CreateList("Raid night", "aria", "cat3")
+    local second = library:CreateList("Raid night", "bryn", "cat3")
 
     test.assertTrue(first ~= second)
     test.assertEqual("Aria", table.concat(library:UsedBy(first), ","))

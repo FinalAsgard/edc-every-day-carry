@@ -98,7 +98,7 @@ function View:Tab(index)
     tab.label = Theme.Text(tab, "", "regular", 12, "muted")
     tab.label:SetPoint("CENTER", tab, "CENTER", 0, 0)
     tab:SetScript("OnClick", function()
-        self:SetFilter(tab.category)
+        self:SetFilter(tab.categoryId)
     end)
     self.tabs[index] = tab
     return tab
@@ -114,16 +114,16 @@ end
 
 -- Lays the tabs out in rows that wrap; returns their height.
 function View:LayoutTabs()
-    local names = { LibraryBrowser.ALL }
-    local filters = self.state.library ~= nil and self.state.library:Filters() or {}
+    local filters = { { name = LibraryBrowser.ALL } }
+    local categories = self.state.library ~= nil and self.state.library:Filters() or {}
     local index
-    for index = 1, #filters do
-        table.insert(names, filters[index])
+    for index = 1, #categories do
+        table.insert(filters, categories[index])
     end
     -- A category that's gone (or Uncategorized emptied) falls back to All.
     local found = self.filter == nil
-    for index = 2, #names do
-        if names[index] == self.filter then
+    for index = 2, #filters do
+        if filters[index].id == self.filter then
             found = true
         end
     end
@@ -131,11 +131,11 @@ function View:LayoutTabs()
         self.filter = nil
     end
     local x, y = 0, 0
-    for index = 1, #names do
+    for index = 1, #filters do
         local tab = self:Tab(index)
-        tab.category = index > 1 and names[index] or nil
-        tab.label:SetText(names[index])
-        local width = textWidth(tab.label, names[index])
+        tab.categoryId = filters[index].id
+        tab.label:SetText(filters[index].name)
+        local width = textWidth(tab.label, filters[index].name)
         if x > 0 and x + width > LibraryBrowser.WIDTH then
             x = 0
             y = y + LibraryBrowser.TAB_HEIGHT + LibraryBrowser.TAB_GAP
@@ -143,7 +143,7 @@ function View:LayoutTabs()
         tab:SetWidth(width)
         tab:ClearAllPoints()
         tab:SetPoint("TOPLEFT", self.tabArea, "TOPLEFT", x, -y)
-        local selected = tab.category == self.filter
+        local selected = tab.categoryId == self.filter
         tab.selected = selected
         if selected then
             tab.fill:Show()
@@ -158,7 +158,7 @@ function View:LayoutTabs()
         tab:Show()
         x = x + width + LibraryBrowser.TAB_GAP
     end
-    for index = #names + 1, #self.tabs do
+    for index = #filters + 1, #self.tabs do
         self.tabs[index]:Hide()
     end
     local height = y + LibraryBrowser.TAB_HEIGHT
@@ -231,7 +231,7 @@ function View:Refresh()
         local entry = lists[index]
         local row = self:Row(index)
         row.listId = entry.id
-        row.title:SetText(entry.list.name .. Theme.ColorCode("label") .. " · " .. library:CategoryOf(entry.list)
+        row.title:SetText(entry.list.name .. Theme.ColorCode("label") .. " · " .. select(2, library:CategoryOf(entry.list))
             .. " · " .. itemsText(#entry.list.items) .. "|r")
         local users = library:UsedBy(entry.id)
         if #users > 0 then
@@ -271,9 +271,9 @@ function View:Refresh()
     Theme.ClampScroll(self.scroll, y, tonumber(height) or 0)
 end
 
--- Shows only `category`'s lists (nil: all of them).
-function View:SetFilter(category)
-    self.filter = category
+-- Shows only one category's lists, by id (nil: all of them).
+function View:SetFilter(categoryId)
+    self.filter = categoryId
     if self.scroll ~= nil then
         self.scroll.offset = 0
         self.scroll:SetVerticalScroll(0)

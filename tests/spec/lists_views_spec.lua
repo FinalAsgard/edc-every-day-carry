@@ -161,9 +161,9 @@ end)
 
 test.test("with lists on the badge turns gold and their names show beside it", function()
     local world = newWorld()
-    makeList(world, "Molten Core", "Raid", {}, true)
-    makeList(world, "Healer", "Role", {}, true)
-    makeList(world, "Tank", "Role", {}, false)
+    makeList(world, "Molten Core", "cat3", {}, true)
+    makeList(world, "Healer", "cat1", {}, true)
+    makeList(world, "Tank", "cat1", {}, false)
     world.window:Show()
 
     local badge = world.kitCheck.listsChip.badge
@@ -174,8 +174,8 @@ end)
 
 test.test("the dropdown lists the character's lists under category headings, with checkboxes", function()
     local world = newWorld()
-    makeList(world, "Molten Core", "Raid", { carry(100, 1) }, true)
-    makeList(world, "Healer", "Role", { carry(100, 1), carry(200, 5) })
+    makeList(world, "Molten Core", "cat3", { carry(100, 1) }, true)
+    makeList(world, "Healer", "cat1", { carry(100, 1), carry(200, 5) })
     makeList(world, "Odds", nil)
     world.window:Show()
 
@@ -199,7 +199,7 @@ end)
 
 test.test("a checkbox switches a list on and off, saved per character, and the menu stays open", function()
     local world = newWorld()
-    local id = makeList(world, "Healer", "Role", { carry(200, 5) })
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
     world.window:Show()
     click(world.kitCheck.listsChip)
 
@@ -240,14 +240,14 @@ test.test("the dialog creates the list in the chosen category, linked here, and 
     local world = newWorld()
     world.window:Show()
     world.dialog:Show(world.window.frame)
-    test.assertEqual("Role", world.dialog.category, "the first category starts picked")
+    test.assertEqual("cat1", world.dialog.categoryId, "the first category (Role) starts picked")
 
     local box = world.dialog.nameBox
     box:SetText("Blackwing Lair")
     local raid
     local index
     for index = 1, #world.dialog.chips do
-        if world.dialog.chips[index].category == "Raid" then
+        if world.dialog.chips[index].label.text == "Raid" then
             raid = world.dialog.chips[index]
         end
     end
@@ -258,7 +258,7 @@ test.test("the dialog creates the list in the chosen category, linked here, and 
     local linked = world.library:Linked("aria")
     test.assertEqual(1, #linked)
     test.assertEqual("Blackwing Lair", linked[1].list.name)
-    test.assertEqual("Raid", linked[1].list.category)
+    test.assertEqual("cat3", linked[1].list.categoryId)
     test.assertTrue(world.window.model:IsExpanded())
     test.assertEqual("lists", world.window.model.page)
     test.assertEqual(linked[1].id, world.lists.editing, "the new list opens in the editor")
@@ -300,8 +300,8 @@ end)
 
 test.test("My lists groups the lists by category, each with its item count and a switch", function()
     local world = newWorld()
-    makeList(world, "Molten Core", "Raid", { carry(100, 1), carry(200, 1), carry(300, 1) }, true)
-    makeList(world, "Healer", "Role", { carry(200, 5) })
+    makeList(world, "Molten Core", "cat3", { carry(100, 1), carry(200, 1), carry(300, 1) }, true)
+    makeList(world, "Healer", "cat1", { carry(200, 5) })
     openMyLists(world)
 
     local shown = texts(world)
@@ -318,7 +318,7 @@ end)
 
 test.test("a list's switch turns it on and off, and the Kit check follows", function()
     local world = newWorld()
-    local id = makeList(world, "Healer", "Role", { carry(200, 5) })
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
     openMyLists(world)
 
     click(world.lists.rows[1].switch)
@@ -360,7 +360,7 @@ end
 
 test.test("clicking a list opens it in the full editor, and ‹ goes back", function()
     local world = newWorld()
-    local id = makeList(world, "Healer", "Role")
+    local id = makeList(world, "Healer", "cat1")
     openMyLists(world)
 
     click(world.lists.rows[1])
@@ -404,7 +404,7 @@ end)
 
 test.test("editing an active list updates the Kit check, naming the list", function()
     local world = newWorld()
-    local id = makeList(world, "Molten Core", "Raid", {}, true)
+    local id = makeList(world, "Molten Core", "cat3", {}, true)
     world.window:EditList(id)
 
     typeIn(world.lists.editor, "300")
@@ -417,8 +417,8 @@ end)
 
 test.test("switching lists saves a count being typed to the list it belongs to", function()
     local world = newWorld()
-    local first = makeList(world, "Healer", "Role", { carry(200, 5) })
-    local second = makeList(world, "Tank", "Role", { carry(200, 1) })
+    local first = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local second = makeList(world, "Tank", "cat1", { carry(200, 1) })
     world.window:EditList(first)
 
     local box = world.lists.editor.rows[1].countBox
@@ -432,7 +432,7 @@ end)
 
 test.test("the side panel's My lists button goes back to the overview", function()
     local world = newWorld()
-    local id = makeList(world, "Healer", "Role")
+    local id = makeList(world, "Healer", "cat1")
     world.window:EditList(id)
 
     click(world.window.navButtons.lists)
@@ -481,9 +481,9 @@ end)
 test.test("the browser lists every list by name with category, item count and users", function()
     local world = newWorld()
     world.database.characters.aria.displayName = "Torvald Ashgrove"
-    makeList(world, "Molten Core", "Raid", { carry(100, 1), carry(200, 1) })
-    otherCharacter(world, "Fishing", "Professions", { carry(300, 1) })
-    local orphan = makeList(world, "Ahn'Qiraj", "Raid")
+    makeList(world, "Molten Core", "cat3", { carry(100, 1), carry(200, 1) })
+    otherCharacter(world, "Fishing", "cat4", { carry(300, 1) })
+    local orphan = makeList(world, "Ahn'Qiraj", "cat3")
     world.database.characters.aria.linkedLists[orphan] = nil
     openLibrary(world)
 
@@ -500,7 +500,7 @@ end)
 
 test.test("Link adds the list to this character, then shows Linked", function()
     local world = newWorld()
-    local id = otherCharacter(world, "Fishing", "Professions", { carry(300, 1) })
+    local id = otherCharacter(world, "Fishing", "cat4", { carry(300, 1) })
     openLibrary(world)
     world.database.characters.aria.displayName = "Aria"
 
@@ -517,7 +517,7 @@ end)
 
 test.test("an edit on one character's list shows for the other, live", function()
     local world = newWorld()
-    local id = otherCharacter(world, "Molten Core", "Raid")
+    local id = otherCharacter(world, "Molten Core", "cat3")
     world.state:Link(id)
     world.state:SetActive(id, true)
     local bryn = addon.CarryState.Create({ base = {}, library = world.library, characterKey = "bryn" })
@@ -532,8 +532,8 @@ end)
 
 test.test("the category tabs filter the browser, and the side panel opens it on All", function()
     local world = newWorld()
-    makeList(world, "Molten Core", "Raid")
-    makeList(world, "Healer", "Role")
+    makeList(world, "Molten Core", "cat3")
+    makeList(world, "Healer", "cat1")
     openLibrary(world)
 
     local tabs = {}
@@ -547,7 +547,7 @@ test.test("the category tabs filter the browser, and the side panel opens it on 
     test.assertTrue(world.browser.tabs[1].selected)
 
     click(world.browser.tabs[4])
-    test.assertEqual("Raid", world.browser.filter)
+    test.assertEqual("cat3", world.browser.filter)
     test.assertEqual("Molten Core", string.match(world.browser.rows[1].title.text, "^[^|]+"))
     test.assertFalse(world.browser.rows[2]:IsVisible())
 
@@ -561,8 +561,8 @@ end)
 test.test("lists with the same name show side by side, told apart by their users", function()
     local world = newWorld()
     world.database.characters.aria.displayName = "Aria"
-    makeList(world, "Raid night", "Raid")
-    otherCharacter(world, "Raid night", "Raid")
+    makeList(world, "Raid night", "cat3")
+    otherCharacter(world, "Raid night", "cat3")
     openLibrary(world)
 
     test.assertEqual("Used by Aria", world.browser.rows[1].used.text)

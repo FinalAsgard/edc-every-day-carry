@@ -121,13 +121,13 @@ function State:IsActive(id)
     return self.library ~= nil and self.library:IsActive(self.characterKey, id)
 end
 
--- Creates a list in the library, linked to this character. Returns its id,
--- or nil and why.
-function State:CreateList(name, category)
+-- Creates a list in category `categoryId` (nil: Uncategorized), linked to
+-- this character. Returns its id, or nil and why.
+function State:CreateList(name, categoryId)
     if self.library == nil then
         return nil, "no library"
     end
-    local id, reason = self.library:CreateList(name, self.characterKey, category)
+    local id, reason = self.library:CreateList(name, self.characterKey, categoryId)
     if id ~= nil then
         self:Changed()
     end

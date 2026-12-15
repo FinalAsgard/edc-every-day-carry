@@ -81,7 +81,7 @@ function View:CategoryName(list)
     if self.state.library == nil then
         return addon.Library.UNCATEGORIZED
     end
-    return self.state.library:CategoryOf(list)
+    return (select(2, self.state.library:CategoryOf(list)))
 end
 
 -- A small "+ New list" button.

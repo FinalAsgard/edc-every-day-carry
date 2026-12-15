@@ -6,13 +6,15 @@ local _, addon = ...
 -- the lists it links, and a list stays on until it's switched off.
 --
 -- Works on the saved data Persistence repairs:
---   database.lists       list id -> { name, category, items }
+--   database.lists       list id -> { name, categoryId, items }
 --   database.characters  key -> { linkedLists, activeLists (id -> true) }
---   database.categories  the ordered category names
--- A list's `category` is one of those names; a list without one (or with
--- a name that's no longer a category) is Uncategorized, shown last.
+--   database.categories  the ordered categories, { { id, name }, ... }
+-- A list points at its category by id, so a rename reaches every list. A
+-- list without one (or whose category is gone) is Uncategorized, shown
+-- last; UNCATEGORIZED_ID stands for it wherever a category id is asked for.
 local Library = {
     UNCATEGORIZED = "Uncategorized",
+    UNCATEGORIZED_ID = "uncategorized",
     ID_PREFIX = "list",
 }
 addon.Library = Library
@@ -40,15 +42,16 @@ function Store:Categories()
     return self.database.categories
 end
 
-function Store:IsCategory(name)
+-- The category { id, name } with id `id`, or nil.
+function Store:Category(id)
     local categories = self.database.categories
     local index
     for index = 1, #categories do
-        if categories[index] == name then
-            return true
+        if categories[index].id == id then
+            return categories[index]
         end
     end
-    return false
+    return nil
 end
 
 -- A stable id that isn't a name: "list1", "list2", ... the first one free.
@@ -61,10 +64,10 @@ function Store:NewId()
     return Library.ID_PREFIX .. number
 end
 
--- Creates an empty list named `name` in `category` (a category name, or
--- nil for Uncategorized) and links it to the creator. Returns its id, or
+-- Creates an empty list named `name` in category `categoryId` (nil for
+-- Uncategorized) and links it to the creator. Returns its id, or
 -- nil and "empty name" or "unknown character".
-function Store:CreateList(name, characterKey, category)
+function Store:CreateList(name, characterKey, categoryId)
     if type(name) ~= "string" or trim(name) == "" then
         return nil, "empty name"
     end
@@ -74,7 +77,7 @@ function Store:CreateList(name, characterKey, category)
     local id = self:NewId()
     self.database.lists[id] = {
         name = trim(name),
-        category = self:IsCategory(category) and category or nil,
+        categoryId = self:Category(categoryId) ~= nil and categoryId or nil,
         items = {},
     }
     self:Link(characterKey, id)
@@ -147,17 +150,19 @@ function Store:Active(characterKey)
     return self:Linked(characterKey, true)
 end
 
--- The category a list shows under: its own, or Uncategorized.
+-- The category a list shows under, as its id and name: its own, or
+-- Uncategorized.
 function Store:CategoryOf(list)
-    if list.category ~= nil and self:IsCategory(list.category) then
-        return list.category
+    local category = list.categoryId ~= nil and self:Category(list.categoryId) or nil
+    if category ~= nil then
+        return category.id, category.name
     end
-    return Library.UNCATEGORIZED
+    return Library.UNCATEGORIZED_ID, Library.UNCATEGORIZED
 end
 
 -- This character's linked lists grouped by category, in category order with
 -- Uncategorized last. Empty categories are left out. Returns
--- { { name, lists = { { id, list, active }, ... } }, ... }.
+-- { { id, name, lists = { { id, list, active }, ... } }, ... }.
 function Store:Groups(characterKey)
     local character = self:Character(characterKey)
     local byCategory = {}
@@ -165,21 +170,22 @@ function Store:Groups(characterKey)
     local index
     for index = 1, #linked do
         local entry = linked[index]
-        local category = self:CategoryOf(entry.list)
-        byCategory[category] = byCategory[category] or {}
+        local categoryId = self:CategoryOf(entry.list)
+        byCategory[categoryId] = byCategory[categoryId] or {}
         entry.active = character.activeLists[entry.id] == true
-        table.insert(byCategory[category], entry)
+        table.insert(byCategory[categoryId], entry)
     end
     local groups = {}
     local categories = self.database.categories
     for index = 1, #categories do
-        local name = categories[index]
-        if byCategory[name] ~= nil then
-            table.insert(groups, { name = name, lists = byCategory[name] })
+        local category = categories[index]
+        if byCategory[category.id] ~= nil then
+            table.insert(groups, { id = category.id, name = category.name, lists = byCategory[category.id] })
         end
     end
-    if byCategory[Library.UNCATEGORIZED] ~= nil then
-        table.insert(groups, { name = Library.UNCATEGORIZED, lists = byCategory[Library.UNCATEGORIZED] })
+    local uncategorized = byCategory[Library.UNCATEGORIZED_ID]
+    if uncategorized ~= nil then
+        table.insert(groups, { id = Library.UNCATEGORIZED_ID, name = Library.UNCATEGORIZED, lists = uncategorized })
     end
     return groups
 end
@@ -203,13 +209,13 @@ function Store:UsedBy(id)
     return names
 end
 
--- Every list in the library as { id, list }, by name. With `category`,
--- only that category's lists (Library.UNCATEGORIZED for those without one).
-function Store:All(category)
+-- Every list in the library as { id, list }, by name. With `categoryId`,
+-- only that category's lists (UNCATEGORIZED_ID for those without one).
+function Store:All(categoryId)
     local all = {}
     local id, list
     for id, list in pairs(self.database.lists) do
-        if category == nil or self:CategoryOf(list) == category then
+        if categoryId == nil or self:CategoryOf(list) == categoryId then
             table.insert(all, { id = id, list = list })
         end
     end
@@ -217,17 +223,17 @@ function Store:All(category)
     return all
 end
 
--- The category filters for the library: the player's categories, then
--- Uncategorized while any list is in it.
+-- The category filters for the library, as { id, name }: the player's
+-- categories, then Uncategorized while any list is in it.
 function Store:Filters()
     local filters = {}
     local categories = self.database.categories
     local index
     for index = 1, #categories do
-        table.insert(filters, categories[index])
+        table.insert(filters, { id = categories[index].id, name = categories[index].name })
     end
-    if #self:All(Library.UNCATEGORIZED) > 0 then
-        table.insert(filters, Library.UNCATEGORIZED)
+    if #self:All(Library.UNCATEGORIZED_ID) > 0 then
+        table.insert(filters, { id = Library.UNCATEGORIZED_ID, name = Library.UNCATEGORIZED })
     end
     return filters
 end

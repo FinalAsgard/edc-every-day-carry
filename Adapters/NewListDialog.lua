@@ -134,7 +134,7 @@ function Dialog:Chip(index)
     chip.label = Theme.Text(chip, "", "regular", 12, "soft")
     chip.label:SetPoint("CENTER", chip, "CENTER", 0, 0)
     chip:SetScript("OnClick", function()
-        self:Select(chip.category)
+        self:Select(chip.categoryId)
     end)
     self.chips[index] = chip
     return chip
@@ -156,9 +156,9 @@ function Dialog:LayoutChips()
     local index
     for index = 1, #categories do
         local chip = self:Chip(index)
-        chip.category = categories[index]
-        chip.label:SetText(categories[index])
-        local width = chipWidth(chip, categories[index])
+        chip.categoryId = categories[index].id
+        chip.label:SetText(categories[index].name)
+        local width = chipWidth(chip, categories[index].name)
         if x > 0 and x + width > room then
             x = 0
             y = y + NewListDialog.CHIP_HEIGHT + NewListDialog.CHIP_GAP
@@ -170,7 +170,7 @@ function Dialog:LayoutChips()
         x = x + width + NewListDialog.CHIP_GAP
     end
     for index = #categories + 1, #self.chips do
-        self.chips[index].category = nil
+        self.chips[index].categoryId = nil
         self.chips[index]:Hide()
     end
     local height = #categories > 0 and y + NewListDialog.CHIP_HEIGHT or 0
@@ -179,13 +179,13 @@ function Dialog:LayoutChips()
     self.frame:SetHeight(240 + height)
 end
 
--- Picks a category (or nil): the chosen chip lights up.
-function Dialog:Select(category)
-    self.category = category
+-- Picks a category by id (or nil): the chosen chip lights up.
+function Dialog:Select(categoryId)
+    self.categoryId = categoryId
     local index
     for index = 1, #self.chips do
         local chip = self.chips[index]
-        local on = chip.category ~= nil and chip.category == category
+        local on = chip.categoryId ~= nil and chip.categoryId == categoryId
         chip.fill:SetVertexColor(Theme.Color(on and "border" or "menu"))
         local side
         for side = 1, #chip.edges do
@@ -210,7 +210,8 @@ function Dialog:Show(anchor)
     self.nameBox:SetText("")
     self:Problem("")
     self:LayoutChips()
-    self:Select(self.state:Categories()[1])
+    local first = self.state:Categories()[1]
+    self:Select(first and first.id)
     local name = self.characterName()
     self.note:SetText("Linked to " .. ((name ~= nil and name ~= "") and name or "this character")
         .. " and saved in your library.")
@@ -234,7 +235,7 @@ end
 
 -- Create: makes the list, or says what's missing.
 function Dialog:Submit()
-    local id, reason = self.state:CreateList(self.nameBox:GetText(), self.category)
+    local id, reason = self.state:CreateList(self.nameBox:GetText(), self.categoryId)
     if id == nil then
         self:Problem(reason == "empty name" and "Give the list a name." or "The list couldn't be made.")
         return nil

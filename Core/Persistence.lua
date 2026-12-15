@@ -8,36 +8,57 @@ local _, addon = ...
 --
 --   schemaVersion  this shape's version
 --   settings       account-wide settings (SettingsModel fills them in)
---   lists          the modifier library: list id -> { name, category, items }
---                  (category: a category name, or nil for Uncategorized)
+--   lists          the modifier library: list id -> { name, categoryId, items }
+--                  (categoryId: a category's id, or nil for Uncategorized)
 --   characters     character key -> {
 --                      displayName, class, baseList (items),
 --                      linkedLists and activeLists (list id -> true),
 --                      bank (snapshot), lastSeen }
 --   exclusions     excluded locations
---   categories     the ordered list categories
+--   categories     the ordered list categories: { { id, name }, ... }. Lists
+--                  point at a category by id, so renaming it renames it
+--                  for every list.
 --
 -- An item entry is { itemID, mode = "carry" | "limit", count, allowExtras,
 -- anyRank }.
 local Persistence = {
-    SCHEMA_VERSION = 1,
+    SCHEMA_VERSION = 2,
     DEFAULT_CATEGORIES = { "Role", "Dungeon", "Raid", "Professions", "Other" },
+    CATEGORY_ID_PREFIX = "cat",
     -- MIGRATIONS[n] upgrades data at version n - 1 to version n.
     MIGRATIONS = {},
 }
 addon.Persistence = Persistence
 
-local function isWholeNumber(value)
-    return type(value) == "number" and value == math.floor(value) and value == value
+-- A category id not used in `categories` yet: "cat1", "cat2", ...
+function Persistence.NewCategoryId(categories)
+    local used = {}
+    local index
+    for index = 1, #categories do
+        local id = type(categories[index]) == "table" and categories[index].id or nil
+        if id ~= nil then
+            used[id] = true
+        end
+    end
+    local number = 1
+    while used[Persistence.CATEGORY_ID_PREFIX .. number] do
+        number = number + 1
+    end
+    return Persistence.CATEGORY_ID_PREFIX .. number
 end
 
-local function copyList(list)
-    local copy = {}
+local function defaultCategories()
+    local categories = {}
     local index
-    for index = 1, #list do
-        copy[index] = list[index]
+    for index = 1, #Persistence.DEFAULT_CATEGORIES do
+        table.insert(categories, { id = Persistence.CATEGORY_ID_PREFIX .. index,
+            name = Persistence.DEFAULT_CATEGORIES[index] })
     end
-    return copy
+    return categories
+end
+
+local function isWholeNumber(value)
+    return type(value) == "number" and value == math.floor(value) and value == value
 end
 
 local function tableOr(value, default)
@@ -54,7 +75,7 @@ function Persistence.NewDatabase()
         lists = {},
         characters = {},
         exclusions = {},
-        categories = copyList(Persistence.DEFAULT_CATEGORIES),
+        categories = defaultCategories(),
     }
 end
 
@@ -142,8 +163,8 @@ local function repairLists(lists)
             if type(list.name) ~= "string" or list.name == "" then
                 list.name = "Untitled list"
             end
-            if list.category ~= nil and (type(list.category) ~= "string" or list.category == "") then
-                list.category = nil
+            if list.categoryId ~= nil and (type(list.categoryId) ~= "string" or list.categoryId == "") then
+                list.categoryId = nil
             end
             list.items = Persistence.RepairItems(list.items)
         end
@@ -176,11 +197,12 @@ local function repairCharacters(characters)
     return characters
 end
 
--- The categories as an array of distinct names, in order. A missing or
--- damaged list gets the defaults; a player's empty list stays empty.
+-- The categories as an array of { id, name }, in order, with distinct ids
+-- and names. A missing or damaged list gets the defaults; a player's empty
+-- list stays empty. A bare name (older data) gets a fresh id.
 local function repairCategories(categories)
     if type(categories) ~= "table" then
-        return copyList(Persistence.DEFAULT_CATEGORIES)
+        return defaultCategories()
     end
     -- pairs, not ipairs: a damaged array may have holes.
     local indexes = {}
@@ -191,14 +213,28 @@ local function repairCategories(categories)
         end
     end
     table.sort(indexes)
-    local repaired, seen = {}, {}
+    local repaired, seenIds, seenNames, bare = {}, {}, {}, {}
     local index
     for index = 1, #indexes do
-        local name = categories[indexes[index]]
-        if type(name) == "string" and name ~= "" and not seen[name] then
-            seen[name] = true
-            table.insert(repaired, name)
+        local category = categories[indexes[index]]
+        if type(category) == "string" then
+            category = { name = category }
         end
+        if type(category) == "table" and type(category.name) == "string" and category.name ~= ""
+            and not seenNames[category.name]
+        then
+            if type(category.id) ~= "string" or category.id == "" or seenIds[category.id] then
+                category.id = nil
+                table.insert(bare, category)
+            else
+                seenIds[category.id] = true
+            end
+            seenNames[category.name] = true
+            table.insert(repaired, category)
+        end
+    end
+    for index = 1, #bare do
+        bare[index].id = Persistence.NewCategoryId(repaired)
     end
     return repaired
 end
@@ -245,6 +281,39 @@ function Persistence.Migrate(database, migrations, target)
     end
     database.schemaVersion = version
     return true
+end
+
+-- Version 2: categories get ids, and lists point at them by id instead of
+-- by name, so a category can be renamed without touching its lists.
+Persistence.MIGRATIONS[2] = function(database)
+    local categories = database.categories
+    if type(categories) ~= "table" then
+        return
+    end
+    local converted, idByName = {}, {}
+    local index
+    for index = 1, #categories do
+        local name = categories[index]
+        if type(name) == "string" and name ~= "" and idByName[name] == nil then
+            local category = { id = Persistence.CATEGORY_ID_PREFIX .. (#converted + 1), name = name }
+            idByName[name] = category.id
+            table.insert(converted, category)
+        elseif type(name) == "table" then
+            table.insert(converted, name)
+        end
+    end
+    database.categories = converted
+    if type(database.lists) == "table" then
+        local _, list
+        for _, list in pairs(database.lists) do
+            if type(list) == "table" then
+                if type(list.category) == "string" then
+                    list.categoryId = idByName[list.category]
+                end
+                list.category = nil
+            end
+        end
+    end
 end
 
 local Store = {}

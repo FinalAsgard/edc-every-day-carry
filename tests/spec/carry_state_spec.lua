@@ -84,7 +84,7 @@ end
 
 test.test("a modifier list is edited with the same features as the base list", function()
     local state, database, changes = newLibraryState()
-    local id = state:CreateList("Healer", "Role")
+    local id = state:CreateList("Healer", "cat1")
     local list = state:ListEditor(id)
 
     test.assertTrue(list:Add(200))
@@ -109,7 +109,7 @@ end)
 
 test.test("switching a list on adds it to the summary, named as the deciding list", function()
     local state = newLibraryState({ carry(100, 5) })
-    local id = state:CreateList("Molten Core", "Raid")
+    local id = state:CreateList("Molten Core", "cat3")
     state:ListEditor(id):Add(100)
     state:ListEditor(id):SetCount(100, 20)
     state:ListEditor(id):Add(300)
@@ -134,7 +134,7 @@ end)
 test.test("a list this character doesn't link has no editor and can't be switched on", function()
     local state, database = newLibraryState()
     database.characters.bryn = addon.Persistence.NewCharacter("Bryn")
-    local other = addon.Library.Create(database):CreateList("Bryn's", "bryn", "Other")
+    local other = addon.Library.Create(database):CreateList("Bryn's", "bryn", "cat5")
 
     test.assertEqual(nil, state:ListEditor(other))
     test.assertEqual("not linked", select(2, state:SetActive(other, true)))
@@ -145,14 +145,14 @@ test.test("without a library there are no lists, and creating one is refused", f
 
     test.assertEqual(0, #state:Groups())
     test.assertEqual(0, #state:ActiveNames())
-    test.assertEqual("no library", select(2, state:CreateList("Healer", "Role")))
+    test.assertEqual("no library", select(2, state:CreateList("Healer", "cat1")))
 end)
 
 test.test("an edit on one character shows on every character linked to the list", function()
     local aria, database = newLibraryState()
     database.characters.bryn = addon.Persistence.NewCharacter("Bryn")
     local bryn = addon.CarryState.Create({ base = {}, library = aria.library, characterKey = "bryn" })
-    local id = aria:CreateList("Molten Core", "Raid")
+    local id = aria:CreateList("Molten Core", "cat3")
 
     test.assertTrue(bryn:Link(id))
     test.assertTrue(bryn:IsLinked(id))
@@ -169,7 +169,7 @@ end)
 test.test("linking announces a change once; linking again changes nothing", function()
     local state, database, changes = newLibraryState()
     database.characters.bryn = addon.Persistence.NewCharacter("Bryn")
-    local id = addon.Library.Create(database):CreateList("Fishing", "bryn", "Professions")
+    local id = addon.Library.Create(database):CreateList("Fishing", "bryn", "cat4")
     local before = changes()
 
     test.assertTrue(state:Link(id))

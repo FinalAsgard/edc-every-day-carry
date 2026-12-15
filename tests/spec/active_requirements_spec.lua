@@ -15,7 +15,7 @@ local function scenario(baseEntry, modifierEntry, inactive)
     local database = addon.Persistence.NewDatabase()
     database.characters.aria = addon.Persistence.NewCharacter("Aria")
     local library = addon.Library.Create(database)
-    local id = library:CreateList("Raid", "aria", "Raid")
+    local id = library:CreateList("Raid", "aria", "cat3")
     table.insert(database.lists[id].items, modifierEntry)
     if not inactive then
         library:SetActive("aria", id, true)
