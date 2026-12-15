@@ -14,6 +14,8 @@ local NewListDialog = {
     CHIP_HEIGHT = 28,
     CHIP_GAP = 6,
     MAX_NAME = 40,
+    NEW_CATEGORY = "+ New category",
+    NEW_CATEGORY_HEIGHT = 50,
 }
 addon.NewListDialog = NewListDialog
 
@@ -103,6 +105,41 @@ function Dialog:Build()
     chips:SetHeight(NewListDialog.CHIP_HEIGHT)
     self.chipArea = chips
 
+    -- "+ New category": a last chip that opens a box under the chips.
+    local newChip = self:CreateFrame("Button", chips)
+    newChip:SetHeight(NewListDialog.CHIP_HEIGHT)
+    newChip.fill = Theme.Fill(newChip, "menu")
+    newChip.edges = Theme.Border(newChip, "dash")
+    newChip.label = Theme.Text(newChip, NewListDialog.NEW_CATEGORY, "regular", 12, "muted")
+    newChip.label:SetPoint("CENTER", newChip, "CENTER", 0, 0)
+    newChip:SetScript("OnClick", function()
+        self:OpenNewCategory()
+    end)
+    self.newCategoryChip = newChip
+    local categoryBox = self:CreateFrame("EditBox", frame)
+    categoryBox:SetHeight(28)
+    categoryBox:SetPoint("TOPLEFT", chips, "BOTTOMLEFT", 0, -6)
+    categoryBox:SetPoint("RIGHT", frame, "RIGHT", -pad, 0)
+    categoryBox:SetAutoFocus(false)
+    categoryBox:SetMaxLetters(addon.Library.MAX_CATEGORY)
+    categoryBox:SetTextInsets(10, 10, 0, 0)
+    Theme.Font(categoryBox, "regular", 12, "text")
+    Theme.Fill(categoryBox, "input")
+    Theme.Border(categoryBox, "highlight")
+    categoryBox:SetScript("OnEnterPressed", function()
+        self:SubmitNewCategory()
+    end)
+    categoryBox:SetScript("OnEscapePressed", function()
+        self:CloseNewCategory()
+    end)
+    categoryBox:SetScript("OnTextChanged", function()
+        self:CategoryProblem("")
+    end)
+    categoryBox:Hide()
+    self.categoryBox = categoryBox
+    self.categoryProblem = Theme.Text(frame, "", "regular", 11, "over")
+    self.categoryProblem:SetPoint("TOPLEFT", categoryBox, "BOTTOMLEFT", 0, -4)
+
     self.note = Theme.Text(frame, "", "regular", 11, "label")
     self.note:SetPoint("TOPLEFT", chips, "BOTTOMLEFT", 0, -14)
     self.note:SetPoint("RIGHT", frame, "RIGHT", -pad, 0)
@@ -176,10 +213,67 @@ function Dialog:LayoutChips()
         self.chips[index].categoryId = nil
         self.chips[index]:Hide()
     end
-    local height = #categories > 0 and y + NewListDialog.CHIP_HEIGHT or 0
-    self.chipArea:SetHeight(math.max(1, height))
+    local newChip = self.newCategoryChip
+    local width = chipWidth(newChip, NewListDialog.NEW_CATEGORY)
+    if x > 0 and x + width > room then
+        x = 0
+        y = y + NewListDialog.CHIP_HEIGHT + NewListDialog.CHIP_GAP
+    end
+    newChip:SetWidth(width)
+    newChip:ClearAllPoints()
+    newChip:SetPoint("TOPLEFT", self.chipArea, "TOPLEFT", x, -y)
+    local height = y + NewListDialog.CHIP_HEIGHT
+    self.chipArea:SetHeight(height)
+    -- The new-category box, when open, sits between the chips and the note.
+    local extra = self.categoryBox:IsShown() and NewListDialog.NEW_CATEGORY_HEIGHT or 0
+    self.note:ClearAllPoints()
+    self.note:SetPoint("TOPLEFT", self.chipArea, "BOTTOMLEFT", 0, -14 - extra)
+    self.note:SetPoint("RIGHT", self.frame, "RIGHT", -NewListDialog.PADDING, 0)
     -- Title, name, category and note, then the buttons.
-    self.frame:SetHeight(240 + height)
+    self.frame:SetHeight(240 + height + extra)
+end
+
+function Dialog:CategoryProblem(text)
+    if self.categoryProblem ~= nil then
+        self.categoryProblem:SetText(text or "")
+    end
+end
+
+function Dialog:OpenNewCategory()
+    self.categoryBox:SetText("")
+    self:CategoryProblem("")
+    self.categoryBox:Show()
+    self:LayoutChips()
+    self:Select(self.categoryId)
+    self.categoryBox:SetFocus()
+end
+
+function Dialog:CloseNewCategory()
+    if self.categoryBox == nil then
+        return
+    end
+    self.categoryBox:ClearFocus()
+    self.categoryBox:Hide()
+    self:CategoryProblem("")
+    self:LayoutChips()
+    self:Select(self.categoryId)
+end
+
+-- Makes the typed category (at the end, for every character) and picks it.
+function Dialog:SubmitNewCategory()
+    local id, reason = self.state:AddCategory(self.categoryBox:GetText() or "")
+    if id == nil then
+        self:CategoryProblem(addon.CategorySettings ~= nil and addon.CategorySettings.ProblemText(reason)
+            or "That category can't be made.")
+        return nil
+    end
+    self.categoryBox:ClearFocus()
+    self.categoryBox:Hide()
+    self:CategoryProblem("")
+    self:LayoutChips()
+    self:Select(id)
+    self.nameBox:SetFocus()
+    return id
 end
 
 -- Picks a category by id (or nil): the chosen chip lights up.
@@ -212,6 +306,8 @@ function Dialog:Show(anchor)
     end
     self.nameBox:SetText("")
     self:Problem("")
+    self.categoryBox:Hide()
+    self:CategoryProblem("")
     self:LayoutChips()
     local first = self.state:Categories()[1]
     self:Select(first and first.id)

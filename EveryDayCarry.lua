@@ -175,6 +175,7 @@ local function startInterface(database, characterKey, character)
         },
         -- Rarely needed, so it lives at the end of Settings.
         settingsCards = {
+            addon.CategorySettings.Create({ environment = environment, state = carry }),
             addon.CharacterSettings.Create({ environment = environment, state = carry }),
         },
     })

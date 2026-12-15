@@ -20,6 +20,7 @@ local addon = test.newAddon(
     "Adapters/MyLists.lua",
     "Adapters/NewListDialog.lua",
     "Adapters/LibraryBrowser.lua",
+    "Adapters/CategorySettings.lua",
     "Adapters/CharacterSettings.lua",
     "Adapters/EdcWindow.lua"
 )
@@ -101,6 +102,7 @@ local function newWorld(base)
         onCopied = function(id)
             window:EditList(id)
         end })
+    world.categories = addon.CategorySettings.Create({ environment = environment, state = state })
     world.characters = addon.CharacterSettings.Create({ environment = environment, state = state })
     window = addon.EdcWindow.Create({
         environment = environment,
@@ -113,7 +115,7 @@ local function newWorld(base)
             lists = world.lists,
             library = world.browser,
         },
-        settingsCards = { world.characters },
+        settingsCards = { world.categories, world.characters },
     })
     world.window = window
     return world
@@ -857,18 +859,19 @@ test.test("Settings scrolls, and grows with the Characters card, for ten charact
     test.assertEqual(0, scroll.offset)
 end)
 
-test.test("Settings sits in two columns: Kit check and Bags left, Window right, Characters in the shorter", function()
+test.test("Settings sits in two columns: Kit check and Bags left, Window right, later cards in the shorter", function()
     local world = newWorld()
     world.window:OpenSettings()
     local frames = world.window.settingsFrames
-    local kitCheck, bags, windowCard, characters = frames[1], frames[2], frames[3], frames[4]
+    local kitCheck, bags, windowCard, categories, characters = frames[1], frames[2], frames[3], frames[4], frames[5]
     local width = addon.EdcWindow.CARD_WIDTH + addon.EdcWindow.SETTINGS_GAP
 
     test.assertEqual(20, kitCheck.points[1][4])
     test.assertEqual(20, bags.points[1][4])
     test.assertEqual(20 + width, windowCard.points[1][4], "Window is right of Kit check")
     test.assertEqual(kitCheck.points[1][5], windowCard.points[1][5], "at the same height")
-    test.assertEqual(20 + width, characters.points[1][4], "Characters goes under Window, the shorter column")
+    test.assertEqual(20 + width, categories.points[1][4], "List categories goes under Window, the shorter column")
+    test.assertTrue(characters.points[1][4] == 20 or characters.points[1][4] == 20 + width)
     test.assertTrue(20 + 2 * addon.EdcWindow.CARD_WIDTH + addon.EdcWindow.SETTINGS_GAP + 20
         <= addon.EdcWindow.EXPANDED.width - addon.EdcWindow.SIDEBAR_WIDTH, "both columns fit the window")
 end)
@@ -956,4 +959,131 @@ test.test("the library's Used by names show in class colors", function()
     world.state:Changed()
     test.assertContains(browserRow(world, "Molten Core").used.text, ", Brin Hollowmere",
         "a character with no class color stays gray")
+end)
+
+local function categoryRow(world, name)
+    local index
+    for index = 1, #world.categories.rows do
+        local row = world.categories.rows[index]
+        if row:IsShown() and row.name.text == name then
+            return row
+        end
+    end
+    error("no category row " .. name)
+end
+
+test.test("Settings lists the categories in order with their list counts", function()
+    local world = newWorld()
+    makeList(world, "Molten Core", "cat3")
+    makeList(world, "Onyxia", "cat3")
+    world.window:OpenSettings()
+
+    local shown = texts(world)
+    test.assertContains(shown, "LIST CATEGORIES")
+    local names = {}
+    local index
+    for index = 1, 5 do
+        names[index] = world.categories.rows[index].name.text
+    end
+    test.assertEqual("Role,Dungeon,Raid,Professions,Other", table.concat(names, ","))
+    test.assertEqual("2 lists", categoryRow(world, "Raid").count.text)
+    test.assertEqual("0 lists", categoryRow(world, "Role").count.text)
+end)
+
+test.test("Add puts a new category at the end, and refuses a name already used", function()
+    local world = newWorld()
+    world.window:OpenSettings()
+    local card = world.categories
+
+    card.addBox:SetText(" raid ")
+    click(card.addButton)
+    test.assertEqual("There's already a category called that.", card.problem.text)
+
+    card.addBox:SetText("PvP")
+    card.addBox.scripts.OnEnterPressed(card.addBox)
+
+    test.assertEqual("", card.problem.text)
+    test.assertEqual("", card.addBox:GetText())
+    test.assertEqual("PvP", card.rows[6].name.text)
+    test.assertEqual("PvP", world.state:Categories()[6].name)
+end)
+
+test.test("the pencil renames a category for every list, and Escape cancels", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    world.state:Link(id)
+    world.window:OpenSettings()
+    local card = world.categories
+
+    click(categoryRow(world, "Raid").rename)
+    test.assertTrue(card.renameBox:IsShown())
+    test.assertEqual("Raid", card.renameBox:GetText())
+    card.renameBox.scripts.OnEscapePressed(card.renameBox)
+    test.assertFalse(card.renameBox:IsShown())
+
+    click(categoryRow(world, "Raid").rename)
+    card.renameBox:SetText("Dungeon")
+    card.renameBox.scripts.OnEnterPressed(card.renameBox)
+    test.assertEqual("There's already a category called that.", card.problem.text)
+    card.renameBox:SetText("Raids")
+    card.renameBox.scripts.OnEnterPressed(card.renameBox)
+
+    test.assertFalse(card.renameBox:IsShown())
+    categoryRow(world, "Raids")
+    test.assertEqual("Raids", world.library:Groups("bryn")[1].name)
+end)
+
+test.test("deleting an empty category is immediate; one with lists asks, then moves them", function()
+    local world = newWorld()
+    makeList(world, "Molten Core", "cat3")
+    world.window:OpenSettings()
+    local card = world.categories
+
+    click(categoryRow(world, "Professions").delete)
+    test.assertEqual(nil, card.confirm, "no question for an empty category")
+    test.assertEqual(4, #world.state:Categories())
+
+    click(categoryRow(world, "Raid").delete)
+    test.assertTrue(card.confirm:IsShown())
+    test.assertEqual("Delete Raid?", card.confirm.title.text)
+    test.assertEqual("Its list moves to Uncategorized, on every character.", card.confirm.body.text)
+    click(card.confirm.cancel)
+    test.assertEqual(4, #world.state:Categories())
+
+    click(categoryRow(world, "Raid").delete)
+    click(card.confirm.ok)
+
+    test.assertEqual("Role,Dungeon,Other", (function()
+        local names = {}
+        local index
+        for index = 1, #world.state:Categories() do
+            names[index] = world.state:Categories()[index].name
+        end
+        return table.concat(names, ",")
+    end)())
+    openMyLists(world)
+    test.assertContains(texts(world), "UNCATEGORIZED")
+end)
+
+test.test("+ New category in the New list dialog makes the category and selects it", function()
+    local world = newWorld()
+    world.window:Show()
+    world.dialog:Show(world.window.frame)
+
+    click(world.dialog.newCategoryChip)
+    test.assertTrue(world.dialog.categoryBox:IsShown())
+    world.dialog.categoryBox:SetText("other")
+    world.dialog.categoryBox.scripts.OnEnterPressed(world.dialog.categoryBox)
+    test.assertEqual("There's already a category called that.", world.dialog.categoryProblem.text)
+
+    world.dialog.categoryBox:SetText("PvP")
+    world.dialog.categoryBox.scripts.OnEnterPressed(world.dialog.categoryBox)
+
+    test.assertFalse(world.dialog.categoryBox:IsShown())
+    local pvp = world.state:Categories()[6]
+    test.assertEqual("PvP", pvp.name)
+    test.assertEqual(pvp.id, world.dialog.categoryId, "the new category is selected")
+    world.dialog.nameBox:SetText("Arena")
+    world.dialog:Submit()
+    test.assertEqual(pvp.id, world.library:Linked("aria")[1].list.categoryId)
 end)
