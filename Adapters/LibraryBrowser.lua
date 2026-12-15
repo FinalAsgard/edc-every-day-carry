@@ -7,7 +7,11 @@ local _, addon = ...
 -- and two actions: "Use list" (a link: one shared list, edited for every
 -- character using it; "Using" once this character does) and "Make a copy"
 -- (a list of its own on My lists, unlinked). A short tooltip says which is
--- which. My lists' "Add existing" opens this page.
+-- which. A bin deletes a list from the library and every character, after
+-- a confirmation naming everyone using it. Below the lists, Characters names
+-- every saved character with Forget (never the one playing now), which
+-- removes its data and its place on every list. My lists' "Add existing"
+-- opens this page.
 local Theme = addon.Theme
 
 local LibraryBrowser = {
@@ -22,6 +26,12 @@ local LibraryBrowser = {
     EMPTY_FILTER = "No lists in this category.",
     USE_TIP = "Share this list. Edits change it for every character using it.",
     COPY_TIP = "Copy it to My lists. Edits change only your copy.",
+    DELETE_TIP = "Delete this list from every character.",
+    CHARACTERS = "Characters",
+    CHARACTER_HEIGHT = 34,
+    SECTION_GAP = 18,
+    HEADING_HEIGHT = 24,
+    PLAYING = "Playing now",
 }
 addon.LibraryBrowser = LibraryBrowser
 
@@ -36,6 +46,7 @@ function LibraryBrowser.Create(options)
         state = options.state,
         onCopied = options.onCopied or function() end,
         rows = {},
+        characterRows = {},
         tabs = {},
         filter = nil,
     }, View)
@@ -86,6 +97,7 @@ function View:Build(parent)
     self.scroll, self.list = scroll, list
     self.empty = Theme.Text(list, "", "regular", 12, "muted")
     self.empty:SetPoint("TOPLEFT", list, "TOPLEFT", 0, 0)
+    self.charactersHeading = Theme.Text(list, string.upper(LibraryBrowser.CHARACTERS), "semibold", 12, "label")
 
     self:Refresh()
     return page
@@ -183,12 +195,12 @@ function View:Row(index)
     Theme.Border(row, "divider")
     row.title = Theme.Text(row, "", "semibold", 12, "text")
     row.title:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -8)
-    row.title:SetPoint("RIGHT", row, "RIGHT", -200, 0)
+    row.title:SetPoint("RIGHT", row, "RIGHT", -230, 0)
     row.title:SetJustifyH("LEFT")
     row.title:SetWordWrap(false)
     row.used = Theme.Text(row, "", "regular", 11, "muted")
     row.used:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -4)
-    row.used:SetPoint("RIGHT", row, "RIGHT", -200, 0)
+    row.used:SetPoint("RIGHT", row, "RIGHT", -230, 0)
     row.used:SetJustifyH("LEFT")
     row.used:SetWordWrap(false)
 
@@ -200,7 +212,28 @@ function View:Row(index)
             end
         end
     end)
-    row.copyButton:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    local delete = self:CreateFrame("Button", row)
+    delete:SetSize(26, 26)
+    delete:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+    delete.icon = Theme.Texture(delete, "ARTWORK", Theme.TEXTURES.trash, "faint")
+    delete.icon:SetSize(12, 12)
+    delete.icon:SetPoint("CENTER", delete, "CENTER", 0, 0)
+    delete.tip = LibraryBrowser.DELETE_TIP
+    delete:SetScript("OnEnter", function()
+        delete.icon:SetVertexColor(Theme.Color("text"))
+        self:ShowTip(delete, delete.tip)
+    end)
+    delete:SetScript("OnLeave", function()
+        delete.icon:SetVertexColor(Theme.Color("faint"))
+        self:HideTip()
+    end)
+    delete:SetScript("OnClick", function()
+        if row.listId ~= nil then
+            self:ConfirmDelete(row.listId)
+        end
+    end)
+    row.deleteButton = delete
+    row.copyButton:SetPoint("RIGHT", delete, "LEFT", -4, 0)
     row.linkButton = self:ActionButton(row, "Use list", 76, LibraryBrowser.USE_TIP, function()
         if row.listId ~= nil then
             self.state:Link(row.listId)
@@ -227,6 +260,132 @@ local function itemsText(count)
     return count .. (count == 1 and " item" or " items")
 end
 
+function View:ShowTip(owner, tip)
+    local tooltip = self.environment.GameTooltip
+    if type(tooltip) == "table" then
+        pcall(tooltip.SetOwner, tooltip, owner, "ANCHOR_TOP")
+        pcall(tooltip.SetText, tooltip, tip, 1, 1, 1, 1, true)
+        pcall(tooltip.Show, tooltip)
+    end
+end
+
+function View:HideTip()
+    local tooltip = self.environment.GameTooltip
+    if type(tooltip) == "table" and type(tooltip.Hide) == "function" then
+        pcall(tooltip.Hide, tooltip)
+    end
+end
+
+-- A Characters row: the name, and Forget (or "Playing now").
+function View:CharacterRow(index)
+    local row = self.characterRows[index]
+    if row ~= nil then
+        return row
+    end
+    row = self:CreateFrame("Frame", self.list)
+    row:SetHeight(LibraryBrowser.CHARACTER_HEIGHT)
+    Theme.Fill(row, "surface")
+    Theme.Border(row, "divider")
+    row.name = Theme.Text(row, "", "regular", 12, "text")
+    row.name:SetPoint("LEFT", row, "LEFT", 12, 0)
+    row.playing = Theme.Text(row, LibraryBrowser.PLAYING, "regular", 11, "label")
+    row.playing:SetPoint("RIGHT", row, "RIGHT", -14, 0)
+    row.forget = self:ActionButton(row, "Forget", 70, nil, function()
+        if row.characterKey ~= nil then
+            self:ConfirmForget(row.characterKey, row.characterName)
+        end
+    end)
+    row.forget:SetHeight(24)
+    row.forget:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+    self.characterRows[index] = row
+    return row
+end
+
+-- The question before Delete or Forget: a title, a body and a primary
+-- button that runs `confirm.action`.
+function View:BuildConfirm()
+    local confirm = self:CreateFrame("Frame", self.page)
+    confirm:SetSize(360, 140)
+    confirm:SetPoint("CENTER", self.page, "CENTER", 0, 20)
+    confirm:SetFrameStrata("DIALOG")
+    confirm:EnableMouse(true)
+    Theme.Fill(confirm, "menu")
+    Theme.Border(confirm, "iconEdge")
+    confirm.title = Theme.Text(confirm, "", "semibold", 14, "text")
+    confirm.title:SetPoint("TOPLEFT", confirm, "TOPLEFT", 16, -16)
+    confirm.title:SetPoint("RIGHT", confirm, "RIGHT", -16, 0)
+    confirm.title:SetJustifyH("LEFT")
+    confirm.body = Theme.Text(confirm, "", "regular", 12, "muted")
+    confirm.body:SetPoint("TOPLEFT", confirm.title, "BOTTOMLEFT", 0, -8)
+    confirm.body:SetPoint("RIGHT", confirm, "RIGHT", -16, 0)
+    confirm.body:SetJustifyH("LEFT")
+    local function button(x)
+        local b = self:CreateFrame("Button", confirm)
+        b:SetSize(84, 28)
+        b:SetPoint("BOTTOMRIGHT", confirm, "BOTTOMRIGHT", x, 14)
+        b.label = Theme.Text(b, "", "semibold", 12, "text")
+        b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+        return b
+    end
+    confirm.ok = button(-14)
+    Theme.Primary(confirm.ok, confirm.ok.label)
+    confirm.cancel = button(-104)
+    Theme.Fill(confirm.cancel, "raised")
+    confirm.cancel.label:SetText("Cancel")
+    confirm.ok:SetScript("OnClick", function()
+        confirm:Hide()
+        local action = confirm.action
+        confirm.action = nil
+        if action ~= nil then
+            action()
+        end
+    end)
+    confirm.cancel:SetScript("OnClick", function()
+        confirm.action = nil
+        confirm:Hide()
+    end)
+    confirm:Hide()
+    self.confirm = confirm
+end
+
+function View:Ask(title, body, okLabel, action)
+    if self.confirm == nil then
+        self:BuildConfirm()
+    end
+    self.confirm.title:SetText(title)
+    self.confirm.body:SetText(body)
+    self.confirm.ok.label:SetText(okLabel)
+    self.confirm.action = action
+    self.confirm:Show()
+end
+
+-- "Delete Molten Core?", naming every character that uses it.
+function View:ConfirmDelete(id)
+    local library = self.state.library
+    local list = library ~= nil and library:Get(id) or nil
+    if list == nil then
+        return
+    end
+    local users = library:UsedBy(id)
+    local body
+    if #users == 0 then
+        body = "No character uses it. This can't be undone."
+    else
+        body = "Used by " .. table.concat(users, ", ") .. ". It comes off all of them. This can't be undone."
+    end
+    self:Ask("Delete " .. list.name .. "?", body, "Delete", function()
+        self.state:DeleteList(id)
+    end)
+end
+
+-- "Forget Brin?": its saved data and its place on every list go.
+function View:ConfirmForget(key, name)
+    self:Ask("Forget " .. (name or key) .. "?",
+        "Its saved data goes, and it leaves every list's users. Lists stay in the library.", "Forget", function()
+            self.state:ForgetCharacter(key)
+        end)
+end
+
 -- A small neutral button with a one-line tooltip.
 function View:ActionButton(parent, label, width, tip, onClick)
     local button = self:CreateFrame("Button", parent)
@@ -238,18 +397,14 @@ function View:ActionButton(parent, label, width, tip, onClick)
     button.tip = tip
     button:SetScript("OnEnter", function()
         button.fill:SetVertexColor(Theme.Color("border"))
-        local tooltip = self.environment.GameTooltip
-        if type(tooltip) == "table" then
-            pcall(tooltip.SetOwner, tooltip, button, "ANCHOR_TOP")
-            pcall(tooltip.SetText, tooltip, tip, 1, 1, 1, 1, true)
-            pcall(tooltip.Show, tooltip)
+        if tip ~= nil then
+            self:ShowTip(button, tip)
         end
     end)
     button:SetScript("OnLeave", function()
         button.fill:SetVertexColor(Theme.Color("raised"))
-        local tooltip = self.environment.GameTooltip
-        if type(tooltip) == "table" and type(tooltip.Hide) == "function" then
-            pcall(tooltip.Hide, tooltip)
+        if tip ~= nil then
+            self:HideTip()
         end
     end)
     button:SetScript("OnClick", onClick)
@@ -300,13 +455,47 @@ function View:Refresh()
     if #lists == 0 then
         self.empty:SetText(self.filter == nil and LibraryBrowser.EMPTY or LibraryBrowser.EMPTY_FILTER)
         self.empty:Show()
+        y = y + LibraryBrowser.HEADING_HEIGHT
     else
         self.empty:Hide()
     end
+    y = self:LayoutCharacters(y + LibraryBrowser.SECTION_GAP)
     self.list.contentHeight = y
     self.list:SetHeight(math.max(1, y))
     local height = type(self.scroll.GetHeight) == "function" and self.scroll:GetHeight() or nil
     Theme.ClampScroll(self.scroll, y, tonumber(height) or 0)
+end
+
+-- The Characters section from `y` down; returns the bottom.
+function View:LayoutCharacters(y)
+    local characters = self.state:Characters()
+    self.charactersHeading:ClearAllPoints()
+    self.charactersHeading:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -y - 6)
+    y = y + LibraryBrowser.HEADING_HEIGHT
+    local index
+    for index = 1, #characters do
+        local character = characters[index]
+        local row = self:CharacterRow(index)
+        row.characterKey, row.characterName = character.key, character.name
+        row.name:SetText(character.name)
+        if character.current then
+            row.forget:Hide()
+            row.playing:Show()
+        else
+            row.playing:Hide()
+            row.forget:Show()
+        end
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -y)
+        row:SetPoint("RIGHT", self.list, "RIGHT", 0, 0)
+        row:Show()
+        y = y + LibraryBrowser.CHARACTER_HEIGHT + LibraryBrowser.ROW_GAP
+    end
+    for index = #characters + 1, #self.characterRows do
+        self.characterRows[index].characterKey = nil
+        self.characterRows[index]:Hide()
+    end
+    return y
 end
 
 -- Shows only one category's lists, by id (nil: all of them).

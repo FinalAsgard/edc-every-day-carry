@@ -5,6 +5,8 @@ local _, addon = ...
 -- count, an on/off switch and a chevron. Clicking a row opens the list in
 -- the same editor as the base list, with ‹ back to the overview. "New list"
 -- opens the New list dialog; "Add existing" opens the library browser.
+-- Right-clicking a row opens its menu: Rename, Change category (both apply
+-- on every character using the list) and Stop using (this character only).
 local Theme = addon.Theme
 
 local MyLists = {
@@ -12,7 +14,11 @@ local MyLists = {
     ROW_GAP = 4,
     GROUP_HEADING = 24,
     GROUP_GAP = 10,
-    HINT = "Click a list to edit its items.",
+    HINT = "Click a list to edit its items. Right-click to rename it, move it or stop using it.",
+    MENU_WIDTH = 220,
+    MENU_ROW = 26,
+    MENU_PAD = 6,
+    MAX_NAME = 40,
     EMPTY = "No lists yet. New list makes one for a situation, like healing a dungeon or a raid; Add existing links one from another character.",
     EDITOR_EMPTY = "Nothing yet. Add what this list needs on top of your Base loadout.",
 }
@@ -197,6 +203,7 @@ function View:Row(index)
     end
     row = self:CreateFrame("Button", self.list)
     row:SetHeight(MyLists.ROW_HEIGHT)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     Theme.Fill(row, "surface")
     Theme.Border(row, "divider")
     row.name = Theme.Text(row, "", "semibold", 12, "text")
@@ -206,8 +213,13 @@ function View:Row(index)
     row.chevron = Theme.Texture(row, "ARTWORK", Theme.TEXTURES.chevronRight, "faint")
     row.chevron:SetSize(14, 14)
     row.chevron:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-    row:SetScript("OnClick", function()
-        if row.listId ~= nil then
+    row:SetScript("OnClick", function(_, mouseButton)
+        if row.listId == nil then
+            return
+        end
+        if mouseButton == "RightButton" then
+            self:OpenListMenu(row.listId, row)
+        else
             self:Edit(row.listId)
         end
     end)
@@ -338,5 +350,215 @@ end
 
 -- The side panel's My lists button always lands on the overview.
 function View:Reset()
+    self:CloseListMenu()
     self:ShowOverview()
+end
+
+-- The row menu, over a catcher that closes it when clicked. It has three
+-- modes: the actions, the rename box, and the category choices.
+function View:BuildListMenu()
+    local catcher = self:CreateFrame("Button", self.page)
+    catcher:SetAllPoints(self.page)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:CloseListMenu()
+    end)
+    catcher:Hide()
+    local menu = self:CreateFrame("Frame", catcher)
+    menu:SetWidth(MyLists.MENU_WIDTH)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:EnableMouse(true)
+    menu:EnableKeyboard(true)
+    menu:SetScript("OnKeyDown", function(_, key)
+        if key == "ESCAPE" then
+            self:CloseListMenu()
+        end
+    end)
+    Theme.Fill(menu, "menu")
+    Theme.Border(menu, "iconEdge")
+    menu.buttons = {}
+
+    local box = self:CreateFrame("EditBox", menu)
+    box:SetHeight(28)
+    box:SetPoint("TOPLEFT", menu, "TOPLEFT", MyLists.MENU_PAD, -MyLists.MENU_PAD)
+    box:SetPoint("RIGHT", menu, "RIGHT", -MyLists.MENU_PAD, 0)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(MyLists.MAX_NAME)
+    box:SetTextInsets(8, 8, 0, 0)
+    Theme.Font(box, "regular", 12, "text")
+    Theme.Fill(box, "input")
+    Theme.Border(box, "highlight")
+    box:SetScript("OnEnterPressed", function()
+        self:SubmitRename()
+    end)
+    box:SetScript("OnEscapePressed", function()
+        self:CloseListMenu()
+    end)
+    box:Hide()
+    menu.nameBox = box
+    self.listMenu, self.listMenuCatcher = menu, catcher
+end
+
+-- Menu button `index`: a label, and a check when `checked`.
+function View:ListMenuButton(index)
+    local menu = self.listMenu
+    local button = menu.buttons[index]
+    if button == nil then
+        button = self:CreateFrame("Button", menu)
+        button:SetHeight(MyLists.MENU_ROW)
+        button.fill = Theme.Fill(button, "selected")
+        button.fill:Hide()
+        button.label = Theme.Text(button, "", "regular", 12, "text")
+        button.label:SetPoint("LEFT", button, "LEFT", 26, 0)
+        button.check = Theme.Texture(button, "ARTWORK", Theme.TEXTURES.check, "gold")
+        button.check:SetSize(12, 12)
+        button.check:SetPoint("LEFT", button, "LEFT", 8, 0)
+        button:SetScript("OnEnter", function()
+            button.fill:Show()
+        end)
+        button:SetScript("OnLeave", function()
+            button.fill:Hide()
+        end)
+        button:SetScript("OnClick", function()
+            if button.action ~= nil then
+                button.action()
+            end
+        end)
+        menu.buttons[index] = button
+    end
+    return button
+end
+
+-- Lays out `entries` ({label, action, checked}) under `top` pixels.
+function View:FillListMenu(entries, top)
+    local menu = self.listMenu
+    local y = top or MyLists.MENU_PAD
+    local index
+    for index = 1, #entries do
+        local button = self:ListMenuButton(index)
+        button.label:SetText(entries[index].label)
+        button.action = entries[index].action
+        if entries[index].checked then
+            button.check:Show()
+        else
+            button.check:Hide()
+        end
+        button.fill:Hide()
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", menu, "TOPLEFT", 0, -y)
+        button:SetPoint("RIGHT", menu, "RIGHT", 0, 0)
+        button:Show()
+        y = y + MyLists.MENU_ROW
+    end
+    for index = #entries + 1, #menu.buttons do
+        menu.buttons[index].action = nil
+        menu.buttons[index]:Hide()
+    end
+    menu:SetHeight(y + MyLists.MENU_PAD)
+end
+
+-- Opens list `id`'s menu beside `anchor` (its row).
+function View:OpenListMenu(id, anchor)
+    if self.page == nil or self.state:List(id) == nil then
+        return
+    end
+    if self.listMenu == nil then
+        self:BuildListMenu()
+    end
+    self.menuList = id
+    self.listMenu:ClearAllPoints()
+    self.listMenu:SetPoint("TOPRIGHT", anchor or self.page, "BOTTOMRIGHT", -40, 2)
+    self.listMenuCatcher:Show()
+    self.listMenu:Show()
+    self:ShowListActions()
+end
+
+function View:ShowListActions()
+    self.listMenu.mode = "actions"
+    self.listMenu.nameBox:Hide()
+    self:FillListMenu({
+        { label = "Rename…", action = function()
+            self:ShowRename()
+        end },
+        { label = "Change category…", action = function()
+            self:ShowCategories()
+        end },
+        { label = "Stop using", action = function()
+            local id = self.menuList
+            self:CloseListMenu()
+            self.state:Unlink(id)
+        end },
+    })
+end
+
+function View:ShowRename()
+    local menu = self.listMenu
+    menu.mode = "rename"
+    local list = self.state:List(self.menuList)
+    menu.nameBox:SetText(list ~= nil and list.name or "")
+    menu.nameBox:Show()
+    menu.nameBox:SetFocus()
+    self:FillListMenu({
+        { label = "Save", action = function()
+            self:SubmitRename()
+        end },
+    }, MyLists.MENU_PAD * 2 + 28)
+end
+
+-- Saves the rename box; an empty name changes nothing and keeps it open.
+function View:SubmitRename()
+    local menu = self.listMenu
+    if menu == nil or self.menuList == nil then
+        return false
+    end
+    if not self.state:RenameList(self.menuList, menu.nameBox:GetText() or "") then
+        return false
+    end
+    self:CloseListMenu()
+    if self.editing ~= nil then
+        self.editor:Refresh()
+    end
+    return true
+end
+
+function View:ShowCategories()
+    local menu = self.listMenu
+    menu.mode = "category"
+    menu.nameBox:Hide()
+    local id = self.menuList
+    local list = self.state:List(id)
+    local current = list ~= nil and list.categoryId or nil
+    local entries = {}
+    local categories = self.state:Categories()
+    local index
+    for index = 1, #categories do
+        local categoryId = categories[index].id
+        table.insert(entries, {
+            label = categories[index].name,
+            checked = categoryId == current,
+            action = function()
+                self:CloseListMenu()
+                self.state:SetCategory(id, categoryId)
+            end,
+        })
+    end
+    table.insert(entries, {
+        label = addon.Library.UNCATEGORIZED,
+        checked = current == nil,
+        action = function()
+            self:CloseListMenu()
+            self.state:SetCategory(id, nil)
+        end,
+    })
+    self:FillListMenu(entries)
+end
+
+function View:CloseListMenu()
+    if self.listMenu ~= nil then
+        self.listMenu.nameBox:ClearFocus()
+        self.listMenu:Hide()
+        self.listMenuCatcher:Hide()
+    end
+    self.menuList = nil
 end

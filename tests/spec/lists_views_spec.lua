@@ -705,3 +705,138 @@ test.test("deleting the list being edited sends My lists back to the overview", 
     test.assertEqual(nil, world.lists.editing)
     test.assertContains(texts(world), "No lists yet.")
 end)
+
+local function myListsRow(world, name)
+    local index
+    for index = 1, #world.lists.rows do
+        local row = world.lists.rows[index]
+        if row:IsVisible() and row.name.text == name then
+            return row
+        end
+    end
+    error("no My lists row " .. name)
+end
+
+local function listMenuButton(world, label)
+    local buttons = world.lists.listMenu.buttons
+    local index
+    for index = 1, #buttons do
+        if buttons[index]:IsShown() and buttons[index].label.text == label then
+            return buttons[index]
+        end
+    end
+    error("no menu button " .. label)
+end
+
+test.test("right-clicking a list offers Rename, Change category and Stop using", function()
+    local world = newWorld()
+    makeList(world, "Healer", "cat1")
+    openMyLists(world)
+
+    click(myListsRow(world, "Healer"), "RightButton")
+
+    test.assertTrue(world.lists.listMenu:IsShown())
+    test.assertEqual(nil, world.lists.editing, "a right-click doesn't open the editor")
+    listMenuButton(world, "Rename…")
+    listMenuButton(world, "Change category…")
+    listMenuButton(world, "Stop using")
+    click(world.lists.listMenuCatcher)
+    test.assertFalse(world.lists.listMenu:IsShown(), "clicking elsewhere closes it")
+end)
+
+test.test("Rename changes the name everywhere and keeps the id", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    world.state:Link(id)
+    openMyLists(world)
+    click(myListsRow(world, "Molten Core"), "RightButton")
+    click(listMenuButton(world, "Rename…"))
+
+    test.assertEqual("Molten Core", world.lists.listMenu.nameBox:GetText())
+    world.lists.listMenu.nameBox:SetText("   ")
+    click(listMenuButton(world, "Save"))
+    test.assertTrue(world.lists.listMenu:IsShown(), "an empty name is refused")
+    world.lists.listMenu.nameBox:SetText("MC farm")
+    world.lists.listMenu.nameBox.scripts.OnEnterPressed(world.lists.listMenu.nameBox)
+
+    test.assertFalse(world.lists.listMenu:IsShown())
+    test.assertEqual("MC farm", world.database.lists[id].name)
+    test.assertEqual("MC farm", world.library:Linked("bryn")[1].list.name)
+    myListsRow(world, "MC farm")
+end)
+
+test.test("Change category moves the list on every character", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    world.state:Link(id)
+    openMyLists(world)
+    click(myListsRow(world, "Molten Core"), "RightButton")
+    click(listMenuButton(world, "Change category…"))
+
+    test.assertTrue(listMenuButton(world, "Raid").check:IsShown(), "the current category is checked")
+    click(listMenuButton(world, "Dungeon"))
+
+    test.assertEqual("cat2", world.database.lists[id].categoryId)
+    test.assertEqual("Dungeon", world.library:Groups("bryn")[1].name)
+    test.assertContains(texts(world), "DUNGEON")
+end)
+
+test.test("Stop using removes the list here only; the library keeps it as not used", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", nil, true)
+    openMyLists(world)
+    click(myListsRow(world, "Healer"), "RightButton")
+    click(listMenuButton(world, "Stop using"))
+
+    test.assertFalse(world.library:IsLinked("aria", id))
+    test.assertEqual(nil, world.database.characters.aria.activeLists[id])
+    test.assertContains(texts(world), "No lists yet.")
+    openLibrary(world)
+    test.assertEqual("Not used", browserRow(world, "Healer").used.text)
+    click(browserRow(world, "Healer").linkButton)
+    test.assertTrue(world.library:IsLinked("aria", id), "it can be used again")
+end)
+
+test.test("Delete in the library asks first, naming every user, then removes it everywhere", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    world.state:Link(id)
+    world.state:SetActive(id, true)
+    openLibrary(world)
+
+    click(browserRow(world, "Molten Core").deleteButton)
+    local confirm = world.browser.confirm
+    test.assertTrue(confirm:IsShown())
+    test.assertEqual("Delete Molten Core?", confirm.title.text)
+    test.assertContains(confirm.body.text, "Used by Aria, Brin Hollowmere.")
+    click(confirm.cancel)
+    test.assertTrue(world.database.lists[id] ~= nil)
+
+    click(browserRow(world, "Molten Core").deleteButton)
+    click(confirm.ok)
+
+    test.assertEqual(nil, world.database.lists[id])
+    test.assertEqual(nil, world.database.characters.bryn.linkedLists[id], "even a character not logged in")
+    test.assertEqual(nil, world.database.characters.aria.activeLists[id])
+    test.assertContains(texts(world), "No lists in the library yet.")
+end)
+
+test.test("the library lists characters with Forget, never for the one playing now", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    openLibrary(world)
+    test.assertContains(texts(world), "CHARACTERS")
+    local rows = world.browser.characterRows
+    test.assertEqual("Aria", rows[1].name.text)
+    test.assertFalse(rows[1].forget:IsShown())
+    test.assertTrue(rows[1].playing:IsShown())
+    test.assertEqual("Brin Hollowmere", rows[2].name.text)
+
+    click(rows[2].forget)
+    test.assertEqual("Forget Brin Hollowmere?", world.browser.confirm.title.text)
+    click(world.browser.confirm.ok)
+
+    test.assertEqual(nil, world.database.characters.bryn)
+    test.assertEqual("Not used", browserRow(world, "Molten Core").used.text)
+    test.assertFalse(rows[2]:IsShown())
+end)
