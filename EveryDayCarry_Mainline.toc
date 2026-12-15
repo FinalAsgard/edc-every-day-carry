@@ -26,4 +26,5 @@ Adapters/Theme.lua
 Adapters/EdcWindow.lua
 Adapters/MinimapButton.lua
 Adapters/AddonOptions.lua
+Adapters/Probes.lua
 EveryDayCarry.lua

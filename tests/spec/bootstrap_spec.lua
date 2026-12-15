@@ -17,6 +17,7 @@ local MANIFEST_FILES = {
     "Adapters/EdcWindow.lua",
     "Adapters/MinimapButton.lua",
     "Adapters/AddonOptions.lua",
+    "Adapters/Probes.lua",
     "EveryDayCarry.lua",
 }
 
@@ -342,6 +343,11 @@ test.test("/edc probe lists topics and /edc probe client prints the client facts
 
     slash(world, "probe")
     test.assertContains(table.concat(world.messages, "\n"), "/edc probe client - ")
+    local topics = table.concat(world.messages, "\n")
+    local name
+    for _, name in ipairs({ "bags", "rest", "bagframes", "tooltip", "bank" }) do
+        test.assertContains(topics, "/edc probe " .. name .. " - ")
+    end
 
     world.messages = {}
     slash(world, "probe client")
@@ -350,6 +356,16 @@ test.test("/edc probe lists topics and /edc probe client prints the client facts
     test.assertContains(facts, "interface 16001")
     test.assertContains(facts, "C_Container: no")
     test.assertEqual(nil, world.environment.EveryDayCarryDB.probe, "probes change nothing")
+
+    -- The game-facing topics run in the loaded add-on too, even on a client
+    -- with none of their APIs.
+    for _, name in ipairs({ "bags", "rest", "bagframes", "tooltip", "bank" }) do
+        world.messages = {}
+        slash(world, "probe " .. name)
+        local output = table.concat(world.messages, "\n")
+        test.assertContains(output, "Probe: " .. name)
+        test.assertEqual(nil, string.find(output, "The probe failed", 1, true), name .. " ran")
+    end
 end)
 
 test.test("/edc before login says EDC is still loading", function()

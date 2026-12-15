@@ -1,0 +1,459 @@
+local _, addon = ...
+
+-- The game-facing `/edc probe` topics: bags, rest, bagframes, tooltip and
+-- bank. Each one only reads what the running client offers, so the owner can
+-- paste the output into the Forever API issue (#9) and later slices can pick
+-- the right API. Every game call is guarded: a missing API is reported as
+-- "missing", never raised.
+local Probes = {}
+addon.Probes = Probes
+
+local unpack = unpack or table.unpack
+
+-- Calls environment[name] (or a function value) and returns every result, or
+-- nothing when it is missing or errors.
+local function call(fn, ...)
+    if type(fn) ~= "function" then
+        return
+    end
+    local results = { pcall(fn, ...) }
+    if not results[1] then
+        return
+    end
+    return unpack(results, 2, table.maxn(results))
+end
+
+local function method(object, name, ...)
+    if type(object) ~= "table" or type(object[name]) ~= "function" then
+        return
+    end
+    return call(object[name], object, ...)
+end
+
+local function has(value)
+    return value ~= nil and "yes" or "missing"
+end
+
+local function text(value)
+    if value == nil then
+        return "nil"
+    end
+    return tostring(value)
+end
+
+local function namespace(environment, name)
+    local value = environment[name]
+    return type(value) == "table" and value or nil
+end
+
+-- Whether the client knows an event: C_EventUtils where it exists, else
+-- "unknown" (registering on a frame to find out would change state).
+local function eventKnown(environment, event)
+    local utils = namespace(environment, "C_EventUtils")
+    if utils == nil or type(utils.IsEventValid) ~= "function" then
+        return "unknown"
+    end
+    local ok, valid = pcall(utils.IsEventValid, event)
+    if not ok then
+        return "unknown"
+    end
+    return valid and "yes" or "no"
+end
+
+local function eventLine(environment, events)
+    local parts = {}
+    local index
+    for index = 1, #events do
+        table.insert(parts, events[index] .. "=" .. eventKnown(environment, events[index]))
+    end
+    return "Events: " .. table.concat(parts, ", ")
+end
+
+-- Container access through C_Container, else the legacy globals. Returns
+-- the source used, the slot count, and an item table for one slot.
+local function containerApi(environment)
+    local container = namespace(environment, "C_Container")
+    if container ~= nil and type(container.GetContainerNumSlots) == "function" then
+        return {
+            source = "C_Container",
+            numSlots = function(bag)
+                return call(container.GetContainerNumSlots, bag)
+            end,
+            item = function(bag, slot)
+                local info = call(container.GetContainerItemInfo, bag, slot)
+                if type(info) ~= "table" then
+                    return nil
+                end
+                return {
+                    itemID = info.itemID,
+                    count = info.stackCount,
+                    quality = info.quality,
+                    link = info.hyperlink,
+                    fields = info,
+                }
+            end,
+        }
+    end
+    if type(environment.GetContainerNumSlots) == "function" then
+        return {
+            source = "legacy globals",
+            numSlots = function(bag)
+                return call(environment.GetContainerNumSlots, bag)
+            end,
+            item = function(bag, slot)
+                local _, count, _, quality, _, _, link, _, _, itemID = call(environment.GetContainerItemInfo, bag, slot)
+                if count == nil and link == nil then
+                    return nil
+                end
+                if itemID == nil and type(environment.GetContainerItemID) == "function" then
+                    itemID = call(environment.GetContainerItemID, bag, slot)
+                end
+                return { itemID = itemID, count = count, quality = quality, link = link }
+            end,
+        }
+    end
+    return nil
+end
+
+local function sortedKeys(record)
+    local keys = {}
+    local key
+    for key in pairs(record) do
+        table.insert(keys, tostring(key))
+    end
+    table.sort(keys)
+    return keys
+end
+
+-- One line per container: its slot count, how many hold items, and the first
+-- item found.
+local function containerLines(api, bags)
+    local lines = {}
+    local firstFields
+    local index
+    for index = 1, #bags do
+        local bag = bags[index]
+        local slots = api.numSlots(bag.id)
+        local line = bag.label .. " (" .. text(bag.id) .. "): " .. text(slots) .. " slots"
+        if type(slots) == "number" and slots > 0 then
+            local used, first = 0, nil
+            local slot
+            for slot = 1, slots do
+                local item = api.item(bag.id, slot)
+                if item ~= nil then
+                    used = used + 1
+                    first = first or item
+                    firstFields = firstFields or item.fields
+                end
+            end
+            line = line .. ", " .. used .. " used"
+            if first ~= nil then
+                line = line .. "; first: " .. text(first.link) .. " x" .. text(first.count) ..
+                    " (itemID " .. text(first.itemID) .. ", quality " .. text(first.quality) .. ")"
+            end
+        end
+        table.insert(lines, line)
+    end
+    if firstFields ~= nil then
+        table.insert(lines, "Item info fields: " .. table.concat(sortedKeys(firstFields), ", "))
+    end
+    return lines
+end
+
+local function enumValue(environment, enumName, key)
+    local enum = namespace(environment, "Enum")
+    if enum == nil or type(enum[enumName]) ~= "table" then
+        return nil
+    end
+    return enum[enumName][key]
+end
+
+-- The player's bags: backpack, the bag slots, and the reagent bag.
+local function playerBags(environment)
+    local bagSlots = tonumber(environment.NUM_BAG_SLOTS) or 4
+    local bags = { { id = 0, label = "Backpack" } }
+    local index
+    for index = 1, bagSlots do
+        table.insert(bags, { id = index, label = "Bag " .. index })
+    end
+    local reagent = enumValue(environment, "BagIndex", "ReagentBag")
+    if reagent == nil and environment.NUM_REAGENTBAG_SLOTS ~= nil then
+        reagent = bagSlots + 1
+    end
+    if reagent ~= nil then
+        table.insert(bags, { id = reagent, label = "Reagent bag" })
+    end
+    return bags, bagSlots, reagent
+end
+
+-- Item details for the item on the cursor, the first one the probe can
+-- describe in full.
+local function cursorItemLines(environment)
+    local kind, itemID, link = call(environment.GetCursorInfo)
+    if kind ~= "item" then
+        return { "Cursor: " .. text(kind) .. " (pick up an item from a bag and run this again for item details)" }
+    end
+    local lines = { "Cursor: item " .. text(itemID) .. " " .. text(link) }
+    local itemNamespace = namespace(environment, "C_Item")
+    local getInfo = (itemNamespace ~= nil and itemNamespace.GetItemInfo) or environment.GetItemInfo
+    local name, _, quality, _, _, itemType, subType, stackSize, _, icon, _, classID, subClassID = call(getInfo, itemID)
+    table.insert(lines, "  GetItemInfo (" .. ((itemNamespace ~= nil and itemNamespace.GetItemInfo) and "C_Item" or "global") ..
+        "): name " .. text(name) .. ", quality " .. text(quality) .. ", type " .. text(itemType) .. "/" .. text(subType) ..
+        ", classID " .. text(classID) .. "/" .. text(subClassID) .. ", max stack " .. text(stackSize) .. ", icon " .. text(icon))
+    local getCount = (itemNamespace ~= nil and itemNamespace.GetItemCount) or environment.GetItemCount
+    table.insert(lines, "  GetItemCount: bags " .. text(call(getCount, itemID)) ..
+        ", with bank " .. text(call(getCount, itemID, true)) ..
+        ", with bank and reagent bank " .. text(call(getCount, itemID, true, false, true)))
+    local tradeSkill = namespace(environment, "C_TradeSkillUI")
+    if tradeSkill ~= nil then
+        table.insert(lines, "  Reagent quality: " ..
+            text(call(tradeSkill.GetItemReagentQualityByItemInfo, link or itemID)) ..
+            ", crafted quality: " .. text(call(tradeSkill.GetItemCraftedQualityByItemInfo, link or itemID)))
+    else
+        table.insert(lines, "  C_TradeSkillUI: missing (no quality ranks)")
+    end
+    return lines
+end
+
+function Probes.Bags(environment)
+    local api = containerApi(environment)
+    local bags, bagSlots, reagent = playerBags(environment)
+    local lines = {
+        "Container API: " .. (api ~= nil and api.source or "missing"),
+        "NUM_BAG_SLOTS: " .. text(environment.NUM_BAG_SLOTS) .. " (using " .. bagSlots .. ")" ..
+            ", NUM_REAGENTBAG_SLOTS: " .. text(environment.NUM_REAGENTBAG_SLOTS) ..
+            ", Enum.BagIndex.ReagentBag: " .. text(enumValue(environment, "BagIndex", "ReagentBag")) ..
+            " (using " .. text(reagent) .. ")",
+    }
+    if api ~= nil then
+        local more = containerLines(api, bags)
+        local index
+        for index = 1, #more do
+            table.insert(lines, more[index])
+        end
+    end
+    local cursor = cursorItemLines(environment)
+    local index
+    for index = 1, #cursor do
+        table.insert(lines, cursor[index])
+    end
+    table.insert(lines, eventLine(environment, { "BAG_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED" }))
+    return lines
+end
+
+function Probes.Rest(environment)
+    local inInstance, instanceType = call(environment.IsInInstance)
+    return {
+        "IsResting: " .. (type(environment.IsResting) == "function" and text(call(environment.IsResting)) or "missing"),
+        "Zone: " .. text(call(environment.GetRealZoneText) or call(environment.GetZoneText)) ..
+            ", subzone: " .. text(call(environment.GetSubZoneText)) ..
+            ", bind location: " .. text(call(environment.GetBindLocation)),
+        "In instance: " .. text(inInstance) .. " (" .. text(instanceType) .. ")",
+        "In combat: UnitAffectingCombat " .. text(call(environment.UnitAffectingCombat, "player")) ..
+            ", InCombatLockdown " .. text(call(environment.InCombatLockdown)),
+        eventLine(environment, { "PLAYER_UPDATE_RESTING", "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA",
+            "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }),
+    }
+end
+
+local function frameName(frame)
+    return text(method(frame, "GetName"))
+end
+
+-- Up to `limit` item buttons of a bag frame, whichever way the client
+-- exposes them.
+local function itemButtons(environment, frame, limit)
+    local buttons = {}
+    if type(frame) ~= "table" then
+        return buttons, "none"
+    end
+    if type(frame.EnumerateValidItems) == "function" then
+        local ok, iterator, state, start = pcall(frame.EnumerateValidItems, frame)
+        if ok and type(iterator) == "function" then
+            for _, button in iterator, state, start do
+                table.insert(buttons, button)
+                if #buttons >= limit then
+                    break
+                end
+            end
+            return buttons, "EnumerateValidItems"
+        end
+    end
+    if type(frame.Items) == "table" then
+        local index
+        for index = 1, math.min(#frame.Items, limit) do
+            table.insert(buttons, frame.Items[index])
+        end
+        return buttons, "Items"
+    end
+    local name = method(frame, "GetName")
+    if type(name) == "string" then
+        local index = 1
+        while index <= limit and type(environment[name .. "Item" .. index]) == "table" do
+            table.insert(buttons, environment[name .. "Item" .. index])
+            index = index + 1
+        end
+        return buttons, "named " .. name .. "ItemN"
+    end
+    return buttons, "none"
+end
+
+local function buttonLine(button)
+    local bag = method(button, "GetBagID")
+    local parent = method(button, "GetParent")
+    if bag == nil then
+        bag = method(parent, "GetID")
+    end
+    return "    " .. frameName(button) .. ": bag " .. text(bag) .. ", slot " .. text(method(button, "GetID")) ..
+        ", IconBorder " .. has(type(button) == "table" and button.IconBorder or nil) ..
+        ", size " .. text(method(button, "GetWidth")) .. "x" .. text(method(button, "GetHeight"))
+end
+
+local BAG_ADDONS = { "Bagnon", "Baganator", "AdiBags", "ArkInventory", "BetterBags", "Combuctor", "OneBag3" }
+
+function Probes.BagFrames(environment)
+    local lines = {}
+    local combined = environment.ContainerFrameCombinedBags
+    table.insert(lines, "ContainerFrameCombinedBags: " ..
+        (type(combined) == "table" and ("present, shown " .. text(method(combined, "IsShown"))) or "missing") ..
+        ", ContainerFrameContainer: " .. has(environment.ContainerFrameContainer))
+    local frames = {}
+    if type(combined) == "table" and method(combined, "IsShown") then
+        table.insert(frames, combined)
+    end
+    local index
+    for index = 1, 13 do
+        local frame = environment["ContainerFrame" .. index]
+        if type(frame) == "table" and method(frame, "IsShown") then
+            table.insert(frames, frame)
+        end
+    end
+    if #frames == 0 then
+        table.insert(lines, "No bag frame is open (open all bags and run this again).")
+    end
+    for index = 1, #frames do
+        local frame = frames[index]
+        local buttons, how = itemButtons(environment, frame, 3)
+        table.insert(lines, "Open: " .. frameName(frame) .. " (ID " .. text(method(frame, "GetID")) ..
+            "), buttons via " .. how .. ", first " .. #buttons .. ":")
+        local buttonIndex
+        for buttonIndex = 1, #buttons do
+            table.insert(lines, buttonLine(buttons[buttonIndex]))
+        end
+    end
+    local addons = namespace(environment, "C_AddOns")
+    local isLoaded = (addons ~= nil and addons.IsAddOnLoaded) or environment.IsAddOnLoaded
+    local loaded = {}
+    for index = 1, #BAG_ADDONS do
+        if call(isLoaded, BAG_ADDONS[index]) then
+            table.insert(loaded, BAG_ADDONS[index])
+        end
+    end
+    table.insert(lines, "Bag add-ons loaded: " .. (#loaded > 0 and table.concat(loaded, ", ") or "none"))
+    return lines
+end
+
+function Probes.Tooltip(environment)
+    local tooltip = environment.GameTooltip
+    if type(tooltip) ~= "table" then
+        return { "GameTooltip: missing" }
+    end
+    local name, link = method(tooltip, "GetItem")
+    local owner = method(tooltip, "GetOwner")
+    local lines = {
+        "GameTooltip shown: " .. text(method(tooltip, "IsShown")) .. ", owner " .. frameName(owner) ..
+            ", lines " .. text(method(tooltip, "NumLines")),
+        "GetItem: " .. text(name) .. " " .. text(link),
+    }
+    local processor = namespace(environment, "TooltipDataProcessor")
+    table.insert(lines, "TooltipDataProcessor: " .. has(processor) ..
+        (processor ~= nil and (", AddTooltipPostCall " .. has(processor.AddTooltipPostCall)) or "") ..
+        ", Enum.TooltipDataType.Item: " .. text(enumValue(environment, "TooltipDataType", "Item")))
+    local scriptOk, hasScript = false, nil
+    if type(tooltip.HasScript) == "function" then
+        scriptOk, hasScript = pcall(tooltip.HasScript, tooltip, "OnTooltipSetItem")
+    end
+    table.insert(lines, "OnTooltipSetItem script: " .. (scriptOk and text(hasScript) or "unknown") ..
+        ", GetTooltipData: " .. has(tooltip.GetTooltipData) ..
+        ", hooksecurefunc: " .. has(environment.hooksecurefunc))
+    local data = method(tooltip, "GetTooltipData")
+    if type(data) == "table" then
+        table.insert(lines, "Tooltip data: type " .. text(data.type) .. ", id " .. text(data.id) ..
+            ", fields " .. table.concat(sortedKeys(data), ", "))
+    end
+    if name == nil then
+        table.insert(lines, "(Hover an item in a bag, then press Enter and run this, so the tooltip is still up.)")
+    end
+    return lines
+end
+
+function Probes.Bank(environment)
+    local bankFrame = environment.BankFrame
+    local bank = namespace(environment, "C_Bank")
+    local lines = {
+        "BankFrame: " .. (type(bankFrame) == "table" and ("present, shown " .. text(method(bankFrame, "IsShown"))) or "missing") ..
+            ", C_Bank: " .. has(bank),
+        "BANK_CONTAINER: " .. text(environment.BANK_CONTAINER) ..
+            ", NUM_BANKBAGSLOTS: " .. text(environment.NUM_BANKBAGSLOTS) ..
+            ", REAGENTBANK_CONTAINER: " .. text(environment.REAGENTBANK_CONTAINER) ..
+            ", Enum.BagIndex.Bank: " .. text(enumValue(environment, "BagIndex", "Bank")) ..
+            ", CharacterBankTab_1: " .. text(enumValue(environment, "BagIndex", "CharacterBankTab_1")),
+        eventLine(environment, { "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
+            "PLAYERBANKBAGSLOTS_CHANGED", "PLAYERREAGENTBANKSLOTS_CHANGED" }),
+    }
+    local api = containerApi(environment)
+    if api == nil then
+        table.insert(lines, "Container API: missing")
+        return lines
+    end
+    local bags = {}
+    local bankContainer = environment.BANK_CONTAINER or enumValue(environment, "BagIndex", "Bank")
+    if bankContainer ~= nil then
+        table.insert(bags, { id = bankContainer, label = "Bank" })
+    end
+    local bagSlots = tonumber(environment.NUM_BAG_SLOTS) or 4
+    local index
+    for index = 1, tonumber(environment.NUM_BANKBAGSLOTS) or 0 do
+        table.insert(bags, { id = bagSlots + index + ((environment.NUM_REAGENTBAG_SLOTS ~= nil) and 1 or 0),
+            label = "Bank bag " .. index })
+    end
+    for index = 1, 6 do
+        local tab = enumValue(environment, "BagIndex", "CharacterBankTab_" .. index)
+        if tab ~= nil then
+            table.insert(bags, { id = tab, label = "Bank tab " .. index })
+        end
+    end
+    if environment.REAGENTBANK_CONTAINER ~= nil then
+        table.insert(bags, { id = environment.REAGENTBANK_CONTAINER, label = "Reagent bank" })
+    end
+    if #bags == 0 then
+        table.insert(lines, "No bank containers known.")
+    end
+    local more = containerLines(api, bags)
+    for index = 1, #more do
+        table.insert(lines, more[index])
+    end
+    if not method(bankFrame, "IsShown") then
+        table.insert(lines, "(Open the bank and run this again; most clients only report bank slots while it is open.)")
+    end
+    return lines
+end
+
+-- Registers every topic above with a probe registry.
+function Probes.RegisterAll(probe, environment)
+    probe:Register("bags", "bag and reagent-bag APIs, and the item on the cursor", function()
+        return Probes.Bags(environment)
+    end)
+    probe:Register("rest", "resting, zone and combat state", function()
+        return Probes.Rest(environment)
+    end)
+    probe:Register("bagframes", "the open bag windows and their item buttons", function()
+        return Probes.BagFrames(environment)
+    end)
+    probe:Register("tooltip", "the item tooltip and its hooks", function()
+        return Probes.Tooltip(environment)
+    end)
+    probe:Register("bank", "bank containers and events", function()
+        return Probes.Bank(environment)
+    end)
+end

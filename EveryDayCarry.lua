@@ -58,6 +58,7 @@ local probe = addon.Probe.Create()
 probe:Register("client", "the client, its build, and which APIs it has", function()
     return client:ClientFacts(clientProfile)
 end)
+addon.Probes.RegisterAll(probe, environment)
 addon.probe = probe
 
 local router = addon.CommandRouter.Create(print)

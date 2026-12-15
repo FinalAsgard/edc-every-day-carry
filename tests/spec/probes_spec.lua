@@ -1,0 +1,275 @@
+local test = require("tests.test_helper")
+
+local addon = test.newAddon("Core/Probe.lua", "Adapters/Probes.lua")
+local Probes = addon.Probes
+
+-- Probes only read: any write to the client's globals fails the test.
+local function readOnly(environment)
+    return setmetatable(environment, {
+        __newindex = function(_, key)
+            error("a probe wrote " .. tostring(key))
+        end,
+    })
+end
+
+local function joined(lines)
+    return table.concat(lines, "\n")
+end
+
+local function frame(fields)
+    fields = fields or {}
+    local object = fields
+    object.GetName = object.GetName or function()
+        return fields.name
+    end
+    object.IsShown = object.IsShown or function()
+        return fields.shown
+    end
+    object.GetID = object.GetID or function()
+        return fields.id
+    end
+    object.GetWidth = function()
+        return 37
+    end
+    object.GetHeight = function()
+        return 37
+    end
+    return object
+end
+
+local function retailBags()
+    local items = {
+        [0] = { [1] = { itemID = 2136, stackCount = 20, quality = 1, hyperlink = "[Conjured Purified Water]" } },
+        [5] = { [2] = { itemID = 190320, stackCount = 5, quality = 2, hyperlink = "[Resonant Crystal]" } },
+    }
+    return {
+        NUM_BAG_SLOTS = 4,
+        Enum = { BagIndex = { ReagentBag = 5, Bank = -1 }, TooltipDataType = { Item = 0 } },
+        C_Container = {
+            GetContainerNumSlots = function(bag)
+                return bag == 0 and 16 or (bag == 5 and 32 or 0)
+            end,
+            GetContainerItemInfo = function(bag, slot)
+                return items[bag] and items[bag][slot]
+            end,
+        },
+    }
+end
+
+test.test("every probe runs on a client that has none of the APIs", function()
+    local environment = readOnly({})
+    local name, run
+    for name, run in pairs({ Bags = Probes.Bags, Rest = Probes.Rest, BagFrames = Probes.BagFrames,
+        Tooltip = Probes.Tooltip, Bank = Probes.Bank }) do
+        local ok, lines = pcall(run, environment)
+        test.assertTrue(ok, name .. " ran: " .. tostring(lines))
+        test.assertTrue(#lines > 0, name .. " printed something")
+    end
+    test.assertContains(joined(Probes.Bags(environment)), "Container API: missing")
+    test.assertContains(joined(Probes.Rest(environment)), "IsResting: missing")
+    test.assertContains(joined(Probes.Tooltip(environment)), "GameTooltip: missing")
+    test.assertContains(joined(Probes.BagFrames(environment)), "No bag frame is open")
+end)
+
+test.test("bags reports C_Container slots, used slots, the reagent bag and the item fields", function()
+    local lines = joined(Probes.Bags(readOnly(retailBags())))
+
+    test.assertContains(lines, "Container API: C_Container")
+    test.assertContains(lines, "Backpack (0): 16 slots, 1 used; first: [Conjured Purified Water] x20 (itemID 2136, quality 1)")
+    test.assertContains(lines, "Bag 1 (1): 0 slots")
+    test.assertContains(lines, "Reagent bag (5): 32 slots, 1 used; first: [Resonant Crystal] x5")
+    test.assertContains(lines, "Item info fields: hyperlink, itemID, quality, stackCount")
+end)
+
+test.test("bags describes the item on the cursor", function()
+    local environment = retailBags()
+    environment.GetCursorInfo = function()
+        return "item", 2136, "[Conjured Purified Water]"
+    end
+    environment.C_Item = {
+        GetItemInfo = function()
+            return "Conjured Purified Water", nil, 1, 5, 1, "Consumable", "Food & Drink", 20, "", 132794, 0, 0, 5
+        end,
+        GetItemCount = function(_, includeBank, _, includeReagentBank)
+            if includeReagentBank then
+                return 60
+            end
+            return includeBank and 58 or 20
+        end,
+    }
+    environment.C_TradeSkillUI = {
+        GetItemReagentQualityByItemInfo = function()
+            return nil
+        end,
+    }
+
+    local lines = joined(Probes.Bags(readOnly(environment)))
+
+    test.assertContains(lines, "Cursor: item 2136 [Conjured Purified Water]")
+    test.assertContains(lines, "GetItemInfo (C_Item): name Conjured Purified Water, quality 1, type Consumable/Food & Drink, classID 0/5, max stack 20")
+    test.assertContains(lines, "GetItemCount: bags 20, with bank 58, with bank and reagent bank 60")
+    test.assertContains(lines, "Reagent quality: nil, crafted quality: nil")
+end)
+
+test.test("bags falls back to the legacy container globals", function()
+    local environment = readOnly({
+        GetContainerNumSlots = function(bag)
+            return bag == 0 and 16 or 0
+        end,
+        GetContainerItemInfo = function(bag, slot)
+            if bag == 0 and slot == 3 then
+                return 134400, 4, false, 1, false, false, "[Roasted Quail]", false, false, 8952
+            end
+        end,
+        GetCursorInfo = function()
+            return nil
+        end,
+    })
+
+    local lines = joined(Probes.Bags(environment))
+
+    test.assertContains(lines, "Container API: legacy globals")
+    test.assertContains(lines, "Backpack (0): 16 slots, 1 used; first: [Roasted Quail] x4 (itemID 8952, quality 1)")
+    test.assertContains(lines, "pick up an item from a bag")
+end)
+
+test.test("rest reports resting, zone and combat, and which events exist", function()
+    local lines = joined(Probes.Rest(readOnly({
+        IsResting = function()
+            return true
+        end,
+        GetRealZoneText = function()
+            return "Stormwind City"
+        end,
+        GetSubZoneText = function()
+            return "The Gilded Rose"
+        end,
+        GetBindLocation = function()
+            return "Stormwind City"
+        end,
+        IsInInstance = function()
+            return false, "none"
+        end,
+        UnitAffectingCombat = function()
+            return false
+        end,
+        InCombatLockdown = function()
+            return false
+        end,
+        C_EventUtils = {
+            IsEventValid = function(event)
+                return event ~= "ZONE_CHANGED"
+            end,
+        },
+    })))
+
+    test.assertContains(lines, "IsResting: true")
+    test.assertContains(lines, "Zone: Stormwind City, subzone: The Gilded Rose, bind location: Stormwind City")
+    test.assertContains(lines, "In instance: false (none)")
+    test.assertContains(lines, "PLAYER_UPDATE_RESTING=yes, ZONE_CHANGED=no")
+end)
+
+test.test("events are unknown without C_EventUtils", function()
+    test.assertContains(joined(Probes.Rest(readOnly({}))), "PLAYER_UPDATE_RESTING=unknown")
+end)
+
+test.test("bagframes lists open bag windows and their item buttons", function()
+    local bag = frame({ name = "ContainerFrame1", shown = true, id = 0 })
+    local button = frame({ name = "ContainerFrame1Item1", id = 4, IconBorder = {} })
+    button.GetParent = function()
+        return bag
+    end
+    local lines = joined(Probes.BagFrames(readOnly({
+        ContainerFrame1 = bag,
+        ContainerFrame1Item1 = button,
+        ContainerFrame2 = frame({ name = "ContainerFrame2", shown = false }),
+        C_AddOns = {
+            IsAddOnLoaded = function(name)
+                return name == "Bagnon"
+            end,
+        },
+    })))
+
+    test.assertContains(lines, "ContainerFrameCombinedBags: missing")
+    test.assertContains(lines, "Open: ContainerFrame1 (ID 0), buttons via named ContainerFrame1ItemN, first 1:")
+    test.assertContains(lines, "ContainerFrame1Item1: bag 0, slot 4, IconBorder yes, size 37x37")
+    test.assertEqual(nil, string.find(lines, "ContainerFrame2", 1, true), "a closed bag is skipped")
+    test.assertContains(lines, "Bag add-ons loaded: Bagnon")
+end)
+
+test.test("bagframes uses the combined bag's item enumerator", function()
+    local button = frame({ name = "ContainerFrame1Item7", id = 2 })
+    button.GetBagID = function()
+        return 3
+    end
+    local combined = frame({ name = "ContainerFrameCombinedBags", shown = true })
+    combined.EnumerateValidItems = function()
+        return ipairs({ button })
+    end
+
+    local lines = joined(Probes.BagFrames(readOnly({ ContainerFrameCombinedBags = combined })))
+
+    test.assertContains(lines, "Open: ContainerFrameCombinedBags (ID nil), buttons via EnumerateValidItems, first 1:")
+    test.assertContains(lines, "ContainerFrame1Item7: bag 3, slot 2")
+end)
+
+test.test("tooltip reports the hovered item and the hook APIs", function()
+    local tooltip = frame({ name = "GameTooltip", shown = true })
+    tooltip.GetItem = function()
+        return "Conjured Water", "[Conjured Water]"
+    end
+    tooltip.GetOwner = function()
+        return frame({ name = "ContainerFrame1Item1" })
+    end
+    tooltip.NumLines = function()
+        return 4
+    end
+    tooltip.HasScript = function()
+        return false
+    end
+    tooltip.GetTooltipData = function()
+        return { type = 0, id = 5350 }
+    end
+
+    local lines = joined(Probes.Tooltip(readOnly({
+        GameTooltip = tooltip,
+        TooltipDataProcessor = { AddTooltipPostCall = function() end },
+        Enum = { TooltipDataType = { Item = 0 } },
+        hooksecurefunc = function() end,
+    })))
+
+    test.assertContains(lines, "GameTooltip shown: true, owner ContainerFrame1Item1, lines 4")
+    test.assertContains(lines, "GetItem: Conjured Water [Conjured Water]")
+    test.assertContains(lines, "TooltipDataProcessor: yes, AddTooltipPostCall yes, Enum.TooltipDataType.Item: 0")
+    test.assertContains(lines, "OnTooltipSetItem script: false, GetTooltipData: yes, hooksecurefunc: yes")
+    test.assertContains(lines, "Tooltip data: type 0, id 5350, fields id, type")
+end)
+
+test.test("bank reports its containers and asks for the bank to be open", function()
+    local environment = retailBags()
+    environment.BANK_CONTAINER = -1
+    environment.NUM_BANKBAGSLOTS = 1
+    environment.NUM_REAGENTBAG_SLOTS = 1
+    environment.BankFrame = frame({ name = "BankFrame", shown = false })
+    environment.C_Container.GetContainerNumSlots = function(bag)
+        return bag == -1 and 28 or (bag == 6 and 20 or 0)
+    end
+
+    local lines = joined(Probes.Bank(readOnly(environment)))
+
+    test.assertContains(lines, "BankFrame: present, shown false, C_Bank: missing")
+    test.assertContains(lines, "BANK_CONTAINER: -1, NUM_BANKBAGSLOTS: 1")
+    test.assertContains(lines, "Bank (-1): 28 slots, 0 used")
+    test.assertContains(lines, "Bank bag 1 (6): 20 slots, 0 used")
+    test.assertContains(lines, "Open the bank and run this again")
+end)
+
+test.test("RegisterAll adds the five topics in the issue's order", function()
+    local probe = addon.Probe.Create()
+    Probes.RegisterAll(probe, readOnly({}))
+
+    test.assertEqual("bags,rest,bagframes,tooltip,bank", table.concat(probe.order, ","))
+    local lines = probe:Lines("rest")
+    test.assertContains(lines[1], "Probe: rest")
+    test.assertContains(joined(lines), "IsResting: missing")
+end)
