@@ -659,49 +659,23 @@ test.test("the shared line names every other user", function()
     test.assertEqual(nil, addon.MyLists.SharedText({}))
 end)
 
-test.test("the dropdown offers Delete for a list only this character uses, after asking", function()
+test.test("the dropdown only switches lists and starts new ones: no delete or stop using there", function()
     local world = newWorld()
-    local id = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    makeList(world, "Healer", "cat1", nil, true)
+    local shared = otherCharacter(world, "Molten Core", "cat3")
+    world.state:Link(shared)
     world.window:Show()
     click(world.kitCheck.listsChip)
-    local item = menuEntry(world, "Healer")
-    test.assertEqual(addon.Theme.TEXTURES.trash, item.action.icon.texture)
-    test.assertEqual("Delete this list.", item.action.tip)
 
-    click(item.action)
-    test.assertFalse(world.kitCheck.menuCatcher:IsShown(), "the dropdown closes for the question")
-    test.assertTrue(world.kitCheck.confirm:IsShown())
-    test.assertEqual("Delete Healer?", world.kitCheck.confirm.title.text)
-    click(world.kitCheck.confirm.cancel)
-    test.assertTrue(world.database.lists[id] ~= nil, "Cancel keeps it")
-
-    click(world.kitCheck.listsChip)
-    click(menuEntry(world, "Healer").action)
-    click(world.kitCheck.confirm.delete)
-
-    test.assertEqual(nil, world.database.lists[id])
-    test.assertEqual("0", world.kitCheck.listsChip.badge.count.text)
-    test.assertEqual(nil, string.find(texts(world), "Major Healing Potion", 1, true), "its items leave the Kit check")
-end)
-
-test.test("the dropdown offers Stop using for a shared list, and the others keep it", function()
-    local world = newWorld()
-    local id = otherCharacter(world, "Molten Core", "cat3", { carry(300, 1) })
-    world.state:Link(id)
-    world.state:SetActive(id, true)
-    world.window:Show()
-    click(world.kitCheck.listsChip)
-    local item = menuEntry(world, "Molten Core")
-    test.assertEqual(addon.Theme.TEXTURES.close, item.action.icon.texture)
-    test.assertEqual("Stop using this list. Other characters keep it.", item.action.tip)
-
-    click(item.action)
-
-    test.assertFalse(world.library:IsLinked("aria", id))
-    test.assertTrue(world.library:IsLinked("bryn", id))
-    test.assertTrue(world.database.lists[id] ~= nil)
-    test.assertTrue(world.kitCheck.menuCatcher:IsShown(), "the dropdown stays open")
-    test.assertEqual("0", world.kitCheck.listsChip.badge.count.text)
+    test.assertEqual(nil, menuEntry(world, "Healer").action)
+    test.assertEqual(nil, menuEntry(world, "Molten Core").action)
+    test.assertEqual(nil, world.kitCheck.confirm)
+    local index
+    for index = 1, #world.environment.frames do
+        local frame = world.environment.frames[index]
+        test.assertTrue(frame.texture ~= addon.Theme.TEXTURES.trash or not frame:IsVisible(),
+            "no bin anywhere in the Kit check")
+    end
 end)
 
 test.test("deleting the list being edited sends My lists back to the overview", function()
