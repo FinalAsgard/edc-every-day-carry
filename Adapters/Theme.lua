@@ -67,6 +67,7 @@ local Theme = {
         check = MEDIA .. "Textures\\Check",
         lock = MEDIA .. "Textures\\Lock",
         more = MEDIA .. "Textures\\More",
+        grip = MEDIA .. "Textures\\Grip",
     },
     -- The minimap button's icon: one the game ships on every client.
     MINIMAP_ICON = "Interface\\Icons\\INV_Misc_Bag_10",

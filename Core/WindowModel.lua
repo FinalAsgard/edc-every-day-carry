@@ -44,6 +44,11 @@ function Model:ToggleView()
     self.view = self:IsExpanded() and "compact" or "expanded"
 end
 
+-- Back to the compact Kit check (the side-panel page is kept for ✎).
+function Model:ShowCompact()
+    self.view = "compact"
+end
+
 -- Expands the window on one side-panel page.
 function Model:ShowPage(id)
     if not isPage(id) then
@@ -91,4 +96,14 @@ end
 -- its own units (as the game reports them after a drag).
 function WindowModel.IconPosition(left, top, scale)
     return { x = (left + WindowModel.ICON_X) * scale, y = (top - WindowModel.ICON_Y) * scale }
+end
+
+-- The scale that puts the bottom-right corner under the cursor: the icon
+-- is ICON_X/ICON_Y in from the top-left, so the corner is (width - ICON_X,
+-- height - ICON_Y) frame units from the icon. Uses whichever direction
+-- asks for more, so dragging diagonally feels natural.
+function WindowModel.ScaleForCorner(spot, cursorX, cursorY, width, height)
+    local across = (cursorX - spot.x) / (width - WindowModel.ICON_X)
+    local down = (spot.y - cursorY) / (height - WindowModel.ICON_Y)
+    return math.max(across, down)
 end

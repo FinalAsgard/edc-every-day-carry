@@ -46,10 +46,8 @@ local SettingsModel = {
             key = "locked", kind = "boolean", default = false, section = "window",
             label = "Lock button and window",
         },
-        {
-            key = "windowScale", kind = "number", default = 1, min = 0.7, max = 1.5, step = 0.05,
-            section = "window", label = "Scale",
-        },
+        -- Set by dragging the window's bottom-right corner, not on the page.
+        { key = "windowScale", kind = "number", default = 1, min = 0.7, max = 1.5, step = 0.01 },
         -- Shared with the launcher button (#32): both sit on this spot.
         { key = "windowPosition", kind = "position" },
         -- LibDBIcon's own record of the minimap button's angle.

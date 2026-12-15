@@ -7,9 +7,9 @@ local addonName, addon = ...
 --             the version at the bottom) and the selected page
 -- The header starts with the round crosshair icon. The window's saved
 -- position is that icon's spot, so the launcher button (#32) can sit exactly
--- on it, and switching views grows the window out from it. ✕, Escape and
--- (for now) the icon close the window. The frame is built the first time
--- it's shown.
+-- on it, and switching views grows the window out from it. ✕ and Escape
+-- close the window; the icon steps down (an expanded page to the Kit check,
+-- the Kit check folded away). The frame is built the first time it's shown.
 local Theme = addon.Theme
 local WindowModel = addon.WindowModel
 local SettingsModel = addon.SettingsModel
@@ -21,10 +21,6 @@ local EdcWindow = {
     SIDEBAR_WIDTH = 200,
     CARD_WIDTH = 340,
     ROW_HEIGHT = 40,
-    -- The scale slider, in percent.
-    SCALE_MIN = 70,
-    SCALE_MAX = 150,
-    SCALE_STEP = 5,
     PLACEHOLDERS = {
         compact = "Nothing to check yet. Your base list and modifier lists arrive in a later update; ✎ opens the editor.",
         base = "This character's base list arrives in a later update.",
@@ -124,10 +120,9 @@ function Window:BuildHeader(frame)
     local crosshair = Theme.Texture(icon, "ARTWORK", Theme.TEXTURES.crosshair, "accent")
     crosshair:SetSize(22, 22)
     crosshair:SetPoint("CENTER", icon, "CENTER", 0, 0)
-    -- Here it closes the window; the launcher (#32) makes it fold back into
-    -- the button.
+    -- Expanded → Kit check → folded away.
     icon:SetScript("OnClick", function()
-        self:Hide()
+        self:StepDown()
     end)
     icon:RegisterForDrag("LeftButton")
     icon:SetScript("OnDragStart", function()
@@ -236,35 +231,6 @@ local function showSwitch(switch, on)
     switch.knob:SetPoint("LEFT", switch, "LEFT", on and 17 or 3, 0)
 end
 
--- The scale slider, in percent.
-function Window:ScaleSlider(parent)
-    local slider = self:CreateFrame("Slider", parent)
-    slider:SetOrientation("HORIZONTAL")
-    slider:SetSize(150, 16)
-    slider:SetMinMaxValues(EdcWindow.SCALE_MIN, EdcWindow.SCALE_MAX)
-    slider:SetValueStep(EdcWindow.SCALE_STEP)
-    if type(slider.SetObeyStepOnDrag) == "function" then
-        slider:SetObeyStepOnDrag(true)
-    end
-    local track = Theme.Texture(slider, "BACKGROUND", nil, "raised")
-    track:SetHeight(4)
-    track:SetPoint("LEFT", slider, "LEFT", 0, 0)
-    track:SetPoint("RIGHT", slider, "RIGHT", 0, 0)
-    local thumb = Theme.Texture(slider, "OVERLAY", Theme.TEXTURES.circle, "muted")
-    thumb:SetSize(14, 14)
-    slider:SetThumbTexture(thumb)
-    slider.readout = Theme.Text(parent, "", "regular", 12, "text")
-    slider.readout:SetPoint("LEFT", slider, "RIGHT", 10, 0)
-    slider:SetScript("OnValueChanged", function(_, value, userInput)
-        if self.updatingSlider or type(value) ~= "number" or userInput == false then
-            return
-        end
-        self.settings:Set("windowScale", value / 100)
-    end)
-    self.scaleSlider = slider
-    return slider
-end
-
 -- One settings card: its label, then a row per setting.
 function Window:SettingsCard(parent, section)
     local card = self:CreateFrame("Frame", parent)
@@ -293,8 +259,6 @@ function Window:SettingsCard(parent, section)
         end
         if definition.kind == "boolean" then
             self:Switch(row, definition.key):SetPoint("RIGHT", row, "RIGHT", 0, 0)
-        elseif definition.key == "windowScale" then
-            self:ScaleSlider(row):SetPoint("RIGHT", row, "RIGHT", -48, 0)
         end
         top = top - EdcWindow.ROW_HEIGHT
     end
@@ -391,6 +355,7 @@ function Window:Build()
     -- frame stops moving and the spot is saved.
     frame:SetScript("OnHide", function()
         self:StopDrag()
+        self:StopResize()
     end)
     Theme.Fill(frame, "background")
     local sweep = Theme.Texture(frame, "BACKGROUND", Theme.TEXTURES.sweep, "sweep")
@@ -405,8 +370,103 @@ function Window:Build()
     self:BuildHeader(frame)
     self:BuildCompact(frame)
     self:BuildExpanded(frame)
+    self:BuildResizeGrip(frame)
     self:ApplyScale()
     return frame
+end
+
+-- The bottom-right corner grip: dragging it scales the whole window. The
+-- round icon stays put, so the scale comes straight from how far the
+-- cursor is from it (no feedback from the frame moving under the cursor).
+function Window:BuildResizeGrip(frame)
+    local grip = self:CreateFrame("Button", frame)
+    grip:SetSize(18, 18)
+    grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -2, 2)
+    grip.texture = Theme.Texture(grip, "OVERLAY", Theme.TEXTURES.grip, "faint")
+    grip.texture:SetAllPoints(grip)
+    grip:SetScript("OnEnter", function()
+        grip.texture:SetVertexColor(Theme.Color("soft"))
+    end)
+    grip:SetScript("OnLeave", function()
+        if not self.resizing then
+            grip.texture:SetVertexColor(Theme.Color("faint"))
+        end
+    end)
+    grip:SetScript("OnMouseDown", function()
+        self:StartResize()
+    end)
+    grip:SetScript("OnMouseUp", function()
+        self:StopResize()
+    end)
+    self.resizeGrip = grip
+end
+
+-- The cursor in UIParent units, or nil.
+function Window:CursorPosition()
+    local environment = self.environment
+    if type(environment.GetCursorPosition) ~= "function" then
+        return nil
+    end
+    local x, y = environment.GetCursorPosition()
+    local parent = environment.UIParent
+    local scale = type(parent.GetEffectiveScale) == "function" and parent:GetEffectiveScale() or 1
+    if type(x) ~= "number" or type(y) ~= "number" or type(scale) ~= "number" or scale <= 0 then
+        return nil
+    end
+    return x / scale, y / scale
+end
+
+-- The frame's size in its own units.
+function Window:FrameSize()
+    local frame = self.frame
+    local width = type(frame.GetWidth) == "function" and frame:GetWidth() or nil
+    local height = type(frame.GetHeight) == "function" and frame:GetHeight() or nil
+    return tonumber(width) or frame.width or EdcWindow.COMPACT.width,
+        tonumber(height) or frame.height or EdcWindow.COMPACT.height
+end
+
+function Window:StartResize()
+    if self.settings:Get("locked") or self.frame == nil then
+        return
+    end
+    local scale = self.frame:GetScale()
+    local left, top = self.frame:GetLeft(), self.frame:GetTop()
+    if type(left) ~= "number" or type(top) ~= "number" then
+        return
+    end
+    -- Pin the icon's spot, so every new scale re-anchors around it.
+    local spot = WindowModel.IconPosition(left, top, scale)
+    self.settings:Set("windowPosition", spot)
+    self.resizeSpot = spot
+    self.resizing = true
+    self.resizeGrip:SetScript("OnUpdate", function()
+        self:UpdateResize()
+    end)
+end
+
+function Window:UpdateResize()
+    if not self.resizing then
+        return
+    end
+    local x, y = self:CursorPosition()
+    if x == nil then
+        return
+    end
+    local width, height = self:FrameSize()
+    local scale = WindowModel.ScaleForCorner(self.resizeSpot, x, y, width, height)
+    if scale == scale and scale ~= self.settings:Get("windowScale") then
+        self.settings:Set("windowScale", scale)
+    end
+end
+
+function Window:StopResize()
+    if not self.resizing then
+        return
+    end
+    self:UpdateResize()
+    self.resizing = false
+    self.resizeGrip:SetScript("OnUpdate", nil)
+    self.resizeGrip.texture:SetVertexColor(Theme.Color("faint"))
 end
 
 -- Anchors the frame so the icon sits on the saved spot. With none saved, the
@@ -508,13 +568,6 @@ function Window:RefreshSettings()
     for key, switch in pairs(self.switches) do
         showSwitch(switch, self.settings:Get(key) == true)
     end
-    if self.scaleSlider ~= nil then
-        local percent = math.floor(self.settings:Get("windowScale") * 100 + 0.5)
-        self.updatingSlider = true
-        self.scaleSlider:SetValue(percent)
-        self.updatingSlider = false
-        self.scaleSlider.readout:SetText(percent .. "%")
-    end
 end
 
 function Window:OnSettingChanged(key)
@@ -548,12 +601,27 @@ function Window:Hide()
     end
 end
 
+-- /edc and the minimap button: closes the window, or opens it on the Kit
+-- check whatever view it was closed on.
 function Window:Toggle()
     if self:IsShown() then
         self:Hide()
         return false
     end
+    self.model:ShowCompact()
     return self:Show()
+end
+
+-- The round crosshair icon steps down: an expanded page goes back to the
+-- Kit check, and the Kit check folds away. Until the launcher button (#32)
+-- exists, folding just closes the window.
+function Window:StepDown()
+    if self.model:IsExpanded() then
+        self.model:ShowCompact()
+        self:Refresh()
+    else
+        self:Hide()
+    end
 end
 
 -- ✎: compact and expanded switch in place.

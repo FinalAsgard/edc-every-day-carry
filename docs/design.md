@@ -86,7 +86,7 @@ For each item, across the base list plus every active modifier:
 
 - A **round button** with the crosshair icon (gunmetal fill, accent crosshair), the same size and look as the Kit check's header icon.
 - It **appears on entering any rested area** (`IsResting()` and `PLAYER_UPDATE_RESTING`), including logging in there, and leaves when you leave rest. There is no list of cities.
-- **Clicking it opens the Kit check from the button.** The window is anchored so that its round header icon sits exactly where the button was, and it grows out from there. Clicking the header icon folds the window back into the button. ✕ and "Moving out" close the window and put the button away until the next rested area.
+- **Clicking it opens the Kit check from the button.** The window is anchored so that its round header icon sits exactly where the button was, and it grows out from there. Clicking the header icon steps down: from an expanded page (the editor or Settings) it returns to the Kit check, and from the Kit check it folds the window back into the button. ✕ and "Moving out" close the window and put the button away until the next rested area.
 - Outside rested areas, the window can still be opened with `/edc`, `/everydaycarry` or the minimap button. Folding it there just closes it.
 - It can be dragged; the window follows it. The position is saved, and "Lock button and window" pins both.
 - **Red glow**: while something is short or over a limit and the window is folded, the button pulses red slowly (about 2.4 s a cycle). Its tooltip says "EDC – Kit check" and "4 short · 2 to leave behind". When nothing is wrong there is no glow.
@@ -101,7 +101,7 @@ For each item, across the base list plus every active modifier:
   - **Still need**: missing and short Carry items, as `have / need`, with the bank hint.
   - **Leave behind**: Limit items over their limit, such as "Peacebloom 12 (limit 0)". Over-carrying a Carry item is not shown here, only as a bag outline.
 - **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". In an excluded place the window doesn't open by itself and the button doesn't glow; the button still appears. Exclusions are account-wide and can be removed in settings.
-- `/edc`, `/everydaycarry` and the minimap button open the window at any time.
+- `/edc`, `/everydaycarry` and the minimap button open the window at any time, always on the Kit check. `/edc settings` opens it on Settings.
 
 ```
 ┌ (⌖) EDC – Kit check ─────────── ✕ ┐
@@ -152,7 +152,7 @@ There is **one window with two views**. ✎ expands the Kit check in place into 
 | Sound when it opens by itself | Off |
 | Quote when moving out (per character; the only per-character setting) | On |
 | Minimap button | Shown |
-| Button and window: position remembered (they move together), scale slider, lock | Unlocked, 100% |
+| Button and window: position remembered (they move together), scale set by dragging the window's bottom-right corner, lock (also stops resizing) | Unlocked, 100% |
 
 Settings live only in the EDC window (Settings in the side panel, or ⚙ in the compact view). WoW's AddOns options panel holds just a button that opens them. Settings also hold the **List categories** card.
 

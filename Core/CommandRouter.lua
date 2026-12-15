@@ -27,7 +27,9 @@ function CommandRouter.Create(output)
     }, Router)
 end
 
-function Router:Register(command, description, handler)
+-- options.hidden keeps a command (probes, tests) out of the help list; it
+-- still runs when typed.
+function Router:Register(command, description, handler, options)
     if type(command) ~= "string" or command == "" or type(handler) ~= "function" then
         return false
     end
@@ -35,7 +37,11 @@ function Router:Register(command, description, handler)
     if self.commands[command] == nil then
         table.insert(self.commandOrder, command)
     end
-    self.commands[command] = { description = description or "", handler = handler }
+    self.commands[command] = {
+        description = description or "",
+        handler = handler,
+        hidden = type(options) == "table" and options.hidden == true,
+    }
     return true
 end
 
@@ -54,7 +60,9 @@ function Router:HelpLines()
     local index
     for index = 1, #self.commandOrder do
         local command = self.commandOrder[index]
-        table.insert(lines, "  " .. slash .. " " .. command .. " - " .. self.commands[command].description)
+        if not self.commands[command].hidden then
+            table.insert(lines, "  " .. slash .. " " .. command .. " - " .. self.commands[command].description)
+        end
     end
     return lines
 end
