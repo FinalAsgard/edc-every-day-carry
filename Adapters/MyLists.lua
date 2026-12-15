@@ -87,6 +87,10 @@ function MyLists.Create(options)
                 view:CopyInstead()
             end,
         },
+        -- The pencil after "Raid · on": pick the list's category.
+        subtitleMenu = function()
+            return view:CategoryActions(view.editing)
+        end,
         moreActions = function()
             return {
                 { "Delete list…", function()
@@ -567,36 +571,38 @@ function View:SubmitRename()
     return true
 end
 
+-- Every category for list `id`, Uncategorized last, the current one
+-- checked: { label, action, checked } (also as [1], [2], [3] for the
+-- editor's menu). Choosing one moves the list on every character.
+function View:CategoryActions(id)
+    local list = id ~= nil and self.state:List(id) or nil
+    if list == nil then
+        return {}
+    end
+    local current = list.categoryId
+    local actions = {}
+    local function add(label, categoryId)
+        local action = function()
+            self:CloseListMenu()
+            self.state:SetCategory(id, categoryId)
+        end
+        local checked = categoryId == current
+        table.insert(actions, { label, action, checked, label = label, action = action, checked = checked })
+    end
+    local categories = self.state:Categories()
+    local index
+    for index = 1, #categories do
+        add(categories[index].name, categories[index].id)
+    end
+    add(addon.Library.UNCATEGORIZED, nil)
+    return actions
+end
+
 function View:ShowCategories()
     local menu = self.listMenu
     menu.mode = "category"
     menu.nameBox:Hide()
-    local id = self.menuList
-    local list = self.state:List(id)
-    local current = list ~= nil and list.categoryId or nil
-    local entries = {}
-    local categories = self.state:Categories()
-    local index
-    for index = 1, #categories do
-        local categoryId = categories[index].id
-        table.insert(entries, {
-            label = categories[index].name,
-            checked = categoryId == current,
-            action = function()
-                self:CloseListMenu()
-                self.state:SetCategory(id, categoryId)
-            end,
-        })
-    end
-    table.insert(entries, {
-        label = addon.Library.UNCATEGORIZED,
-        checked = current == nil,
-        action = function()
-            self:CloseListMenu()
-            self.state:SetCategory(id, nil)
-        end,
-    })
-    self:FillListMenu(entries)
+    self:FillListMenu(self:CategoryActions(self.menuList))
 end
 
 function View:CloseListMenu()

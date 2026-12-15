@@ -1132,3 +1132,37 @@ test.test("Create with no list name makes no category either", function()
     test.assertEqual("Give the list a name.", world.dialog.problem.text)
     test.assertEqual(5, #world.state:Categories())
 end)
+
+test.test("the pencil after a list's category in the editor changes it, on every character", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    world.state:Link(id)
+    world.window:EditList(id)
+    local editor = world.lists.editor
+    test.assertContains(editor.subheading.text, "Raid")
+    test.assertTrue(editor.subtitleButton:IsShown())
+
+    click(editor.subtitleButton)
+    local checked
+    local index
+    for index = 1, #editor.menu.items do
+        local item = editor.menu.items[index]
+        if item:IsVisible() and item.checked then
+            checked = item.label.text
+        end
+    end
+    test.assertEqual("Raid", checked, "the current category is checked")
+    chooseMenu(editor, "Dungeon")
+
+    test.assertEqual("cat2", world.database.lists[id].categoryId)
+    test.assertContains(editor.subheading.text, "Dungeon")
+    test.assertEqual("Dungeon", world.library:Groups("bryn")[1].name)
+    test.assertEqual(id, world.lists.editing, "still editing the list")
+end)
+
+test.test("the Base loadout has no category pencil", function()
+    local world = newWorld()
+    world.window:Show()
+    world.window:ShowPage("base")
+    test.assertEqual(nil, world.window.views.base.subtitleButton)
+end)
