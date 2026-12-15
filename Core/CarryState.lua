@@ -75,22 +75,66 @@ local function edited(self, ok, ...)
     return ok, ...
 end
 
+-- Edits that can't be undone make the last undo stale.
+local function plain(self, ok, ...)
+    if ok then
+        self.undo = nil
+    end
+    return edited(self, ok, ...)
+end
+
 function State:Add(itemID)
-    return edited(self, ListEditing.Add(self.base, itemID))
+    return plain(self, ListEditing.Add(self.base, itemID))
+end
+
+-- Runs an edit that can be undone: on success the list as it was is kept,
+-- and Undo puts it back. Any other edit forgets it.
+local function undoable(self, edit, ...)
+    local before = ListEditing.Snapshot(self.base)
+    local results = { edit(self.base, ...) }
+    if results[1] then
+        self.undo = before
+    end
+    return edited(self, unpack(results, 1, table.maxn(results)))
 end
 
 function State:Remove(itemID)
-    return edited(self, ListEditing.Remove(self.base, itemID))
+    return undoable(self, ListEditing.Remove, itemID)
+end
+
+function State:Replace(itemID, newItemID)
+    return undoable(self, ListEditing.Replace, itemID, newItemID)
+end
+
+function State:Clear()
+    if #self.base == 0 then
+        return nil, "already empty"
+    end
+    return undoable(self, ListEditing.Clear)
+end
+
+function State:CanUndo()
+    return self.undo ~= nil
+end
+
+-- Puts the list back as it was before the last remove, replace or clear.
+function State:Undo()
+    if self.undo == nil then
+        return nil, "nothing to undo"
+    end
+    local snapshot = self.undo
+    self.undo = nil
+    return edited(self, ListEditing.Restore(self.base, snapshot))
 end
 
 function State:SetCount(itemID, count)
-    return edited(self, ListEditing.SetCount(self.base, itemID, count))
+    return plain(self, ListEditing.SetCount(self.base, itemID, count))
 end
 
 function State:SetMode(itemID, mode)
-    return edited(self, ListEditing.SetMode(self.base, itemID, mode))
+    return plain(self, ListEditing.SetMode(self.base, itemID, mode))
 end
 
 function State:SetAllowExtras(itemID, allow)
-    return edited(self, ListEditing.SetAllowExtras(self.base, itemID, allow))
+    return plain(self, ListEditing.SetAllowExtras(self.base, itemID, allow))
 end

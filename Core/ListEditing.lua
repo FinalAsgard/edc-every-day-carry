@@ -114,3 +114,60 @@ function ListEditing.SetAllowExtras(entries, itemID, allow)
     entries[index].allowExtras = allow == true
     return true
 end
+
+-- Puts newItemID in itemID's row, keeping its mode, count, flags and place.
+-- Refused when newItemID already has a row of its own.
+function ListEditing.Replace(entries, itemID, newItemID)
+    local index = ListEditing.Find(entries, itemID)
+    if index == nil then
+        return nil, "not on the list"
+    end
+    if not validItemID(newItemID) then
+        return nil, "invalid item"
+    end
+    if newItemID == itemID then
+        return nil, "same item"
+    end
+    local existing = ListEditing.Find(entries, newItemID)
+    if existing ~= nil then
+        return nil, "duplicate", existing
+    end
+    entries[index].itemID = newItemID
+    return true, index
+end
+
+-- Empties the list.
+function ListEditing.Clear(entries)
+    local index
+    for index = #entries, 1, -1 do
+        entries[index] = nil
+    end
+    return true
+end
+
+-- A copy of every row, for Undo.
+function ListEditing.Snapshot(entries)
+    local copy = {}
+    local index
+    for index = 1, #entries do
+        local row = {}
+        local key, value
+        for key, value in pairs(entries[index]) do
+            row[key] = value
+        end
+        copy[index] = row
+    end
+    return copy
+end
+
+-- Puts the list back as a snapshot had it, in place (the saved table stays
+-- the same table).
+function ListEditing.Restore(entries, snapshot)
+    ListEditing.Clear(entries)
+    local copy = ListEditing.Snapshot(snapshot)
+    local index
+    for index = 1, #copy do
+        entries[index] = copy[index]
+    end
+    return true
+end

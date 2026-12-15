@@ -192,3 +192,9 @@ icon("Lock.tga", 32, {
     },
 })
 
+
+-- ⋯ More actions.
+icon("More.tga", 32, {
+    stroke = 2,
+    dots = { { 5, 12, 1.9 }, { 12, 12, 1.9 }, { 19, 12, 1.9 } },
+})

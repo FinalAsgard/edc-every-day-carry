@@ -129,3 +129,79 @@ test.test("allow extras is refused on a Limit row, and moving to Limit clears it
     test.assertFalse(entries[1].allowExtras)
     test.assertEqual("not on the list", select(2, ListEditing.SetAllowExtras(entries, 999, true)))
 end)
+
+local function rows(entries)
+    local out = {}
+    local index
+    for index = 1, #entries do
+        local entry = entries[index]
+        table.insert(out, string.format("%d:%s:%d:%s", entry.itemID, entry.mode, entry.count,
+            tostring(entry.allowExtras)))
+    end
+    return table.concat(out, " ")
+end
+
+test.test("replace swaps the item in place, keeping mode, count, flags and position", function()
+    local entries = {}
+    ListEditing.Add(entries, 100)
+    ListEditing.Add(entries, 200)
+    ListEditing.Add(entries, 300)
+    ListEditing.SetCount(entries, 200, 15)
+    ListEditing.SetAllowExtras(entries, 200, true)
+    entries[2].anyRank = true
+
+    local ok, index = ListEditing.Replace(entries, 200, 250)
+
+    test.assertTrue(ok)
+    test.assertEqual(2, index)
+    test.assertEqual("100:carry:1:false 250:carry:15:true 300:carry:1:false", rows(entries))
+    test.assertTrue(entries[2].anyRank)
+end)
+
+test.test("replace refuses a duplicate, the same item, a bad ID or a missing row", function()
+    local entries = {}
+    ListEditing.Add(entries, 100)
+    ListEditing.Add(entries, 200)
+
+    local ok, reason, existing = ListEditing.Replace(entries, 100, 200)
+    test.assertEqual(nil, ok)
+    test.assertEqual("duplicate", reason)
+    test.assertEqual(2, existing)
+    test.assertEqual("same item", select(2, ListEditing.Replace(entries, 100, 100)))
+    test.assertEqual("invalid item", select(2, ListEditing.Replace(entries, 100, -4)))
+    test.assertEqual("not on the list", select(2, ListEditing.Replace(entries, 999, 5)))
+    test.assertEqual("100:carry:1:false 200:carry:1:false", rows(entries))
+end)
+
+test.test("clear empties the list in place", function()
+    local entries = {}
+    ListEditing.Add(entries, 100)
+    ListEditing.Add(entries, 200)
+
+    test.assertTrue(ListEditing.Clear(entries))
+    test.assertEqual(0, #entries)
+    test.assertEqual(nil, entries[1])
+end)
+
+test.test("a snapshot restores the exact previous list, and stays its own copy", function()
+    local entries = {}
+    ListEditing.Add(entries, 100)
+    ListEditing.Add(entries, 200)
+    ListEditing.SetMode(entries, 200, "limit")
+    ListEditing.SetCount(entries, 200, 0)
+    local before = rows(entries)
+    local snapshot = ListEditing.Snapshot(entries)
+
+    ListEditing.Replace(entries, 100, 150)
+    entries[1].count = 99
+    ListEditing.Remove(entries, 200)
+    test.assertEqual("150:carry:99:false", rows(entries))
+    test.assertEqual(before, rows(snapshot), "edits don't reach the snapshot")
+
+    local same = entries
+    ListEditing.Restore(entries, snapshot)
+    test.assertEqual(before, rows(entries))
+    test.assertTrue(same == entries, "the saved table stays the same table")
+    entries[1].count = 7
+    test.assertEqual(1, snapshot[1].count, "restoring copies, so the snapshot can be reused")
+end)

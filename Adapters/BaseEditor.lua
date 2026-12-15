@@ -10,6 +10,11 @@ local _, addon = ...
 -- takes the link while its box has focus. This is a best guess for Forever,
 -- not yet confirmed in game. As a fallback that needs no hook, typing an
 -- item ID or pasting a link and pressing Enter adds it too.
+--
+-- Dragging an item from the bags onto the add box or the list's empty space
+-- adds it; onto a row, it replaces that row's item. Either way the item
+-- goes back to the bag (ClearCursor). Remove, replace and clear show a short
+-- notice with Undo.
 local Theme = addon.Theme
 local ItemInfo = addon.ItemInfo
 
@@ -18,6 +23,7 @@ local BaseEditor = {
     ROW_GAP = 6,
     HIGHLIGHT_SECONDS = 2,
     MESSAGE_SECONDS = 4,
+    NOTICE_SECONDS = 6,
     PLACEHOLDER = "Shift-click an item link, or type an item ID and press Enter",
     HINT = "Right-click an item for more: allow extras, move between Carry and Limit, remove.",
     SECTION_HEADING = 22,
@@ -190,6 +196,18 @@ function View:BuildAddBox(page)
     holder:SetScript("OnMouseDown", function()
         box:SetFocus()
     end)
+    holder:SetScript("OnMouseUp", function()
+        self:DropAdd()
+    end)
+    self:AcceptDrops(holder, function()
+        self:DropAdd()
+    end)
+    self:AcceptDrops(box, function()
+        self:DropAdd()
+    end)
+    box:SetScript("OnMouseUp", function()
+        self:DropAdd()
+    end)
     self.addBox, self.addHolder, self.placeholder = box, holder, placeholder
 
     self.message = Theme.Text(page, "", "regular", 11, "label")
@@ -205,6 +223,23 @@ function View:Build(parent)
     self.heading:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -18)
     self.subheading = Theme.Text(page, "", "regular", 12, "label")
     self.subheading:SetPoint("BOTTOMLEFT", self.heading, "BOTTOMRIGHT", 10, 1)
+
+    local more = self:CreateFrame("Button", page)
+    more:SetSize(28, 28)
+    more:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, -12)
+    local dots = Theme.Texture(more, "ARTWORK", Theme.TEXTURES.more, "label")
+    dots:SetSize(16, 16)
+    dots:SetPoint("CENTER", more, "CENTER", 0, 0)
+    more:SetScript("OnEnter", function()
+        dots:SetVertexColor(Theme.Color("text"))
+    end)
+    more:SetScript("OnLeave", function()
+        dots:SetVertexColor(Theme.Color("label"))
+    end)
+    more:SetScript("OnClick", function()
+        self:OpenListMenu()
+    end)
+    self.moreButton = more
 
     self:BuildAddBox(page)
 
@@ -227,6 +262,14 @@ function View:Build(parent)
         scroll:SetVerticalScroll(offset)
     end)
     self.scroll, self.list = scroll, list
+    -- The list's empty space takes drops too.
+    scroll:EnableMouse(true)
+    scroll:SetScript("OnMouseUp", function()
+        self:DropAdd()
+    end)
+    self:AcceptDrops(scroll, function()
+        self:DropAdd()
+    end)
 
     -- The Carry and Limit section headings live in the list, above their
     -- rows.
@@ -238,6 +281,8 @@ function View:Build(parent)
     self.limitHint:SetPoint("LEFT", self.limitHeading, "RIGHT", 8, 0)
     self.empty = Theme.Text(list, "Nothing yet. Add the things you always want to carry.", "regular", 12, "muted")
 
+    self:BuildNotice(page)
+    self:BuildConfirm(page)
     self:HookLinks()
     self:Refresh()
     return page
@@ -272,7 +317,12 @@ function View:Row(index)
     row:SetScript("OnMouseUp", function(_, mouseButton)
         if mouseButton == "RightButton" then
             self:OpenMenu(row)
+        else
+            self:DropOn(row)
         end
+    end)
+    self:AcceptDrops(row, function()
+        self:DropOn(row)
     end)
     row.edges = Theme.Border(row, "divider")
 
@@ -291,7 +341,12 @@ function View:Row(index)
     iconButton:SetScript("OnClick", function(_, mouseButton)
         if mouseButton == "RightButton" then
             self:OpenMenu(row)
+        else
+            self:DropOn(row)
         end
+    end)
+    self:AcceptDrops(iconButton, function()
+        self:DropOn(row)
     end)
     row.iconButton = iconButton
 
@@ -325,7 +380,7 @@ function View:Row(index)
     end)
     row.removeButton:SetScript("OnClick", function()
         if row.itemID ~= nil then
-            self.state:Remove(row.itemID)
+            self:Remove(row.itemID)
         end
     end)
 
@@ -540,7 +595,7 @@ function View:MenuActions(row)
         end })
     end
     table.insert(actions, { "Remove", function()
-        self.state:Remove(itemID)
+        self:Remove(itemID)
     end })
     return actions
 end
@@ -549,10 +604,23 @@ function View:OpenMenu(row)
     if row.itemID == nil then
         return
     end
+    self:ShowMenu(self:MenuActions(row), row)
+end
+
+-- ⋯ by the heading: actions on the whole list.
+function View:OpenListMenu()
+    self:ShowMenu({
+        { "Clear base list…", function()
+            self:ConfirmClear()
+        end },
+    }, self.moreButton)
+end
+
+-- Opens the menu with `actions` by the cursor, or under `anchor`.
+function View:ShowMenu(actions, anchor)
     if self.menu == nil then
         self:BuildMenu()
     end
-    local actions = self:MenuActions(row)
     local index
     for index = 1, #actions do
         local item = self:MenuItem(index)
@@ -584,9 +652,8 @@ function View:OpenMenu(row)
     if type(x) == "number" and type(y) == "number" and scale and scale > 0 then
         menu:SetPoint("TOPLEFT", self.environment.UIParent, "BOTTOMLEFT", x / scale, y / scale)
     else
-        menu:SetPoint("TOPLEFT", row, "BOTTOMRIGHT", -160, 0)
+        menu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, 0)
     end
-    self.menuRow = row
     self.menuCatcher:Show()
     menu:Show()
 end
@@ -595,5 +662,174 @@ function View:CloseMenu()
     if self.menuCatcher ~= nil then
         self.menuCatcher:Hide()
     end
-    self.menuRow = nil
+end
+
+-- The item on the cursor (being dragged), or nil.
+function View:CursorItem()
+    local getInfo = self.environment.GetCursorInfo
+    if type(getInfo) ~= "function" then
+        return nil
+    end
+    local ok, kind, itemID = pcall(getInfo)
+    if ok and kind == "item" and type(itemID) == "number" then
+        return itemID
+    end
+    return nil
+end
+
+-- Lets go of the dragged item; the game puts it back where it came from.
+function View:ReleaseCursor()
+    if type(self.environment.ClearCursor) == "function" then
+        pcall(self.environment.ClearCursor)
+    end
+end
+
+-- An item dropped on the add box or empty space: add it. Returns whether
+-- there was an item to take.
+function View:DropAdd()
+    local itemID = self:CursorItem()
+    if itemID == nil then
+        return false
+    end
+    self:ReleaseCursor()
+    self:AddFrom(tostring(itemID))
+    return true
+end
+
+-- An item dropped on a row: replace that row's item.
+function View:DropOn(row)
+    local itemID = self:CursorItem()
+    if itemID == nil then
+        return false
+    end
+    self:ReleaseCursor()
+    local oldItemID = row.itemID
+    if oldItemID == nil then
+        self:AddFrom(tostring(itemID))
+        return true
+    end
+    if itemID == oldItemID then
+        return true
+    end
+    local ok, reason = self.state:Replace(oldItemID, itemID)
+    if ok then
+        self:Message("")
+        self:Notice("Replaced " .. self.itemInfo:Name(oldItemID) .. " → " .. self.itemInfo:Name(itemID))
+    elseif reason == "duplicate" then
+        self:Message("Already on your Base loadout, so it can't replace another row.")
+        self:Highlight(itemID)
+    end
+    return true
+end
+
+-- Makes `frame` take a dropped item with `drop` (dragging releases on it,
+-- or a picked-up item is clicked onto it).
+function View:AcceptDrops(frame, drop)
+    frame:SetScript("OnReceiveDrag", function()
+        drop()
+    end)
+end
+
+-- The Undo notice at the bottom of the page, over the hint.
+function View:BuildNotice(page)
+    local notice = self:CreateFrame("Frame", page)
+    notice:SetHeight(30)
+    notice:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 20, 6)
+    notice:SetPoint("RIGHT", page, "RIGHT", -20, 0)
+    Theme.Fill(notice, "toast")
+    Theme.Border(notice, "border")
+    notice.text = Theme.Text(notice, "", "regular", 12, "text")
+    notice.text:SetPoint("LEFT", notice, "LEFT", 12, 0)
+    local undo = self:CreateFrame("Button", notice)
+    undo:SetSize(60, 24)
+    undo:SetPoint("RIGHT", notice, "RIGHT", -6, 0)
+    undo.label = Theme.Text(undo, "Undo", "semibold", 12, "text")
+    undo.label:SetPoint("CENTER", undo, "CENTER", 0, 0)
+    undo:SetScript("OnClick", function()
+        self:HideNotice()
+        self.state:Undo()
+    end)
+    notice.undo = undo
+    notice:Hide()
+    self.notice = notice
+end
+
+-- Shows "text · Undo" for a few seconds.
+function View:Notice(text)
+    local notice = self.notice
+    if notice == nil then
+        return
+    end
+    notice.text:SetText(text)
+    notice:Show()
+    self.hint:Hide()
+    self.noticeSerial = (self.noticeSerial or 0) + 1
+    local serial = self.noticeSerial
+    self:After(BaseEditor.NOTICE_SECONDS, function()
+        if self.noticeSerial == serial then
+            self:HideNotice()
+        end
+    end)
+end
+
+function View:HideNotice()
+    if self.notice ~= nil then
+        self.notice:Hide()
+        self.hint:Show()
+    end
+end
+
+function View:Remove(itemID)
+    local name = self.itemInfo:Name(itemID)
+    if self.state:Remove(itemID) then
+        self:Notice("Removed " .. name)
+    end
+end
+
+-- "Clear base list" asks first, in a small panel over the page.
+function View:BuildConfirm(page)
+    local confirm = self:CreateFrame("Frame", page)
+    confirm:SetSize(320, 120)
+    confirm:SetPoint("CENTER", page, "CENTER", 0, 20)
+    confirm:SetFrameStrata("DIALOG")
+    confirm:EnableMouse(true)
+    Theme.Fill(confirm, "menu")
+    Theme.Border(confirm, "border")
+    confirm.title = Theme.Text(confirm, "Clear your Base loadout?", "semibold", 14, "text")
+    confirm.title:SetPoint("TOPLEFT", confirm, "TOPLEFT", 16, -16)
+    confirm.body = Theme.Text(confirm, "", "regular", 12, "muted")
+    confirm.body:SetPoint("TOPLEFT", confirm.title, "BOTTOMLEFT", 0, -8)
+    local function button(label, fill, x)
+        local b = self:CreateFrame("Button", confirm)
+        b:SetSize(84, 28)
+        b:SetPoint("BOTTOMRIGHT", confirm, "BOTTOMRIGHT", x, 14)
+        Theme.Fill(b, fill)
+        b.label = Theme.Text(b, label, "semibold", 12, "text")
+        b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+        return b
+    end
+    confirm.clear = button("Clear", "accent", -14)
+    confirm.cancel = button("Cancel", "raised", -104)
+    confirm.clear:SetScript("OnClick", function()
+        confirm:Hide()
+        if self.state:Clear() then
+            self:Notice("Cleared your Base loadout")
+        end
+    end)
+    confirm.cancel:SetScript("OnClick", function()
+        confirm:Hide()
+    end)
+    confirm:Hide()
+    self.confirm = confirm
+end
+
+function View:ConfirmClear()
+    local count = #self.state.base
+    if count == 0 then
+        self:Message("Your Base loadout is already empty.")
+        return
+    end
+    self.confirm.body:SetText("All " .. count .. (count == 1 and " item" or " items")
+        .. " come off the list. You can undo it right after.")
+    self.confirm:Show()
 end

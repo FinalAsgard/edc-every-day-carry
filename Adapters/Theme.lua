@@ -43,6 +43,7 @@ local Theme = {
         highlight = hex("5a646e"),
         input = hex("15181b"),
         menu = hex("22272c"),
+        toast = hex("2a3036"),
         inputEdge = hex("3a424a"),
         -- The sweep: the accent, faint.
         sweep = hex("b8402f", 0.20),
@@ -65,6 +66,7 @@ local Theme = {
         trash = MEDIA .. "Textures\\Trash",
         check = MEDIA .. "Textures\\Check",
         lock = MEDIA .. "Textures\\Lock",
+        more = MEDIA .. "Textures\\More",
     },
     -- The minimap button's icon: one the game ships on every client.
     MINIMAP_ICON = "Interface\\Icons\\INV_Misc_Bag_10",

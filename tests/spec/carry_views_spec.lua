@@ -23,7 +23,18 @@ local NAMES = { [100] = "Morning Glory Dew", [200] = "Major Healing Potion", [30
 local function newWorld(base, loaded)
     local timers = {}
     local hooks = {}
+    -- The item being dragged; ClearCursor drops it back in the bag.
+    local cursor = { cleared = 0 }
     local environment = FakeFrames.install({
+        GetCursorInfo = function()
+            if cursor.item ~= nil then
+                return "item", cursor.item, "|Hitem:" .. cursor.item .. "|h"
+            end
+        end,
+        ClearCursor = function()
+            cursor.item = nil
+            cursor.cleared = cursor.cleared + 1
+        end,
         C_Item = {
             GetItemInfo = function(itemID)
                 if loaded == nil or loaded[itemID] then
@@ -86,6 +97,7 @@ local function newWorld(base, loaded)
         window = window,
         timers = timers,
         hooks = hooks,
+        cursor = cursor,
     }
 end
 
@@ -536,4 +548,168 @@ test.test("Limit rows don't offer Allow extras, and moving to Limit clears it", 
 
     rightClick(world, world.editor.rows[1])
     test.assertEqual("Move to Carry,Remove", menuLabels(world))
+end)
+
+
+-- Runs every waiting timer (and empties the list in place: the fake
+-- C_Timer keeps adding to the same table).
+local function runTimers(world)
+    local pending = {}
+    while #world.timers > 0 do
+        table.insert(pending, table.remove(world.timers, 1))
+    end
+    local index
+    for index = 1, #pending do
+        pending[index]()
+    end
+end
+
+local function drop(world, frame, itemID)
+    world.cursor.item = itemID
+    frame.scripts.OnReceiveDrag(frame)
+end
+
+test.test("dropping an item on the add box or empty space adds a Carry row of 1", function()
+    local base = {}
+    local world = newWorld(base)
+    openEditor(world)
+
+    drop(world, world.editor.addHolder, 100)
+    test.assertEqual(100, base[1].itemID)
+    test.assertEqual("carry", base[1].mode)
+    test.assertEqual(1, base[1].count)
+    test.assertEqual(nil, world.cursor.item, "the item went back to the bag")
+
+    drop(world, world.editor.scroll, 200)
+    drop(world, world.editor.addBox, 300)
+    test.assertEqual(3, #base)
+
+    world.cursor.item = 400
+    world.editor.scroll.scripts.OnMouseUp(world.editor.scroll, "LeftButton")
+    test.assertEqual(400, base[4].itemID, "a picked-up item clicked onto the list adds too")
+end)
+
+test.test("dropping with nothing on the cursor does nothing", function()
+    local base = {}
+    local world = newWorld(base)
+    openEditor(world)
+
+    world.editor.scroll.scripts.OnReceiveDrag(world.editor.scroll)
+    test.assertEqual(0, #base)
+    test.assertEqual(0, world.cursor.cleared)
+end)
+
+test.test("dropping onto a row replaces its item in place, with an Undo notice", function()
+    local base = { carry(100, 20), carry(200, 5), limit(300, 0) }
+    local world = newWorld(base)
+    openEditor(world)
+    world.state:SetAllowExtras(200, true)
+
+    drop(world, world.editor.rows[2], 250)
+
+    test.assertEqual(250, base[2].itemID)
+    test.assertEqual(5, base[2].count)
+    test.assertTrue(base[2].allowExtras)
+    test.assertEqual("carry", base[2].mode)
+    test.assertEqual(nil, world.cursor.item)
+    test.assertTrue(world.editor.notice:IsShown())
+    test.assertEqual("Replaced Major Healing Potion → Thing 250", world.editor.notice.text.text)
+    test.assertFalse(world.editor.hint:IsShown(), "the notice sits where the hint was")
+
+    drop(world, world.editor.rows[3].iconButton, 350)
+    test.assertEqual(350, base[3].itemID)
+    test.assertEqual("limit", base[3].mode)
+end)
+
+test.test("a replace that would make a duplicate is refused with a message", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    drop(world, world.editor.rows[1], 200)
+
+    test.assertEqual(100, base[1].itemID)
+    test.assertEqual(200, base[2].itemID)
+    test.assertContains(texts(world), "Already on your Base loadout")
+    test.assertFalse(world.editor.notice:IsShown())
+end)
+
+test.test("Undo after a replace restores the row; the notice then goes", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    drop(world, world.editor.rows[1], 150)
+    local undo = world.editor.notice.undo
+    undo.scripts.OnClick(undo, "LeftButton")
+
+    test.assertEqual(100, base[1].itemID)
+    test.assertEqual(20, base[1].count)
+    test.assertFalse(world.editor.notice:IsShown())
+    test.assertTrue(world.editor.hint:IsShown())
+end)
+
+test.test("Remove offers Undo, which puts the row back in its place", function()
+    local base = { carry(100, 20), carry(200, 5), carry(300, 2) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    world.editor.rows[2].removeButton.scripts.OnClick(world.editor.rows[2].removeButton)
+    test.assertEqual("Removed Major Healing Potion", world.editor.notice.text.text)
+    world.editor.notice.undo.scripts.OnClick(world.editor.notice.undo, "LeftButton")
+
+    test.assertEqual(3, #base)
+    test.assertEqual(200, base[2].itemID)
+    test.assertEqual(5, base[2].count)
+    test.assertEqual("Major Healing Potion", world.editor.rows[2].name.text)
+end)
+
+test.test("the Undo notice disappears after a few seconds, and only the latest timer hides it", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    world.editor.rows[1].removeButton.scripts.OnClick(world.editor.rows[1].removeButton)
+    local older = world.timers[#world.timers]
+    world.editor.rows[1].removeButton.scripts.OnClick(world.editor.rows[1].removeButton)
+    older()
+    test.assertTrue(world.editor.notice:IsShown(), "an older timer leaves the newer notice")
+
+    runTimers(world)
+    test.assertFalse(world.editor.notice:IsShown())
+end)
+
+test.test("Clear base list asks first, then empties the list, with Undo", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    world.editor.moreButton.scripts.OnClick(world.editor.moreButton, "LeftButton")
+    test.assertEqual("Clear base list…", menuLabels(world))
+    choose(world, "Clear base list…")
+    test.assertTrue(world.editor.confirm:IsShown())
+    test.assertContains(world.editor.confirm.body.text, "All 2 items")
+    test.assertEqual(2, #base, "nothing happens before confirming")
+
+    world.editor.confirm.cancel.scripts.OnClick(world.editor.confirm.cancel, "LeftButton")
+    test.assertFalse(world.editor.confirm:IsShown())
+    test.assertEqual(2, #base)
+
+    world.editor:ConfirmClear()
+    world.editor.confirm.clear.scripts.OnClick(world.editor.confirm.clear, "LeftButton")
+    test.assertEqual(0, #base)
+    test.assertContains(texts(world), "Nothing yet.")
+    test.assertEqual("Cleared your Base loadout", world.editor.notice.text.text)
+
+    world.editor.notice.undo.scripts.OnClick(world.editor.notice.undo, "LeftButton")
+    test.assertEqual(2, #base)
+end)
+
+test.test("clearing an empty list just says so", function()
+    local world = newWorld({})
+    openEditor(world)
+
+    world.editor:ConfirmClear()
+    test.assertFalse(world.editor.confirm:IsShown())
+    test.assertContains(texts(world), "already empty")
 end)
