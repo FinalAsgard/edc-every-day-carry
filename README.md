@@ -34,9 +34,18 @@ Each character has its own **base list**: what it always carries. Open it with �
 - **Replace an item**: drop a new item onto a row. It keeps the row's mode, count and settings.
 - Remove, replace and **Clear base list** (the ⋯ button) can be undone for a few seconds.
 
+### Modifier lists
+
+Some days need more than the base list: a dungeon as a healer, a raid, an herb run. **Modifier lists** cover those. They live in an account-wide library and are linked to characters, not copied, so editing a list changes it for every character that uses it.
+
+- **Make one** with **New list** on the My lists page, or **New list…** at the bottom of the Kit check's **Lists** dropdown. Give it a name and a category (Role, Dungeon, Raid, Professions or Other). It's linked to this character and opens in the editor.
+- **Edit it** from **My lists**: click a list to open it in the same editor as the base list, with the same rows, right-click menu and Undo. ‹ goes back.
+- **Switch lists on and off** with the switches on My lists, or the checkboxes in the Kit check's Lists dropdown. Each character has its own switches, and a list stays on until you switch it off. The Lists chip counts the lists that are on (gold once one is) and names them beside it.
+- **How lists combine**: for each item, you need the highest Carry count of the base list and every list that's on (not the sum), and may carry up to the highest count of any of them, Carry or Limit. If any of them allows extras, there's no limit. So a list can only add needs or loosen limits, never tighten them: "Limit Peacebloom 40" on an herb-run list lifts the base list's "Never". Each Kit check row names the list that decided it.
+
 ### The Kit check
 
-The compact window compares your bags and reagent bag (never the bank) with your base list, live:
+The compact window compares your bags and reagent bag (never the bank) with your base list and the lists that are on, live:
 
 - **Still need**: missing and short items, as "have / need", missing first.
 - **Leave behind**: anything you carry too much of, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras never land here.

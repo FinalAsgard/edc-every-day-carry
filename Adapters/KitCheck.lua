@@ -1,9 +1,13 @@
 local _, addon = ...
 
--- The compact view, drawn as in the canvas: the active lists (just "Base"
--- for now), then Still need as "have / need" rows, or Squared away. It
--- redraws when the carry state changes (edits, bag changes, an item's data
--- arriving), and tells the window its height so the window fits it.
+-- The compact view, drawn as in the canvas: the header shows Base (always
+-- on) and one Lists chip (a count badge, gray at 0 and gold at 1+, with the
+-- active list names beside it), then Still need and Leave behind, or
+-- Squared away. The chip opens a dropdown of this character's lists under
+-- category headings, each with a checkbox, ending with "New list…". It
+-- redraws when the carry state changes (edits, bag changes, lists switched
+-- on or off, an item's data arriving), and tells the window its height so
+-- the window fits it.
 local Theme = addon.Theme
 
 local KitCheck = {
@@ -11,18 +15,24 @@ local KitCheck = {
     ROW_HEIGHT = 44,
     ROW_GAP = 6,
     SQUARED_HEIGHT = 230,
+    LISTS_CHIP_WIDTH = 84,
+    MENU_WIDTH = 260,
+    MENU_ROW = 32,
+    MENU_HEADING = 24,
 }
 addon.KitCheck = KitCheck
 
 local View = {}
 View.__index = View
 
--- options: environment, state (CarryState), itemInfo (ItemInfo)
+-- options: environment, state (CarryState), itemInfo (ItemInfo),
+-- onNewList (function: open the New list dialog)
 function KitCheck.Create(options)
     local view = setmetatable({
         environment = options.environment,
         state = options.state,
         itemInfo = options.itemInfo,
+        onNewList = options.onNewList or function() end,
         rows = {},
     }, View)
     view.state:OnChange(function()
@@ -51,10 +61,229 @@ function View:BuildChips(page)
     local label = Theme.Text(chip, addon.CarryState.BASE, "semibold", 12, "text")
     label:SetPoint("LEFT", lock, "RIGHT", 6, 0)
     self.baseChip = chip
+    self:BuildListsChip(page)
     local divider = Theme.Texture(page, "BORDER", nil, "divider")
     divider:SetHeight(1)
     divider:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -KitCheck.CHIPS_HEIGHT)
     divider:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, -KitCheck.CHIPS_HEIGHT)
+end
+
+-- "Lists", a count badge and a chevron; then the active names, muted.
+function View:BuildListsChip(page)
+    local chip = self:CreateFrame("Button", page)
+    chip:SetSize(KitCheck.LISTS_CHIP_WIDTH, 26)
+    chip:SetPoint("LEFT", self.baseChip, "RIGHT", 6, 0)
+    Theme.Fill(chip, "surface")
+    Theme.Border(chip, "border")
+    chip.label = Theme.Text(chip, "Lists", "regular", 12, "text")
+    chip.label:SetPoint("LEFT", chip, "LEFT", 10, 0)
+    local badge = self:CreateFrame("Frame", chip)
+    badge:SetSize(20, 18)
+    badge:SetPoint("LEFT", chip.label, "RIGHT", 6, 0)
+    badge.fill = Theme.Fill(badge, "raised")
+    badge.count = Theme.Text(badge, "0", "semibold", 11, "label")
+    badge.count:SetPoint("CENTER", badge, "CENTER", 0, 0)
+    chip.badge = badge
+    local chevron = Theme.Texture(chip, "ARTWORK", Theme.TEXTURES.chevron, "label")
+    chevron:SetSize(10, 10)
+    chevron:SetPoint("RIGHT", chip, "RIGHT", -8, 0)
+    chip:SetScript("OnClick", function()
+        self:ToggleListsMenu()
+    end)
+    self.listsChip = chip
+
+    self.activeNames = Theme.Text(page, "", "regular", 11, "label")
+    self.activeNames:SetPoint("LEFT", chip, "RIGHT", 8, 0)
+    self.activeNames:SetPoint("RIGHT", page, "RIGHT", -16, 0)
+    self.activeNames:SetJustifyH("LEFT")
+    self.activeNames:SetWordWrap(false)
+end
+
+-- The badge and names for the lists switched on.
+function View:RefreshChips()
+    local names = self.state:ActiveNames()
+    local badge = self.listsChip.badge
+    badge.count:SetText(tostring(#names))
+    if #names > 0 then
+        badge.fill:SetVertexColor(Theme.Color("badgeGold"))
+        badge.count:SetTextColor(Theme.Color("badgeText"))
+    else
+        badge.fill:SetVertexColor(Theme.Color("raised"))
+        badge.count:SetTextColor(Theme.Color("label"))
+    end
+    self.activeNames:SetText(table.concat(names, " · "))
+    if self.menu ~= nil and self.menuCatcher:IsShown() then
+        self:FillListsMenu()
+    end
+end
+
+-- The Lists dropdown: under the chip, closed by clicking elsewhere or
+-- Escape. Switching a list on or off keeps it open.
+function View:BuildListsMenu()
+    local environment = self.environment
+    local catcher = self:CreateFrame("Button", environment.UIParent)
+    catcher:SetAllPoints(environment.UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:CloseListsMenu()
+    end)
+    catcher:Hide()
+    local menu = self:CreateFrame("Frame", catcher)
+    menu:SetWidth(KitCheck.MENU_WIDTH)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:EnableMouse(true)
+    menu:EnableKeyboard(true)
+    menu:SetScript("OnKeyDown", function(_, key)
+        if key == "ESCAPE" then
+            self:CloseListsMenu()
+        end
+    end)
+    Theme.Fill(menu, "menu")
+    Theme.Border(menu, "iconEdge")
+    menu.headings, menu.items = {}, {}
+    menu.separator = Theme.Texture(menu, "ARTWORK", nil, "border")
+    menu.separator:SetHeight(1)
+    menu.newList = self:MenuButton(menu)
+    menu.newList.label:SetText("New list…")
+    menu.newList.box:Hide()
+    menu.newList.plus = Theme.Texture(menu.newList, "ARTWORK", Theme.TEXTURES.plus, "soft")
+    menu.newList.plus:SetSize(14, 14)
+    menu.newList.plus:SetPoint("LEFT", menu.newList, "LEFT", 8, 0)
+    menu.newList:SetScript("OnClick", function()
+        self:CloseListsMenu()
+        self.onNewList()
+    end)
+    self.menu, self.menuCatcher = menu, catcher
+end
+
+-- A dropdown row: a checkbox, the name and the item count.
+function View:MenuButton(menu)
+    local item = self:CreateFrame("Button", menu)
+    item:SetHeight(KitCheck.MENU_ROW)
+    item.fill = Theme.Fill(item, "selected")
+    item.fill:Hide()
+    item:SetScript("OnEnter", function()
+        item.fill:Show()
+    end)
+    item:SetScript("OnLeave", function()
+        item.fill:Hide()
+    end)
+    local box = self:CreateFrame("Frame", item)
+    box:SetSize(16, 16)
+    box:SetPoint("LEFT", item, "LEFT", 8, 0)
+    box.fill = Theme.Fill(box, "input")
+    box.edges = Theme.Border(box, "highlight")
+    box.check = Theme.Texture(box, "ARTWORK", Theme.TEXTURES.check, "background")
+    box.check:SetSize(12, 12)
+    box.check:SetPoint("CENTER", box, "CENTER", 0, 0)
+    item.box = box
+    item.label = Theme.Text(item, "", "regular", 12, "text")
+    item.label:SetPoint("LEFT", item, "LEFT", 34, 0)
+    item.items = Theme.Text(item, "", "regular", 11, "label")
+    item.items:SetPoint("RIGHT", item, "RIGHT", -8, 0)
+    return item
+end
+
+local function drawCheckbox(box, on)
+    box.fill:SetVertexColor(Theme.Color(on and "soft" or "input"))
+    if on then
+        box.check:Show()
+    else
+        box.check:Hide()
+    end
+end
+
+-- Lays the dropdown out: a heading per category, a row per list.
+function View:FillListsMenu()
+    local menu = self.menu
+    local groups = self.state:Groups()
+    local y = 6
+    local headingIndex, itemIndex = 1, 1
+    local groupIndex
+    for groupIndex = 1, #groups do
+        local group = groups[groupIndex]
+        local heading = menu.headings[headingIndex]
+        if heading == nil then
+            heading = Theme.Text(menu, "", "semibold", 11, "label")
+            menu.headings[headingIndex] = heading
+        end
+        heading:SetText(string.upper(group.name))
+        heading:ClearAllPoints()
+        heading:SetPoint("TOPLEFT", menu, "TOPLEFT", 14, -y - 8)
+        heading:Show()
+        headingIndex = headingIndex + 1
+        y = y + KitCheck.MENU_HEADING
+        local index
+        for index = 1, #group.lists do
+            local entry = group.lists[index]
+            local item = menu.items[itemIndex]
+            if item == nil then
+                item = self:MenuButton(menu)
+                item:SetScript("OnClick", function()
+                    if item.listId ~= nil then
+                        self.state:SetActive(item.listId, not item.active)
+                    end
+                end)
+                menu.items[itemIndex] = item
+            end
+            item.listId, item.active = entry.id, entry.active
+            item.label:SetText(entry.list.name)
+            local count = #entry.list.items
+            item.items:SetText(count .. (count == 1 and " item" or " items"))
+            drawCheckbox(item.box, entry.active)
+            item:ClearAllPoints()
+            item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
+            item:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
+            item:Show()
+            y = y + KitCheck.MENU_ROW
+            itemIndex = itemIndex + 1
+        end
+    end
+    local index
+    for index = headingIndex, #menu.headings do
+        menu.headings[index]:Hide()
+    end
+    for index = itemIndex, #menu.items do
+        menu.items[index].listId = nil
+        menu.items[index]:Hide()
+    end
+    if #groups > 0 then
+        menu.separator:ClearAllPoints()
+        menu.separator:SetPoint("TOPLEFT", menu, "TOPLEFT", 8, -y - 6)
+        menu.separator:SetPoint("RIGHT", menu, "RIGHT", -8, 0)
+        menu.separator:Show()
+        y = y + 12
+    else
+        menu.separator:Hide()
+    end
+    menu.newList:ClearAllPoints()
+    menu.newList:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
+    menu.newList:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
+    menu.newList.label:ClearAllPoints()
+    menu.newList.label:SetPoint("LEFT", menu.newList.plus, "RIGHT", 10, 0)
+    y = y + KitCheck.MENU_ROW + 6
+    menu:SetHeight(y)
+end
+
+function View:ToggleListsMenu()
+    if self.menu ~= nil and self.menuCatcher:IsShown() then
+        self:CloseListsMenu()
+        return
+    end
+    if self.menu == nil then
+        self:BuildListsMenu()
+    end
+    self:FillListsMenu()
+    self.menu:ClearAllPoints()
+    self.menu:SetPoint("TOPLEFT", self.listsChip, "BOTTOMLEFT", 0, -4)
+    self.menuCatcher:Show()
+end
+
+function View:CloseListsMenu()
+    if self.menuCatcher ~= nil then
+        self.menuCatcher:Hide()
+    end
 end
 
 function View:BuildSquaredAway(page)
@@ -204,11 +433,14 @@ function View:Refresh()
     end
     local summary = self.state:Summary()
     self.summary = summary
+    self:RefreshChips()
     local need = self.need
     if summary.allSet then
         need:Hide()
         self.squared:Show()
-        if #self.state.base == 0 then
+        if #summary.activeLists > 1 then
+            self.squared.body:SetText("Every item on your active lists is on target.")
+        elseif #self.state.base == 0 then
             self.squared.body:SetText("Your Base loadout is empty.\n✎ opens the editor to add what you always carry.")
         else
             self.squared.body:SetText("Every item on your Base loadout is on target.")

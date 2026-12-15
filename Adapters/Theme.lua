@@ -37,6 +37,9 @@ local Theme = {
         -- target in gold, over a limit in red.
         short = hex("5aa9f2"),
         gold = hex("d4a73a"),
+        -- The Lists chip's count badge when a list is on: gold, faint.
+        badgeGold = hex("d4a73a", 0.18),
+        badgeText = hex("e2b64a"),
         over = hex("ef5a5f"),
         -- The dashed add box's edge, and a row picked out (a duplicate).
         dashed = hex("4a535c"),
@@ -68,6 +71,8 @@ local Theme = {
         lock = MEDIA .. "Textures\\Lock",
         more = MEDIA .. "Textures\\More",
         grip = MEDIA .. "Textures\\Grip",
+        chevron = MEDIA .. "Textures\\Chevron",
+        chevronRight = MEDIA .. "Textures\\ChevronRight",
     },
     -- The minimap button's icon: one the game ships on every client.
     MINIMAP_ICON = "Interface\\Icons\\INV_Misc_Bag_10",

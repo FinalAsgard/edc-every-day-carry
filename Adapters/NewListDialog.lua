@@ -1,0 +1,245 @@
+local _, addon = ...
+
+-- The New list dialog, drawn as in the canvas (board 1c): a name, a
+-- category picked from the player's categories, a line saying where the
+-- list goes, then Cancel and Create. Create makes the list in the library,
+-- linked to this character, and hands its id to `onCreated`. Enter
+-- creates; Escape cancels. Both "New list" (My lists) and "New list…" (the
+-- Lists dropdown) open it.
+local Theme = addon.Theme
+
+local NewListDialog = {
+    WIDTH = 328,
+    PADDING = 18,
+    CHIP_HEIGHT = 28,
+    CHIP_GAP = 6,
+    MAX_NAME = 40,
+}
+addon.NewListDialog = NewListDialog
+
+local Dialog = {}
+Dialog.__index = Dialog
+
+-- options: environment, state (CarryState), characterName (function),
+-- onCreated (function(id))
+function NewListDialog.Create(options)
+    return setmetatable({
+        environment = options.environment,
+        state = options.state,
+        characterName = options.characterName or function()
+            return ""
+        end,
+        onCreated = options.onCreated or function() end,
+        chips = {},
+    }, Dialog)
+end
+
+function Dialog:CreateFrame(frameType, parent)
+    return self.environment.CreateFrame(frameType, nil, parent)
+end
+
+local function button(self, parent, label, fill, edge, width)
+    local b = self:CreateFrame("Button", parent)
+    b:SetSize(width, 34)
+    Theme.Fill(b, fill)
+    if edge ~= nil then
+        Theme.Border(b, edge)
+    end
+    b.label = Theme.Text(b, label, "semibold", 12, "text")
+    b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+    return b
+end
+
+function Dialog:Build()
+    if self.frame ~= nil then
+        return self.frame
+    end
+    local environment = self.environment
+    local pad = NewListDialog.PADDING
+    local frame = self:CreateFrame("Frame", environment.UIParent)
+    frame:SetWidth(NewListDialog.WIDTH)
+    frame:SetFrameStrata("DIALOG")
+    frame:EnableMouse(true)
+    Theme.Fill(frame, "menu")
+    Theme.Border(frame, "iconEdge")
+    frame:Hide()
+
+    local title = Theme.Text(frame, "New list", "semibold", 15, "text")
+    title:SetPoint("TOPLEFT", frame, "TOPLEFT", pad, -pad)
+
+    local nameLabel = Theme.Text(frame, "Name", "regular", 11, "muted")
+    nameLabel:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -14)
+    local box = self:CreateFrame("EditBox", frame)
+    box:SetHeight(34)
+    box:SetPoint("TOPLEFT", nameLabel, "BOTTOMLEFT", 0, -6)
+    box:SetPoint("RIGHT", frame, "RIGHT", -pad, 0)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(NewListDialog.MAX_NAME)
+    box:SetTextInsets(10, 10, 0, 0)
+    Theme.Font(box, "regular", 12, "text")
+    Theme.Fill(box, "input")
+    Theme.Border(box, "highlight")
+    box:SetScript("OnEnterPressed", function()
+        self:Submit()
+    end)
+    box:SetScript("OnEscapePressed", function()
+        self:Hide()
+    end)
+    box:SetScript("OnTextChanged", function()
+        self:Problem("")
+    end)
+    self.nameBox = box
+
+    self.problem = Theme.Text(frame, "", "regular", 11, "over")
+    self.problem:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -4)
+
+    local categoryLabel = Theme.Text(frame, "Category", "regular", 11, "muted")
+    categoryLabel:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -22)
+    local chips = self:CreateFrame("Frame", frame)
+    chips:SetPoint("TOPLEFT", categoryLabel, "BOTTOMLEFT", 0, -6)
+    chips:SetPoint("RIGHT", frame, "RIGHT", -pad, 0)
+    chips:SetHeight(NewListDialog.CHIP_HEIGHT)
+    self.chipArea = chips
+
+    self.note = Theme.Text(frame, "", "regular", 11, "label")
+    self.note:SetPoint("TOPLEFT", chips, "BOTTOMLEFT", 0, -14)
+    self.note:SetPoint("RIGHT", frame, "RIGHT", -pad, 0)
+    self.note:SetJustifyH("LEFT")
+
+    self.createButton = button(self, frame, "Create", "accent", nil, 80)
+    self.createButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -pad, pad)
+    self.createButton:SetScript("OnClick", function()
+        self:Submit()
+    end)
+    self.cancelButton = button(self, frame, "Cancel", "menu", "iconEdge", 80)
+    self.cancelButton:SetPoint("RIGHT", self.createButton, "LEFT", -8, 0)
+    self.cancelButton:SetScript("OnClick", function()
+        self:Hide()
+    end)
+
+    self.frame = frame
+    return frame
+end
+
+-- One category chip, a radio button.
+function Dialog:Chip(index)
+    local chip = self.chips[index]
+    if chip ~= nil then
+        return chip
+    end
+    chip = self:CreateFrame("Button", self.chipArea)
+    chip:SetHeight(NewListDialog.CHIP_HEIGHT)
+    chip.fill = Theme.Fill(chip, "raised")
+    chip.edges = Theme.Border(chip, "iconEdge")
+    chip.label = Theme.Text(chip, "", "regular", 12, "soft")
+    chip.label:SetPoint("CENTER", chip, "CENTER", 0, 0)
+    chip:SetScript("OnClick", function()
+        self:Select(chip.category)
+    end)
+    self.chips[index] = chip
+    return chip
+end
+
+local function chipWidth(chip, name)
+    local width = chip.label:GetStringWidth()
+    if type(width) ~= "number" or width <= 0 then
+        width = 7 * string.len(name)
+    end
+    return math.floor(width + 24)
+end
+
+-- Lays the category chips out in rows that wrap at the dialog's width.
+function Dialog:LayoutChips()
+    local categories = self.state:Categories()
+    local room = NewListDialog.WIDTH - 2 * NewListDialog.PADDING
+    local x, y = 0, 0
+    local index
+    for index = 1, #categories do
+        local chip = self:Chip(index)
+        chip.category = categories[index]
+        chip.label:SetText(categories[index])
+        local width = chipWidth(chip, categories[index])
+        if x > 0 and x + width > room then
+            x = 0
+            y = y + NewListDialog.CHIP_HEIGHT + NewListDialog.CHIP_GAP
+        end
+        chip:SetWidth(width)
+        chip:ClearAllPoints()
+        chip:SetPoint("TOPLEFT", self.chipArea, "TOPLEFT", x, -y)
+        chip:Show()
+        x = x + width + NewListDialog.CHIP_GAP
+    end
+    for index = #categories + 1, #self.chips do
+        self.chips[index].category = nil
+        self.chips[index]:Hide()
+    end
+    local height = #categories > 0 and y + NewListDialog.CHIP_HEIGHT or 0
+    self.chipArea:SetHeight(math.max(1, height))
+    -- Title, name, category and note, then the buttons.
+    self.frame:SetHeight(240 + height)
+end
+
+-- Picks a category (or nil): the chosen chip lights up.
+function Dialog:Select(category)
+    self.category = category
+    local index
+    for index = 1, #self.chips do
+        local chip = self.chips[index]
+        local on = chip.category ~= nil and chip.category == category
+        chip.fill:SetVertexColor(Theme.Color(on and "border" or "menu"))
+        local side
+        for side = 1, #chip.edges do
+            chip.edges[side]:SetVertexColor(Theme.Color(on and "label" or "iconEdge"))
+        end
+        Theme.Font(chip.label, on and "semibold" or "regular", 12, on and "text" or "soft")
+    end
+end
+
+function Dialog:Problem(text)
+    if self.problem ~= nil then
+        self.problem:SetText(text or "")
+    end
+end
+
+-- Opens the dialog, blank, over `anchor` (or the middle of the screen).
+function Dialog:Show(anchor)
+    local frame = self:Build()
+    if frame == nil then
+        return false
+    end
+    self.nameBox:SetText("")
+    self:Problem("")
+    self:LayoutChips()
+    self:Select(self.state:Categories()[1])
+    local name = self.characterName()
+    self.note:SetText("Linked to " .. ((name ~= nil and name ~= "") and name or "this character")
+        .. " and saved in your library.")
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", anchor or self.environment.UIParent, "CENTER", 0, 0)
+    frame:Show()
+    self.nameBox:SetFocus()
+    return true
+end
+
+function Dialog:Hide()
+    if self.frame ~= nil then
+        self.nameBox:ClearFocus()
+        self.frame:Hide()
+    end
+end
+
+function Dialog:IsShown()
+    return self.frame ~= nil and self.frame:IsShown() == true
+end
+
+-- Create: makes the list, or says what's missing.
+function Dialog:Submit()
+    local id, reason = self.state:CreateList(self.nameBox:GetText(), self.category)
+    if id == nil then
+        self:Problem(reason == "empty name" and "Give the list a name." or "The list couldn't be made.")
+        return nil
+    end
+    self:Hide()
+    self.onCreated(id)
+    return id
+end

@@ -40,9 +40,11 @@ Window.__index = Window
 --   model        the WindowModel
 --   version      the add-on's version text
 --   subtitle     function() -> the line under the title (the character)
---   views        optional { compact = KitCheck, base = BaseEditor }: each
---                has Build(parent) -> frame and Refresh(); the compact view
---                also has Height() and calls its onLayout when that changes
+--   views        optional { compact = KitCheck, base = BaseEditor,
+--                lists = MyLists }: each has Build(parent) -> frame and
+--                Refresh(); the compact view also has Height() and calls its
+--                onLayout when that changes; a page view with Reset() has it
+--                called when its side-panel button is clicked
 function EdcWindow.Create(options)
     local window = setmetatable({
         environment = options.environment,
@@ -723,7 +725,22 @@ end
 
 function Window:ShowPage(id)
     self.model:ShowPage(id)
+    local view = self.views[id]
+    if self.frame ~= nil and view ~= nil and type(view.Reset) == "function" then
+        view:Reset()
+    end
     self:Refresh()
+end
+
+-- Opens the window on My lists, editing list `id` (a list just made).
+function Window:EditList(id)
+    local view = self.views.lists
+    if view == nil or self:Build() == nil then
+        return false
+    end
+    self.model:ShowPage("lists")
+    view:Edit(id)
+    return self:Show()
 end
 
 -- Opens the window on its Settings page.

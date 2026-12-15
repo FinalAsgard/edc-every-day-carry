@@ -1,0 +1,437 @@
+local test = require("tests.test_helper")
+local FakeFrames = require("tests.fake_frames")
+
+local addon = test.newAddon(
+    "Core/Persistence.lua",
+    "Core/SettingsModel.lua",
+    "Core/WindowModel.lua",
+    "Core/Requirement.lua",
+    "Core/ListEditing.lua",
+    "Core/EditableList.lua",
+    "Core/CarrySummary.lua",
+    "Core/Library.lua",
+    "Core/ActiveRequirements.lua",
+    "Core/CarryState.lua",
+    "Adapters/Theme.lua",
+    "Adapters/ItemInfo.lua",
+    "Adapters/ItemTooltip.lua",
+    "Adapters/KitCheck.lua",
+    "Adapters/BaseEditor.lua",
+    "Adapters/MyLists.lua",
+    "Adapters/NewListDialog.lua",
+    "Adapters/EdcWindow.lua"
+)
+
+local NAMES = { [100] = "Morning Glory Dew", [200] = "Major Healing Potion", [300] = "Elixir of the Mongoose" }
+
+local function carry(itemID, count)
+    return { itemID = itemID, mode = "carry", count = count, allowExtras = false, anyRank = false }
+end
+
+-- The window with every view, as EveryDayCarry.lua builds it, over a saved
+-- database with one character, "aria".
+local function newWorld(base)
+    local timers = {}
+    local cursor = {}
+    local environment = FakeFrames.install({
+        GetCursorInfo = function()
+            if cursor.item ~= nil then
+                return "item", cursor.item
+            end
+        end,
+        ClearCursor = function()
+            cursor.item = nil
+        end,
+        C_Item = {
+            GetItemInfo = function(itemID)
+                return NAMES[itemID] or ("Thing " .. tostring(itemID)), nil, 1, 1, 1, "", "", 20, "", "icon"
+            end,
+            GetItemInfoInstant = function(value)
+                if type(value) == "number" then
+                    return value
+                end
+            end,
+            RequestLoadItemDataByID = function() end,
+        },
+        C_Timer = {
+            After = function(_, callback)
+                table.insert(timers, callback)
+            end,
+        },
+    })
+    local database = addon.Persistence.NewDatabase()
+    database.characters.aria = addon.Persistence.NewCharacter("Aria")
+    database.characters.aria.baseList = base or {}
+    local library = addon.Library.Create(database)
+    local itemInfo = addon.ItemInfo.Create(environment)
+    local state = addon.CarryState.Create({
+        base = database.characters.aria.baseList,
+        nameOf = function(itemID)
+            return itemInfo:Name(itemID)
+        end,
+        library = library,
+        characterKey = "aria",
+    })
+    local world = { environment = environment, database = database, library = library, state = state,
+        timers = timers, cursor = cursor, newListOpened = 0 }
+    local window
+    world.dialog = addon.NewListDialog.Create({
+        environment = environment,
+        state = state,
+        characterName = function()
+            return "Aria"
+        end,
+        onCreated = function(id)
+            window:EditList(id)
+        end,
+    })
+    local function openNewList()
+        world.newListOpened = world.newListOpened + 1
+        world.dialog:Show(window.frame)
+    end
+    world.kitCheck = addon.KitCheck.Create({ environment = environment, state = state, itemInfo = itemInfo,
+        onNewList = openNewList })
+    world.lists = addon.MyLists.Create({ environment = environment, state = state, itemInfo = itemInfo,
+        onNewList = openNewList })
+    window = addon.EdcWindow.Create({
+        environment = environment,
+        settings = addon.SettingsModel.Create({}),
+        model = addon.WindowModel.Create(),
+        version = "1.0",
+        views = {
+            compact = world.kitCheck,
+            base = addon.BaseEditor.Create({ environment = environment, state = state, itemInfo = itemInfo }),
+            lists = world.lists,
+        },
+    })
+    world.window = window
+    return world
+end
+
+local function texts(world, frame)
+    return table.concat(FakeFrames.visibleTexts(world.environment, frame or world.window.frame), "\n")
+end
+
+local function click(frame, mouseButton)
+    frame.scripts.OnClick(frame, mouseButton or "LeftButton")
+end
+
+-- A list made straight in the library, with items, for the views to show.
+local function makeList(world, name, category, items, active)
+    local id = world.library:CreateList(name, "aria", category)
+    local index
+    for index = 1, #(items or {}) do
+        table.insert(world.database.lists[id].items, items[index])
+    end
+    if active then
+        world.library:SetActive("aria", id, true)
+    end
+    world.state:Changed()
+    return id
+end
+
+local function menuEntry(world, label)
+    local menu = world.kitCheck.menu
+    local index
+    for index = 1, #menu.items do
+        local item = menu.items[index]
+        if item:IsVisible() and item.label.text == label then
+            return item
+        end
+    end
+    error("no dropdown entry " .. label)
+end
+
+test.test("the Lists chip shows a gray 0 with no lists on", function()
+    local world = newWorld()
+    world.window:Show()
+
+    local badge = world.kitCheck.listsChip.badge
+    test.assertEqual("0", badge.count.text)
+    test.assertEqual(addon.Theme.COLORS.raised[1], badge.fill.color[1])
+    test.assertEqual("", world.kitCheck.activeNames.text)
+    test.assertContains(texts(world), "Base")
+    test.assertContains(texts(world), "Lists")
+end)
+
+test.test("with lists on the badge turns gold and their names show beside it", function()
+    local world = newWorld()
+    makeList(world, "Molten Core", "Raid", {}, true)
+    makeList(world, "Healer", "Role", {}, true)
+    makeList(world, "Tank", "Role", {}, false)
+    world.window:Show()
+
+    local badge = world.kitCheck.listsChip.badge
+    test.assertEqual("2", badge.count.text)
+    test.assertEqual(addon.Theme.COLORS.badgeGold[1], badge.fill.color[1])
+    test.assertEqual("Healer · Molten Core", world.kitCheck.activeNames.text)
+end)
+
+test.test("the dropdown lists the character's lists under category headings, with checkboxes", function()
+    local world = newWorld()
+    makeList(world, "Molten Core", "Raid", { carry(100, 1) }, true)
+    makeList(world, "Healer", "Role", { carry(100, 1), carry(200, 5) })
+    makeList(world, "Odds", nil)
+    world.window:Show()
+
+    click(world.kitCheck.listsChip)
+
+    local shown = texts(world, world.kitCheck.menu)
+    test.assertContains(shown, "ROLE")
+    test.assertContains(shown, "RAID")
+    test.assertContains(shown, "UNCATEGORIZED")
+    test.assertEqual(nil, string.find(shown, "DUNGEON", 1, true), "empty categories are hidden")
+    test.assertContains(shown, "2 items")
+    test.assertContains(shown, "New list…")
+    test.assertTrue(menuEntry(world, "Molten Core").box.check:IsShown())
+    test.assertFalse(menuEntry(world, "Healer").box.check:IsShown())
+    -- Role comes before Raid, and Uncategorized last.
+    local role = menuEntry(world, "Healer").points[1][5]
+    local raid = menuEntry(world, "Molten Core").points[1][5]
+    local odds = menuEntry(world, "Odds").points[1][5]
+    test.assertTrue(role > raid and raid > odds, "rows follow the category order")
+end)
+
+test.test("a checkbox switches a list on and off, saved per character, and the menu stays open", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "Role", { carry(200, 5) })
+    world.window:Show()
+    click(world.kitCheck.listsChip)
+
+    click(menuEntry(world, "Healer"))
+
+    test.assertTrue(world.database.characters.aria.activeLists[id])
+    test.assertTrue(world.kitCheck.menuCatcher:IsShown())
+    test.assertTrue(menuEntry(world, "Healer").box.check:IsShown())
+    test.assertEqual("1", world.kitCheck.listsChip.badge.count.text)
+    test.assertContains(texts(world), "Major Healing Potion", "the Kit check takes the list in at once")
+    test.assertContains(texts(world), "Healer", "the row names the deciding list")
+
+    click(menuEntry(world, "Healer"))
+    test.assertEqual(nil, world.database.characters.aria.activeLists[id])
+    click(world.kitCheck.menuCatcher)
+    test.assertFalse(world.kitCheck.menuCatcher:IsShown(), "clicking elsewhere closes it")
+end)
+
+test.test("New list… in the dropdown closes it and opens the New list dialog", function()
+    local world = newWorld()
+    world.window:Show()
+    click(world.kitCheck.listsChip)
+
+    click(world.kitCheck.menu.newList)
+
+    test.assertFalse(world.kitCheck.menuCatcher:IsShown())
+    test.assertEqual(1, world.newListOpened)
+    test.assertTrue(world.dialog:IsShown())
+    local shown = texts(world, world.dialog.frame)
+    test.assertContains(shown, "New list")
+    test.assertContains(shown, "Name")
+    test.assertContains(shown, "Category")
+    test.assertContains(shown, "Professions")
+    test.assertContains(shown, "Linked to Aria and saved in your library.")
+end)
+
+test.test("the dialog creates the list in the chosen category, linked here, and opens it", function()
+    local world = newWorld()
+    world.window:Show()
+    world.dialog:Show(world.window.frame)
+    test.assertEqual("Role", world.dialog.category, "the first category starts picked")
+
+    local box = world.dialog.nameBox
+    box:SetText("Blackwing Lair")
+    local raid
+    local index
+    for index = 1, #world.dialog.chips do
+        if world.dialog.chips[index].category == "Raid" then
+            raid = world.dialog.chips[index]
+        end
+    end
+    click(raid)
+    box.scripts.OnEnterPressed(box)
+
+    test.assertFalse(world.dialog:IsShown())
+    local linked = world.library:Linked("aria")
+    test.assertEqual(1, #linked)
+    test.assertEqual("Blackwing Lair", linked[1].list.name)
+    test.assertEqual("Raid", linked[1].list.category)
+    test.assertTrue(world.window.model:IsExpanded())
+    test.assertEqual("lists", world.window.model.page)
+    test.assertEqual(linked[1].id, world.lists.editing, "the new list opens in the editor")
+    test.assertContains(texts(world), "Blackwing Lair")
+    test.assertContains(texts(world), "Raid · off")
+end)
+
+test.test("the dialog refuses an empty name and Cancel makes nothing", function()
+    local world = newWorld()
+    world.window:Show()
+    world.dialog:Show(world.window.frame)
+
+    world.dialog.nameBox:SetText("   ")
+    click(world.dialog.createButton)
+    test.assertTrue(world.dialog:IsShown())
+    test.assertContains(texts(world, world.dialog.frame), "Give the list a name.")
+
+    click(world.dialog.cancelButton)
+    test.assertFalse(world.dialog:IsShown())
+    test.assertEqual(nil, next(world.database.lists))
+end)
+
+local function openMyLists(world)
+    world.window:Show()
+    world.window:ShowPage("lists")
+end
+
+test.test("the side panel shows Base loadout, My lists and Library, then Settings and the version", function()
+    local world = newWorld()
+    openMyLists(world)
+
+    local shown = texts(world)
+    test.assertContains(shown, "Base loadout")
+    test.assertContains(shown, "My lists")
+    test.assertContains(shown, "Library")
+    test.assertContains(shown, "Settings")
+    test.assertContains(shown, "v1.0")
+end)
+
+test.test("My lists groups the lists by category, each with its item count and a switch", function()
+    local world = newWorld()
+    makeList(world, "Molten Core", "Raid", { carry(100, 1), carry(200, 1), carry(300, 1) }, true)
+    makeList(world, "Healer", "Role", { carry(200, 5) })
+    openMyLists(world)
+
+    local shown = texts(world)
+    test.assertContains(shown, "1 of 2 on")
+    test.assertContains(shown, "ROLE")
+    test.assertContains(shown, "RAID")
+    test.assertContains(shown, "3 items")
+    test.assertContains(shown, "1 item")
+    test.assertContains(shown, "Click a list to edit its items.")
+    test.assertEqual("Healer", world.lists.rows[1].name.text)
+    test.assertFalse(world.lists.rows[1].switch.on)
+    test.assertTrue(world.lists.rows[2].switch.on)
+end)
+
+test.test("a list's switch turns it on and off, and the Kit check follows", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "Role", { carry(200, 5) })
+    openMyLists(world)
+
+    click(world.lists.rows[1].switch)
+    test.assertTrue(world.library:IsActive("aria", id))
+    test.assertTrue(world.lists.rows[1].switch.on)
+    test.assertEqual("1", world.kitCheck.listsChip.badge.count.text)
+
+    click(world.lists.rows[1].switch)
+    test.assertFalse(world.library:IsActive("aria", id))
+end)
+
+test.test("with no lists, My lists says how to start, and New list opens the dialog", function()
+    local world = newWorld()
+    openMyLists(world)
+
+    test.assertContains(texts(world), "No lists yet.")
+    click(world.lists.newButton)
+    test.assertEqual(1, world.newListOpened)
+end)
+
+local function typeIn(editor, text)
+    local box = editor.addBox
+    box:SetFocus()
+    box:SetText(text)
+    box.scripts.OnEnterPressed(box)
+end
+
+local function chooseMenu(editor, label)
+    local index
+    for index = 1, #editor.menu.items do
+        local item = editor.menu.items[index]
+        if item:IsVisible() and item.label.text == label then
+            click(item)
+            return
+        end
+    end
+    error("no menu item " .. label)
+end
+
+test.test("clicking a list opens it in the full editor, and ‹ goes back", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "Role")
+    openMyLists(world)
+
+    click(world.lists.rows[1])
+    local editor = world.lists.editor
+    test.assertEqual(id, world.lists.editing)
+    test.assertContains(texts(world), "Healer")
+    test.assertContains(texts(world), "Role · off")
+    test.assertContains(texts(world), "Nothing yet. Add what this list needs on top of your Base loadout.")
+
+    -- Add, count, mode, extras, replace with Undo, remove: the base list's
+    -- whole row feature set.
+    typeIn(editor, "200")
+    typeIn(editor, "300")
+    local items = world.database.lists[id].items
+    test.assertEqual(2, #items)
+    editor.rows[1].countBox:SetFocus()
+    editor.rows[1].countBox:SetText("5")
+    editor.rows[1].countBox:ClearFocus()
+    test.assertEqual(5, items[1].count)
+    editor.rows[1].scripts.OnMouseUp(editor.rows[1], "RightButton")
+    chooseMenu(editor, "Allow extras")
+    test.assertTrue(items[1].allowExtras)
+    editor.rows[2].scripts.OnMouseUp(editor.rows[2], "RightButton")
+    chooseMenu(editor, "Move to Limit")
+    test.assertEqual("limit", items[2].mode)
+    world.cursor.item = 100
+    editor.rows[1].scripts.OnReceiveDrag(editor.rows[1])
+    test.assertEqual(100, items[1].itemID)
+    click(editor.notice.undo)
+    test.assertEqual(200, items[1].itemID)
+    click(editor.rows[1].removeButton)
+    test.assertEqual(1, #items)
+    typeIn(editor, "300")
+    test.assertContains(texts(world), "Already on Healer.")
+    test.assertEqual(0, #world.database.characters.aria.baseList, "the base list is untouched")
+
+    click(editor.backButton)
+    test.assertEqual(nil, world.lists.editing)
+    test.assertContains(texts(world), "1 item")
+end)
+
+test.test("editing an active list updates the Kit check, naming the list", function()
+    local world = newWorld()
+    local id = makeList(world, "Molten Core", "Raid", {}, true)
+    world.window:EditList(id)
+
+    typeIn(world.lists.editor, "300")
+    world.window:Close()
+
+    local shown = texts(world)
+    test.assertContains(shown, "Elixir of the Mongoose")
+    test.assertContains(shown, "Molten Core")
+end)
+
+test.test("switching lists saves a count being typed to the list it belongs to", function()
+    local world = newWorld()
+    local first = makeList(world, "Healer", "Role", { carry(200, 5) })
+    local second = makeList(world, "Tank", "Role", { carry(200, 1) })
+    world.window:EditList(first)
+
+    local box = world.lists.editor.rows[1].countBox
+    box:SetFocus()
+    box:SetText("9")
+    world.lists:Edit(second)
+
+    test.assertEqual(9, world.database.lists[first].items[1].count)
+    test.assertEqual(1, world.database.lists[second].items[1].count)
+end)
+
+test.test("the side panel's My lists button goes back to the overview", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "Role")
+    world.window:EditList(id)
+
+    click(world.window.navButtons.lists)
+
+    test.assertEqual(nil, world.lists.editing)
+    test.assertTrue(world.lists.overview:IsShown())
+end)

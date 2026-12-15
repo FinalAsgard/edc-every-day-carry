@@ -87,24 +87,46 @@ then
 end
 
 -- Builds what needs saved settings, once.
-local function startInterface(database, character)
+local function startInterface(database, characterKey, character)
     local characterName = character.displayName
     local settings = addon.SettingsModel.Create(database.settings)
     addon.settings = settings
 
-    -- The carry check: this character's base list against the bags.
+    -- The carry check: this character's base list and active modifier lists
+    -- against the bags.
     local itemInfo = addon.ItemInfo.Create(environment)
+    local library = addon.Library.Create(database)
     local carry = addon.CarryState.Create({
         base = character.baseList,
         nameOf = function(itemID)
             return itemInfo:Name(itemID)
         end,
+        library = library,
+        characterKey = characterKey,
     })
     local scanner = addon.BagScanner.Create(environment)
     scanner:OnChange(function(counts)
         carry:SetCounts(counts)
     end)
-    addon.itemInfo, addon.carry, addon.bagScanner = itemInfo, carry, scanner
+    addon.itemInfo, addon.carry, addon.bagScanner, addon.library = itemInfo, carry, scanner, library
+
+    local function getCharacterName()
+        return characterName
+    end
+    -- "New list" (My lists) and "New list…" (the Lists dropdown) share one
+    -- dialog; a new list opens in the editor.
+    local newListDialog = addon.NewListDialog.Create({
+        environment = environment,
+        state = carry,
+        characterName = getCharacterName,
+        onCreated = function(id)
+            window:EditList(id)
+        end,
+    })
+    local function openNewList()
+        newListDialog:Show(window.frame)
+    end
+    addon.newListDialog = newListDialog
 
     window = addon.EdcWindow.Create({
         environment = environment,
@@ -115,14 +137,23 @@ local function startInterface(database, character)
             return characterName
         end,
         views = {
-            compact = addon.KitCheck.Create({ environment = environment, state = carry, itemInfo = itemInfo }),
+            compact = addon.KitCheck.Create({
+                environment = environment,
+                state = carry,
+                itemInfo = itemInfo,
+                onNewList = openNewList,
+            }),
             base = addon.BaseEditor.Create({
                 environment = environment,
                 state = carry,
                 itemInfo = itemInfo,
-                characterName = function()
-                    return characterName
-                end,
+                characterName = getCharacterName,
+            }),
+            lists = addon.MyLists.Create({
+                environment = environment,
+                state = carry,
+                itemInfo = itemInfo,
+                onNewList = openNewList,
             }),
         },
     })
@@ -155,7 +186,7 @@ local lifecycle = addon.Lifecycle.Create(client, function()
 
     local character = persistence:RecordCharacter(key, displayName, client:GetPlayerClass(), client:GetTime())
     addon.characterKey = key
-    startInterface(persistence:GetDatabase(), character)
+    startInterface(persistence:GetDatabase(), key, character)
     return true
 end)
 addon.lifecycle = lifecycle

@@ -40,6 +40,7 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 - **Modifier lists**: these live in an **account-wide library** and are **linked** to characters, not copied. Editing a list changes it for every character that links it.
 - **Categories**: player-managed and account-wide. Defaults: **Role**, **Dungeon**, **Raid**, **Professions**, **Other**. Added, renamed and deleted in Settings. A list's category is chosen when it's created ("New list" asks for name and category, with "+ New category") and can be changed later. Deleting a category moves its lists to **Uncategorized**, shown last.
 - The expanded view's side panel: **Base loadout**, **My lists**, **Library**, then **Settings** and the add-on version at the bottom. **My lists** shows this character's lists grouped by category with on/off switches, "New list" and "Add existing". A list's right-click menu offers Rename, Change category and Unlink. The library browser can be filtered by category.
+- A new list starts **off**, linked to the character that made it, and opens in the editor so it can be filled in.
 - Modifiers are toggled on and off per character and **stay on until turned off**. The window always shows which are active.
 - **Unlink** removes a list from this character only, and is the default action in the editor.
 - **Delete** lives in the library browser. It asks for confirmation and names every character that uses the list, then removes it everywhere.

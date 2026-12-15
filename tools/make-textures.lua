@@ -204,3 +204,15 @@ icon("Grip.tga", 32, {
     lines = { { 21, 9, 9, 21 }, { 21, 14, 14, 21 }, { 21, 19, 19, 21 } },
 })
 
+
+-- The Lists chip's dropdown arrow.
+icon("Chevron.tga", 32, {
+    stroke = 2.6,
+    lines = { { 6, 9, 12, 15, 18, 9 } },
+})
+
+-- A My lists row: click through to edit the list.
+icon("ChevronRight.tga", 32, {
+    stroke = 2.2,
+    lines = { { 9, 5, 16, 12, 9, 19 } },
+})
