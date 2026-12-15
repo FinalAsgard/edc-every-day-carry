@@ -149,18 +149,25 @@ icon("Pencil.tga", 32, {
     lines = { { 4, 20, 8, 20, 19, 9, 15, 5, 4, 16, 4, 20 }, { 13.5, 6.5, 17.5, 10.5 } },
 })
 
--- ⚙ Settings.
-icon("Gear.tga", 32, {
-    stroke = 2,
-    rings = { { 12, 12, 3 } },
-    lines = {
-        { 12, 2, 12, 5 }, { 12, 19, 12, 22 }, { 2, 12, 5, 12 }, { 19, 12, 22, 12 },
-        { 4.9, 4.9, 7, 7 }, { 17, 17, 19.1, 19.1 }, { 4.9, 19.1, 7, 17 }, { 17, 7, 19.1, 4.9 },
-    },
-})
+-- ⚙ Settings: a filled cog with eight square teeth and a center hole.
+write("Gear.tga", 64, 64, function(x, y)
+    local gx, gy = x / 64 * 24 - 12, y / 64 * 24 - 12
+    local radius = math.sqrt(gx * gx + gy * gy)
+    local angle = math.atan2(gy, gx) % (math.pi / 4)
+    local onTooth = math.abs(angle - math.pi / 8) <= math.pi / 13
+    return radius >= 3.2 and radius <= (onTooth and 10.5 or 8)
+end)
 
 -- ✕ Close.
 icon("Close.tga", 32, {
     stroke = 2.2,
     lines = { { 6, 6, 18, 18 }, { 18, 6, 6, 18 } },
 })
+
+-- The window's bottom-right corner: drag it to resize. Three short
+-- diagonal strokes.
+icon("Grip.tga", 32, {
+    stroke = 1.8,
+    lines = { { 21, 9, 9, 21 }, { 21, 14, 14, 21 }, { 21, 19, 19, 21 } },
+})
+

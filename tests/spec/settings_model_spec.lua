@@ -55,11 +55,11 @@ test.test("a saved scale out of range is clamped", function()
     test.assertEqual(0.7, SettingsModel.Create({ windowScale = 0.1 }):Get("windowScale"))
 end)
 
-test.test("setting the scale clamps and rounds to the slider's steps", function()
+test.test("setting the scale clamps and rounds to hundredths", function()
     local model = SettingsModel.Create({})
 
-    test.assertTrue(model:Set("windowScale", 1.12))
-    test.assertEqual(1.1, model:Get("windowScale"))
+    test.assertTrue(model:Set("windowScale", 1.123))
+    test.assertEqual(1.12, model:Get("windowScale"))
     model:Set("windowScale", 3)
     test.assertEqual(1.5, model:Get("windowScale"))
     model:Set("windowScale", -1)
@@ -124,7 +124,7 @@ test.test("the settings page lists each section's settings in order", function()
 
     test.assertEqual(
         "Kit check: buttonInRestedAreas,openWhenShort,soundOnAutoOpen | Bags: bagOutlines,cornerMarkers | " ..
-            "Window: minimapShown,locked,windowScale",
+            "Window: minimapShown,locked",
         table.concat(names, " | ")
     )
 end)

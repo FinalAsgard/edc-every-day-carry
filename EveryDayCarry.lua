@@ -46,6 +46,7 @@ local function whenReady(action)
     end
 end
 
+-- /edc and the minimap button always open on the Kit check.
 local toggleWindow = whenReady(function()
     window:Toggle()
 end)
@@ -74,7 +75,7 @@ router:Register("probe", "report what this client offers (read-only)", function(
     for index = 1, #lines do
         print(lines[index])
     end
-end)
+end, { hidden = true })
 addon.router = router
 
 if not client:RegisterSlashCommand(addon.Identity.slashCommand, addon.Identity.slashAlias,

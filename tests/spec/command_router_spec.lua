@@ -92,3 +92,21 @@ test.test("unusable registrations are refused", function()
     test.assertFalse(router:Register("", "x", function() end))
     test.assertFalse(router:Register("x", "x", nil))
 end)
+
+test.test("hidden commands run but stay out of help", function()
+    local messages = {}
+    local router = addon.CommandRouter.Create(function(message)
+        table.insert(messages, message)
+    end)
+    local ran = false
+    router:Register("open", "open it", function() end)
+    router:Register("probe", "secret", function()
+        ran = true
+    end, { hidden = true })
+
+    local help = table.concat(router:HelpLines(), "\n")
+    test.assertContains(help, "open it")
+    test.assertEqual(nil, string.find(help, "probe", 1, true))
+    test.assertTrue(router:Execute("probe"))
+    test.assertTrue(ran)
+end)

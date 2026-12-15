@@ -103,7 +103,7 @@ test.test("the gear opens the Settings page, which edits the settings", function
     local shown = texts(window, environment)
     test.assertContains(shown, "Button in rested areas")
     test.assertContains(shown, "Minimap button")
-    test.assertContains(shown, "100%")
+    test.assertEqual(nil, string.find(shown, "Scale", 1, true), "no scale slider: the corner grip resizes")
 
     click(window.switches.bagOutlines)
     test.assertFalse(settings:Get("bagOutlines"))
@@ -124,20 +124,69 @@ test.test("the side panel switches pages", function()
     test.assertFalse(window.navButtons.settings.fill.shown)
 end)
 
-test.test("the scale slider sets the scale and the window keeps its icon's spot", function()
-    local window, _, settings = newWindow({ windowPosition = { x = 300, y = 500 } })
-    window:OpenSettings()
+-- Shows the window with its top-left at (100, 400) in frame units, so the
+-- icon sits at ((100 + 30) * scale, (400 - 30) * scale).
+local function placed(saved)
+    local window, environment, settings = newWindow(saved)
+    window:Show()
+    window.frame.left, window.frame.top = 100, 400
+    return window, environment, settings
+end
 
-    window.scaleSlider.scripts.OnValueChanged(window.scaleSlider, 125, true)
+test.test("dragging the bottom-right corner scales the window around its icon", function()
+    local window, environment, settings = placed()
+    -- The corner is 350 across and 270 down from the icon (380 x 300 frame).
+    environment.GetCursorPosition = function()
+        return 130 + 350 * 1.2, 370 - 270 * 1.2
+    end
 
-    test.assertEqual(1.25, settings:Get("windowScale"))
-    test.assertEqual(1.25, window.frame.scale)
-    test.assertEqual("125%", window.scaleSlider.readout.text)
+    window.resizeGrip.scripts.OnMouseDown(window.resizeGrip, "LeftButton")
+    test.assertEqual(130, settings:Get("windowPosition").x, "the icon's spot is pinned")
+    test.assertEqual(370, settings:Get("windowPosition").y)
+    window.resizeGrip.scripts.OnUpdate(window.resizeGrip, 0.016)
+
+    test.assertEqual(1.2, settings:Get("windowScale"))
+    test.assertEqual(1.2, window.frame.scale)
     local point = window.frame.points[1]
-    test.assertEqual("TOPLEFT", point[1])
-    test.assertEqual("BOTTOMLEFT", point[3])
-    test.assertEqual(300 / 1.25 - 30, point[4])
-    test.assertEqual(500 / 1.25 + 30, point[5])
+    test.assertEqual(130 / 1.2 - 30, point[4])
+    test.assertEqual(370 / 1.2 + 30, point[5])
+
+    window.resizeGrip.scripts.OnMouseUp(window.resizeGrip, "LeftButton")
+    test.assertEqual(nil, window.resizeGrip.scripts.OnUpdate)
+end)
+
+test.test("the corner grip stays within the scale limits", function()
+    local window, environment, settings = placed()
+    environment.GetCursorPosition = function()
+        return 5000, -5000
+    end
+    window.resizeGrip.scripts.OnMouseDown(window.resizeGrip, "LeftButton")
+    window.resizeGrip.scripts.OnMouseUp(window.resizeGrip, "LeftButton")
+    test.assertEqual(1.5, settings:Get("windowScale"))
+
+    environment.GetCursorPosition = function()
+        return 0, 1000
+    end
+    window.resizeGrip.scripts.OnMouseDown(window.resizeGrip, "LeftButton")
+    window.resizeGrip.scripts.OnMouseUp(window.resizeGrip, "LeftButton")
+    test.assertEqual(0.7, settings:Get("windowScale"))
+end)
+
+test.test("a locked window can't be resized, and hiding it ends a resize", function()
+    local window, environment, settings = placed({ locked = true })
+    environment.GetCursorPosition = function()
+        return 130 + 350 * 1.2, 370 - 270 * 1.2
+    end
+    window.resizeGrip.scripts.OnMouseDown(window.resizeGrip, "LeftButton")
+    test.assertEqual(nil, window.resizeGrip.scripts.OnUpdate)
+    test.assertEqual(1, settings:Get("windowScale"))
+
+    settings:Set("locked", false)
+    window.resizeGrip.scripts.OnMouseDown(window.resizeGrip, "LeftButton")
+    window:Hide()
+    window.frame.scripts.OnHide(window.frame)
+    test.assertEqual(nil, window.resizeGrip.scripts.OnUpdate)
+    test.assertFalse(window.resizing)
 end)
 
 test.test("dragging saves the icon's spot", function()
@@ -207,4 +256,34 @@ test.test("a client without frames can't open the window, without errors", funct
 
     test.assertFalse(window:Show())
     test.assertFalse(window:IsShown())
+end)
+
+test.test("the crosshair icon steps down: Settings to the Kit check, then folded away", function()
+    local window, environment = newWindow()
+    window:OpenSettings()
+    test.assertTrue(window.expanded:IsVisible())
+
+    click(window.icon)
+    test.assertTrue(window:IsShown())
+    test.assertFalse(window.expanded:IsVisible())
+    test.assertContains(window.title.text, "KIT CHECK")
+    test.assertEqual(380, window.frame.width)
+
+    click(window.icon)
+    test.assertFalse(window:IsShown())
+end)
+
+test.test("opening with the toggle always shows the Kit check", function()
+    local window = newWindow()
+    window:OpenSettings()
+    window:Hide()
+
+    test.assertTrue(window:Toggle())
+    test.assertFalse(window.expanded:IsVisible())
+    test.assertContains(window.title.text, "KIT CHECK")
+
+    window:ToggleView()
+    window:Hide()
+    window:Toggle()
+    test.assertFalse(window.expanded:IsVisible(), "an expanded editor also reopens compact")
 end)

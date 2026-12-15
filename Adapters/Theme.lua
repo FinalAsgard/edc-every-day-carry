@@ -50,6 +50,7 @@ local Theme = {
         pencil = MEDIA .. "Textures\\Pencil",
         gear = MEDIA .. "Textures\\Gear",
         close = MEDIA .. "Textures\\Close",
+        grip = MEDIA .. "Textures\\Grip",
     },
     -- The minimap button's icon: one the game ships on every client.
     MINIMAP_ICON = "Interface\\Icons\\INV_Misc_Bag_10",

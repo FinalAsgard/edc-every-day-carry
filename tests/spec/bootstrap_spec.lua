@@ -334,7 +334,7 @@ test.test("/edc help lists the commands and the version", function()
     test.assertContains(help, "  /edc - open or close the window")
     test.assertContains(help, "  /edc help - list the commands")
     test.assertContains(help, "  /edc settings - open the settings")
-    test.assertContains(help, "  /edc probe - report what this client offers (read-only)")
+    test.assertEqual(nil, string.find(help, "probe", 1, true), "probes are for testing, not for players")
     test.assertContains(help, "Version @project-version@ on WoW Forever.")
 end)
 

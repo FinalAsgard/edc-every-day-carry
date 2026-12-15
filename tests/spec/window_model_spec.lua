@@ -68,3 +68,11 @@ test.test("the frame sits up and to the left of the icon", function()
     test.assertEqual(300 - WindowModel.ICON_X, left)
     test.assertEqual(500 + WindowModel.ICON_Y, top)
 end)
+
+test.test("the corner's scale comes from the cursor's distance to the icon", function()
+    local spot = { x = 100, y = 500 }
+    -- 380 x 300 frame: the corner is 350 across and 270 down from the icon.
+    test.assertEqual(1, WindowModel.ScaleForCorner(spot, 450, 230, 380, 300))
+    test.assertEqual(2, WindowModel.ScaleForCorner(spot, 800, 230, 380, 300), "the farther direction wins")
+    test.assertEqual(2, WindowModel.ScaleForCorner(spot, 450, -40, 380, 300))
+end)
