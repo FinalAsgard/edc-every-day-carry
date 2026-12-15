@@ -302,3 +302,67 @@ function Store:DeleteList(id)
     self.database.lists[id] = nil
     return users
 end
+
+-- Renames list `id` (trimmed); the id stays, so every character sees the new
+-- name. Returns true, or nil and "unknown list" or "empty name".
+function Store:RenameList(id, name)
+    local list = self:Get(id)
+    if list == nil then
+        return nil, "unknown list"
+    end
+    name = trim(name)
+    if name == "" then
+        return nil, "empty name"
+    end
+    list.name = name
+    return true
+end
+
+-- Moves list `id` to category `categoryId` (nil or Uncategorized: none), on
+-- every character. Returns true, or nil and "unknown list" or "unknown
+-- category".
+function Store:SetCategory(id, categoryId)
+    local list = self:Get(id)
+    if list == nil then
+        return nil, "unknown list"
+    end
+    if categoryId == Library.UNCATEGORIZED_ID then
+        categoryId = nil
+    end
+    if categoryId ~= nil and self:Category(categoryId) == nil then
+        return nil, "unknown category"
+    end
+    list.categoryId = categoryId
+    return true
+end
+
+-- Every saved character: {key, name}, by name.
+function Store:Characters()
+    local characters = {}
+    local key, character
+    for key, character in pairs(self.database.characters) do
+        table.insert(characters, { key = key, name = character.displayName or key })
+    end
+    table.sort(characters, function(a, b)
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.key < b.key
+    end)
+    return characters
+end
+
+-- Forgets character `characterKey`: its data, links and on/off states go,
+-- so it leaves every list's users. Its lists stay in the library. The
+-- character playing now (`currentKey`) can't be forgotten. Returns true, or
+-- nil and "current character" or "unknown character".
+function Store:ForgetCharacter(characterKey, currentKey)
+    if characterKey == currentKey then
+        return nil, "current character"
+    end
+    if self:Character(characterKey) == nil then
+        return nil, "unknown character"
+    end
+    self.database.characters[characterKey] = nil
+    return true
+end

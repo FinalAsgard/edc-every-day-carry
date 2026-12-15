@@ -234,3 +234,49 @@ function State:DeleteList(id)
     end
     return users, reason
 end
+
+function State:RenameList(id, name)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local ok, reason = self.library:RenameList(id, name)
+    if ok then
+        self:Changed()
+    end
+    return ok, reason
+end
+
+function State:SetCategory(id, categoryId)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local ok, reason = self.library:SetCategory(id, categoryId)
+    if ok then
+        self:Changed()
+    end
+    return ok, reason
+end
+
+-- Every saved character, with `current` marking the one playing now.
+function State:Characters()
+    if self.library == nil then
+        return {}
+    end
+    local characters = self.library:Characters()
+    local index
+    for index = 1, #characters do
+        characters[index].current = characters[index].key == self.characterKey
+    end
+    return characters
+end
+
+function State:ForgetCharacter(key)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local ok, reason = self.library:ForgetCharacter(key, self.characterKey)
+    if ok then
+        self:Changed()
+    end
+    return ok, reason
+end

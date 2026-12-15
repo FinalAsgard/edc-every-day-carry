@@ -294,3 +294,60 @@ test.test("delete removes a list everywhere and returns who used it", function()
     test.assertEqual(nil, database.characters.bryn.activeLists[id])
     test.assertEqual("unknown list", select(2, library:DeleteList(id)))
 end)
+
+test.test("rename keeps the id and shows the new name on every character", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    local id = library:CreateList("Molten Core", "aria", "cat3")
+    library:Link("bryn", id)
+
+    test.assertTrue(library:RenameList(id, "  MC farm  "))
+
+    test.assertEqual("MC farm", database.lists[id].name)
+    test.assertEqual("MC farm", library:Linked("bryn")[1].list.name)
+    test.assertEqual(id, library:Linked("bryn")[1].id)
+    test.assertEqual("empty name", select(2, library:RenameList(id, "   ")))
+    test.assertEqual("MC farm", database.lists[id].name)
+    test.assertEqual("unknown list", select(2, library:RenameList("list99", "X")))
+end)
+
+test.test("change category applies everywhere; Uncategorized clears it", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    local id = library:CreateList("Molten Core", "aria", "cat3")
+    library:Link("bryn", id)
+
+    test.assertTrue(library:SetCategory(id, "cat2"))
+    test.assertEqual("Dungeon", library:Groups("bryn")[1].name)
+    test.assertTrue(library:SetCategory(id, addon.Library.UNCATEGORIZED_ID))
+    test.assertEqual(nil, database.lists[id].categoryId)
+    test.assertEqual("unknown category", select(2, library:SetCategory(id, "cat99")))
+    test.assertEqual("unknown list", select(2, library:SetCategory("list99", "cat1")))
+end)
+
+test.test("a list nobody uses is kept, shown as not used, and can be used again", function()
+    local library, database = newLibrary({ "aria" })
+    local id = library:CreateList("Molten Core", "aria", "cat3")
+    library:Unlink("aria", id)
+
+    test.assertEqual(0, #library:UsedBy(id))
+    test.assertEqual("Molten Core", library:All()[1].list.name)
+    test.assertTrue(library:Link("aria", id))
+    test.assertTrue(library:IsLinked("aria", id))
+end)
+
+test.test("forget character removes its data and its used-by entries, never the current one", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    database.characters.aria.displayName = "Aria"
+    database.characters.bryn.displayName = "Bryn"
+    local id = library:CreateList("Molten Core", "aria", "cat3")
+    library:Link("bryn", id)
+
+    test.assertEqual("Aria,Bryn", table.concat(library:UsedBy(id), ","))
+    test.assertEqual("current character", select(2, library:ForgetCharacter("aria", "aria")))
+    test.assertTrue(library:ForgetCharacter("bryn", "aria"))
+
+    test.assertEqual(nil, database.characters.bryn)
+    test.assertEqual("Aria", table.concat(library:UsedBy(id), ","))
+    test.assertTrue(database.lists[id] ~= nil, "its lists stay")
+    test.assertEqual("unknown character", select(2, library:ForgetCharacter("bryn", "aria")))
+    test.assertEqual(1, #library:Characters())
+end)
