@@ -47,9 +47,10 @@ test.test("Limit 0 is all red; Allow extras is never red; untracked has no outli
     test.assertEqual("none", colors(OutlineAllocation.Allocate({}, stacks(1, { 20 })), 1))
 end)
 
-test.test("markers: − on short stacks, + on excess, none on kept", function()
-    test.assertEqual("−", OutlineAllocation.Marker("gold"))
-    test.assertEqual("+", OutlineAllocation.Marker("red"))
+test.test("markers: + on short stacks, − on excess, > on needed bank stacks, none on kept", function()
+    test.assertEqual("+", OutlineAllocation.Marker("gold"))
+    test.assertEqual("−", OutlineAllocation.Marker("red"))
+    test.assertEqual(">", OutlineAllocation.Marker("bank"))
     test.assertEqual(nil, OutlineAllocation.Marker("blue"))
 end)
 

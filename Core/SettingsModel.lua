@@ -42,7 +42,7 @@ local SettingsModel = {
         },
         {
             key = "cornerMarkers", kind = "boolean", default = true, section = "bags",
-            label = "Corner markers", hint = "− short, + over, so color isn't the only signal.",
+            label = "Corner markers", hint = "+ need more, − too many, > move from the bank.",
         },
         {
             key = "minimapShown", kind = "boolean", default = true, section = "window",

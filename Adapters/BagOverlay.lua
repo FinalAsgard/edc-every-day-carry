@@ -1,8 +1,8 @@
 local _, addon = ...
 
 -- Outlines on the default bag item buttons: blue ready (on target and
--- kept), gold not enough, red for the excess stacks (OutlineAllocation decides), with "−" and
--- "+" corner markers. Covers Forever's ContainerFrame1-13 and Retail's
+-- kept), gold not enough, red for the excess stacks (OutlineAllocation decides), with "+" (need
+-- more), "−" (too many) and ">" (move from the bank) corner markers. Covers Forever's ContainerFrame1-13 and Retail's
 -- separate and combined bags, the reagent bag included.
 --
 -- Best guesses (checked with /edc probe bagframes):
@@ -28,7 +28,7 @@ local OutlineAllocation = addon.OutlineAllocation
 local BagOverlay = {
     FRAMES = 13,
     EDGE = 2,
-    COLORS = { gold = "outlineGold", blue = "outlineBlue", red = "outlineRed" },
+    COLORS = { gold = "outlineGold", blue = "outlineBlue", red = "outlineRed", bank = "outlineBlue" },
     BANK_BUTTONS = 28,
     BANK_EVENTS = { "BANKFRAME_OPENED", "PLAYERBANKSLOTS_CHANGED", "PLAYERBANKBAGSLOTS_CHANGED",
         "PLAYERREAGENTBANKSLOTS_CHANGED", "BAG_UPDATE_DELAYED" },
@@ -359,7 +359,7 @@ function View:Refresh()
                     else
                         local itemID = self:BankItem(bag, slot)
                         if itemID ~= nil and needed[itemID] then
-                            color = OutlineAllocation.BLUE
+                            color = OutlineAllocation.BANK
                             self.bankOutlined = self.bankOutlined + 1
                         end
                     end

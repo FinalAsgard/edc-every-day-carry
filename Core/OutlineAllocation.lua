@@ -16,6 +16,8 @@ local OutlineAllocation = {
     GOLD = "gold",
     BLUE = "blue",
     RED = "red",
+    -- A bank stack you need more of: drawn blue, marked ">".
+    BANK = "bank",
 }
 addon.OutlineAllocation = OutlineAllocation
 
@@ -76,12 +78,15 @@ function OutlineAllocation.Allocate(requirements, slots)
     return outlines
 end
 
--- The corner marker for an outline: "−" short, "+" excess, nil otherwise.
+-- The corner marker for an outline: "+" need more (short), "−" carry fewer
+-- (excess), ">" move it over (a bank stack you need), nil otherwise.
 function OutlineAllocation.Marker(color)
     if color == OutlineAllocation.GOLD then
-        return "−"
-    elseif color == OutlineAllocation.RED then
         return "+"
+    elseif color == OutlineAllocation.RED then
+        return "−"
+    elseif color == OutlineAllocation.BANK then
+        return ">"
     end
     return nil
 end

@@ -79,8 +79,8 @@ test.test("bag buttons get gold, red and blue outlines with − and + markers; u
     local buttons = world.buttons
     test.assertTrue(shownOverlay(buttons[1]), "kept stack")
     test.assertEqual(nil, buttons[1].edcOverlay.marker.text ~= "" and buttons[1].edcOverlay.marker.text or nil)
-    test.assertEqual("+", buttons[2].edcOverlay.marker.text, "the excess 5")
-    test.assertEqual("−", buttons[3].edcOverlay.marker.text, "short")
+    test.assertEqual("−", buttons[2].edcOverlay.marker.text, "the excess 5")
+    test.assertEqual("+", buttons[3].edcOverlay.marker.text, "short")
     test.assertFalse(shownOverlay(buttons[4]), "untracked: no outline")
 end)
 
@@ -247,7 +247,7 @@ test.test("in the bank, stacks of items you need more of get the blue outline", 
     })
     overlay:Start()
     test.assertTrue(shownOverlay(environment.BankFrameItem1), "needed: outlined")
-    test.assertFalse(environment.BankFrameItem1.edcOverlay.marker:IsShown(), "no marker in the bank")
+    test.assertEqual(">", environment.BankFrameItem1.edcOverlay.marker.text, "move it over")
     test.assertFalse(shownOverlay(environment.BankFrameItem2), "untracked")
     test.assertFalse(shownOverlay(environment.BankFrameItem3), "already on target")
     test.assertContains(overlay:ProbeLines()[1], "bank stacks outlined 1")
