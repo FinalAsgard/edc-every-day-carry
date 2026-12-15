@@ -50,7 +50,7 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 ## Items
 
 - A row tracks **one exact item** (by item ID), with no alternates.
-- You add an item by **dragging** it onto the list. Shift-click isn't used: in the bags it already splits stacks.
+- You add an item by **dragging** it onto the list, or by typing its **item ID** into the add box and pressing Enter. An exact item name works too once the game has loaded that item. A true search by partial name isn't possible: the game can't look up items it hasn't loaded. Shift-click isn't used: in the bags it already splits stacks.
 - Dropping an item **onto an existing row replaces** that row's item, keeping its mode, count, flags and position. A short "Replaced X → Y · Undo" notice appears.
 - A new row starts at **count 1**. Counts are **item counts**, not stacks. Type a count, or roll the mouse wheel over the box to step it by one (down stops at 1 on Carry rows and at 0, Never, on Limit rows).
 - Each row is in one of two **modes**. The row's right-click menu moves it between the sections ("Move to Limit" / "Move to Carry"). There's no on-row mode control, and a one-line hint at the bottom of the editor says right-click has more options:

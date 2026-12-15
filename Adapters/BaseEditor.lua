@@ -3,9 +3,11 @@ local _, addon = ...
 -- The Base loadout page of the expanded view, drawn as in the canvas: the
 -- add box, then the Carry and Limit rows (icon, name, count box, remove).
 --
--- Items are added by dragging only (shift-click already does things in the
--- bags). Dragging an item onto the add box or the list's empty space adds
--- it; onto a row, it replaces that row's item. Either way the item
+-- Items are added by dragging, or by typing an item ID (or an item's exact
+-- name, when the game has seen it) into the add box and pressing Enter.
+-- Shift-click isn't used: in the bags it splits stacks. Dragging an item
+-- onto the add box or the list's empty space adds it; onto a row, it
+-- replaces that row's item. Either way the item
 -- goes back to the bag (ClearCursor). Remove, replace and clear show a short
 -- notice with Undo.
 local Theme = addon.Theme
@@ -16,7 +18,7 @@ local BaseEditor = {
     HIGHLIGHT_SECONDS = 2,
     MESSAGE_SECONDS = 4,
     NOTICE_SECONDS = 6,
-    PLACEHOLDER = "Drag an item here to add it",
+    PLACEHOLDER = "Drag an item here, or type an item ID or name and press Enter",
     HINT = "Right-click an item for more: allow extras, move between Carry and Limit, remove.",
     SECTION_HEADING = 22,
     -- The widest a row's name gets (the row is 660; the count, remove and
@@ -77,6 +79,24 @@ function View:AddItem(itemID)
     return false
 end
 
+BaseEditor.TYPED_MESSAGES = {
+    ["unknown id"] = "No item has that ID.",
+    ["unknown name"] = "No item by that name that the game has seen yet. Try its item ID.",
+}
+
+-- What was typed into the add box: an item ID or an item's exact name.
+-- Returns whether an item was added.
+function View:AddTyped(text)
+    local itemID, reason = self.itemInfo:Resolve(text)
+    if itemID == nil then
+        if reason ~= "empty" then
+            self:Message(BaseEditor.TYPED_MESSAGES[reason])
+        end
+        return false
+    end
+    return self:AddItem(itemID)
+end
+
 function View:Message(text)
     if self.message == nil then
         return
@@ -115,17 +135,55 @@ function View:BuildAddBox(page)
     plus:SetSize(14, 14)
     plus:SetPoint("LEFT", holder, "LEFT", 12, 0)
 
+    local box = self:CreateFrame("EditBox", holder)
+    box:SetPoint("LEFT", plus, "RIGHT", 8, 0)
+    box:SetPoint("RIGHT", holder, "RIGHT", -12, 0)
+    box:SetHeight(30)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(80)
+    Theme.Font(box, "regular", 12, "text")
     local label = Theme.Text(holder, BaseEditor.PLACEHOLDER, "regular", 12, "label")
-    label:SetPoint("LEFT", plus, "RIGHT", 8, 0)
+    label:SetPoint("LEFT", box, "LEFT", 0, 0)
+    local function showPlaceholder()
+        local text = box:GetText()
+        if (text == nil or text == "") and not box:HasFocus() then
+            label:Show()
+        else
+            label:Hide()
+        end
+    end
+    box:SetScript("OnEditFocusGained", showPlaceholder)
+    box:SetScript("OnEditFocusLost", showPlaceholder)
+    box:SetScript("OnTextChanged", showPlaceholder)
+    box:SetScript("OnEnterPressed", function()
+        if self:AddTyped(box:GetText()) then
+            box:SetText("")
+        end
+    end)
+    box:SetScript("OnEscapePressed", function()
+        box:SetText("")
+        box:ClearFocus()
+    end)
     holder:EnableMouse(true)
+    holder:SetScript("OnMouseDown", function()
+        if self:CursorItem() == nil then
+            box:SetFocus()
+        end
+    end)
     -- A picked-up item clicked onto the box adds too.
     holder:SetScript("OnMouseUp", function()
+        self:DropAdd()
+    end)
+    box:SetScript("OnMouseUp", function()
         self:DropAdd()
     end)
     self:AcceptDrops(holder, function()
         self:DropAdd()
     end)
-    self.addHolder, self.placeholder = holder, label
+    self:AcceptDrops(box, function()
+        self:DropAdd()
+    end)
+    self.addHolder, self.addBox, self.placeholder = holder, box, label
 
     self.message = Theme.Text(page, "", "regular", 11, "label")
     self.message:SetPoint("TOPLEFT", holder, "BOTTOMLEFT", 2, -6)

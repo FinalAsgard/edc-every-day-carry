@@ -207,12 +207,65 @@ test.test("a duplicate is refused and the existing row is picked out for a momen
     test.assertEqual(nil, string.find(texts(world), "Already on", 1, true))
 end)
 
-test.test("the add box asks for a drag", function()
+test.test("the add box asks for a drag or a typed item", function()
     local world = newWorld({})
     openEditor(world)
 
-    test.assertContains(texts(world), "Drag an item here to add it")
+    test.assertContains(texts(world), "Drag an item here, or type an item ID or name and press Enter")
     test.assertEqual(nil, string.find(texts(world), "hift-click", 1, true))
+    world.editor.addBox:SetFocus()
+    test.assertFalse(world.editor.placeholder:IsShown(), "the hint gets out of the way while typing")
+end)
+
+local function typeIn(world, text)
+    local box = world.editor.addBox
+    box:SetFocus()
+    box:SetText(text)
+    box.scripts.OnEnterPressed(box)
+end
+
+test.test("typing an item ID or a known item name and pressing Enter adds it", function()
+    local base = {}
+    local world = newWorld(base)
+    world.environment.C_Item.GetItemInfoInstant = function(value)
+        if value == 200 or value == "Major Healing Potion" then
+            return 200
+        end
+        if value == 100 then
+            return 100
+        end
+    end
+    openEditor(world)
+
+    typeIn(world, " 100 ")
+    test.assertEqual(100, base[1].itemID)
+    test.assertEqual(1, base[1].count)
+    test.assertEqual("", world.editor.addBox.text, "the box clears for the next one")
+
+    typeIn(world, "Major Healing Potion")
+    test.assertEqual(200, base[2].itemID)
+end)
+
+test.test("a typed item that can't be found says so and stays in the box", function()
+    local base = { carry(100, 1) }
+    local world = newWorld(base)
+    world.environment.C_Item.GetItemInfoInstant = function(value)
+        if value == 100 then
+            return 100
+        end
+    end
+    openEditor(world)
+
+    typeIn(world, "99999")
+    test.assertContains(texts(world), "No item has that ID.")
+    test.assertEqual("99999", world.editor.addBox.text)
+
+    typeIn(world, "Thunderfury")
+    test.assertContains(texts(world), "Try its item ID.")
+
+    typeIn(world, "100")
+    test.assertEqual(1, #base)
+    test.assertContains(texts(world), "Already on your Base loadout.")
 end)
 
 test.test("the count box saves on Enter and on losing focus, and refuses bad counts", function()

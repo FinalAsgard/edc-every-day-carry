@@ -87,3 +87,45 @@ end
 function Info:OnLoaded(listener)
     table.insert(self.listeners, listener)
 end
+
+-- The item someone typed into the add box: an item ID, or an item's exact
+-- name. Returns itemID, or nil and "empty", "unknown id" or "unknown name".
+--
+-- The game can only look an item up by name once it has loaded that item
+-- (it's in the bags, on a vendor, linked in chat, ...), so names are a best
+-- effort; IDs always work. An ID is checked with GetItemInfoInstant, which
+-- answers from the client's own item table without a server request; a
+-- client without it accepts any ID.
+function Info:Resolve(text)
+    if type(text) ~= "string" then
+        return nil, "empty"
+    end
+    text = string.match(text, "^%s*(.-)%s*$")
+    if text == "" then
+        return nil, "empty"
+    end
+    local environment = self.environment
+    local item = namespace(environment, "C_Item")
+    local instant = item ~= nil and item.GetItemInfoInstant or environment.GetItemInfoInstant
+    local digits = string.match(text, "^#?(%d+)$")
+    if digits ~= nil then
+        local itemID = tonumber(digits)
+        if itemID == 0 then
+            return nil, "unknown id"
+        end
+        if type(instant) == "function" and call(instant, itemID) == nil then
+            return nil, "unknown id"
+        end
+        return itemID
+    end
+    local itemID = call(instant, text)
+    if type(itemID) ~= "number" then
+        local _, link = call(item ~= nil and item.GetItemInfo or environment.GetItemInfo, text)
+        itemID = type(link) == "string" and tonumber(string.match(link, "item:(%d+)")) or nil
+    end
+    if itemID == nil then
+        return nil, "unknown name"
+    end
+    return itemID
+end
+

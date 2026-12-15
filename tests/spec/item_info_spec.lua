@@ -59,3 +59,52 @@ test.test("without any item API the placeholder icon is the question mark", func
     local _, icon = ItemInfo.Create(FakeFrames.install({})):Get(42)
     test.assertEqual(ItemInfo.PLACEHOLDER_ICON, icon)
 end)
+
+local function resolver(extra)
+    return ItemInfo.Create(FakeFrames.install(extra or {}))
+end
+
+test.test("a typed item ID is checked against the client's item table", function()
+    local info = resolver({
+        C_Item = {
+            GetItemInfoInstant = function(value)
+                if value == 2512 then
+                    return 2512
+                end
+            end,
+        },
+    })
+
+    test.assertEqual(2512, info:Resolve(" 2512 "))
+    test.assertEqual(2512, info:Resolve("#2512"))
+    test.assertEqual("unknown id", select(2, info:Resolve("2513")))
+    test.assertEqual("unknown id", select(2, info:Resolve("0")))
+    test.assertEqual("empty", select(2, info:Resolve("   ")))
+    test.assertEqual("empty", select(2, info:Resolve(nil)))
+end)
+
+test.test("a typed name works once the game knows the item", function()
+    local info = resolver({
+        C_Item = {
+            GetItemInfoInstant = function(value)
+                if value == "Rough Arrow" then
+                    return 2512
+                end
+            end,
+            GetItemInfo = function(value)
+                if value == "Light Shot" then
+                    return "Light Shot", "|cffffffff|Hitem:2516::::::::|h[Light Shot]|h|r"
+                end
+            end,
+        },
+    })
+
+    test.assertEqual(2512, info:Resolve("Rough Arrow"))
+    test.assertEqual(2516, info:Resolve("Light Shot"), "falls back to the link from GetItemInfo")
+    test.assertEqual("unknown name", select(2, info:Resolve("Thunderfury")))
+end)
+
+test.test("a client without GetItemInfoInstant takes any ID", function()
+    test.assertEqual(77, resolver():Resolve("77"))
+end)
+
