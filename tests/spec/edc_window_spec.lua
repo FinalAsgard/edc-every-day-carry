@@ -77,7 +77,7 @@ test.test("the edit button switches between compact and expanded in place", func
     test.assertFalse(window.editButton.isPressed)
 end)
 
-test.test("the close button, the icon and Escape all close the window", function()
+test.test("on the Kit check the close button, the icon and Escape all close the window", function()
     local window, environment = newWindow()
     window:Show()
     click(window.closeButton)
@@ -286,4 +286,37 @@ test.test("opening with the toggle always shows the Kit check", function()
     window:Hide()
     window:Toggle()
     test.assertFalse(window.expanded:IsVisible(), "an expanded editor also reopens compact")
+end)
+
+test.test("on the expanded window ✕ goes back to the Kit check, and says so", function()
+    local window, environment = newWindow()
+    environment.GameTooltip = {
+        SetOwner = function() end,
+        SetText = function(self, text)
+            self.text = text
+        end,
+        Show = function() end,
+        Hide = function() end,
+    }
+    window:OpenSettings()
+    window.closeButton.scripts.OnEnter(window.closeButton)
+    test.assertEqual("Back to Kit check", environment.GameTooltip.text)
+
+    click(window.closeButton)
+    test.assertTrue(window:IsShown())
+    test.assertFalse(window.expanded:IsVisible())
+    test.assertContains(window.title.text, "KIT CHECK")
+    window.closeButton.scripts.OnEnter(window.closeButton)
+    test.assertEqual("Close", environment.GameTooltip.text)
+
+    click(window.closeButton)
+    test.assertFalse(window:IsShown())
+end)
+
+test.test("the gradient draws above the window's fill", function()
+    local window = newWindow()
+    window:Show()
+
+    test.assertEqual("BACKGROUND", window.sweep.layer)
+    test.assertTrue(window.sweep.sublevel > window.fill.sublevel)
 end)
