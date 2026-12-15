@@ -920,3 +920,66 @@ test.test("Make a copy instead swaps the shared list for a copy of your own, and
     test.assertEqual(copy.id, world.lists.editing, "the copy opens")
     test.assertFalse(world.lists.editor.bannerText:IsShown(), "and it isn't shared")
 end)
+
+test.test("the editor's ⋯ menu deletes the list after asking, and goes back to the overview", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    world.window:EditList(id)
+    local editor = world.lists.editor
+
+    click(editor.moreButton)
+    chooseMenu(editor, "Delete list…")
+    test.assertTrue(editor.confirm:IsShown())
+    test.assertEqual("Delete Healer?", editor.confirm.title.text)
+    test.assertEqual("Delete", editor.confirm.clear.label.text)
+    click(editor.confirm.cancel)
+    test.assertTrue(world.database.lists[id] ~= nil, "Cancel keeps it")
+
+    click(editor.moreButton)
+    chooseMenu(editor, "Clear list…")
+    test.assertEqual("Clear", editor.confirm.clear.label.text, "Clear still says Clear")
+    click(editor.confirm.cancel)
+
+    click(editor.moreButton)
+    chooseMenu(editor, "Delete list…")
+    click(editor.confirm.clear)
+    test.assertEqual(nil, world.database.lists[id])
+    test.assertEqual(nil, world.lists.editing)
+    test.assertContains(texts(world), "No lists yet.")
+end)
+
+test.test("deleting a shared list from the editor names every character using it", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    world.state:Link(id)
+    world.window:EditList(id)
+    local editor = world.lists.editor
+
+    click(editor.moreButton)
+    chooseMenu(editor, "Delete list…")
+
+    test.assertContains(editor.confirm.body.text, "Used by Aria, Brin Hollowmere.")
+    click(editor.confirm.clear)
+    test.assertEqual(nil, world.database.characters.bryn.linkedLists[id])
+end)
+
+test.test("the library's Used by names show in class colors", function()
+    local world = newWorld()
+    world.environment.RAID_CLASS_COLORS = {
+        PRIEST = { r = 1, g = 1, b = 1, colorStr = "ffffffff" },
+        DRUID = { r = 1, g = 0.49, b = 0.04 },
+    }
+    world.database.characters.aria.class = "DRUID"
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    world.database.characters.bryn.class = "PRIEST"
+    world.state:Link(id)
+    openLibrary(world)
+
+    local muted = addon.Theme.ColorCode("muted")
+    test.assertEqual("Used by |cffff7d0aAria|r" .. muted .. ", |cffffffffBrin Hollowmere|r" .. muted,
+        browserRow(world, "Molten Core").used.text)
+    world.database.characters.bryn.class = nil
+    world.state:Changed()
+    test.assertContains(browserRow(world, "Molten Core").used.text, ", Brin Hollowmere",
+        "a character with no class color stays gray")
+end)

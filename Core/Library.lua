@@ -190,23 +190,38 @@ function Store:Groups(characterKey)
     return groups
 end
 
--- The display names of the characters that link list `id`, by name,
+-- The characters that link list `id` as { key, name, class }, by name,
 -- leaving out `exceptKey` when given (to name the others sharing it).
-function Store:UsedBy(id, exceptKey)
-    local names = {}
+function Store:Users(id, exceptKey)
+    local users = {}
     local key, character
     for key, character in pairs(self.database.characters) do
         if character.linkedLists[id] == true and key ~= exceptKey then
-            table.insert(names, character.displayName or key)
+            table.insert(users, { key = key, name = character.displayName or key, class = character.class })
         end
     end
-    table.sort(names, function(a, b)
-        local lowerA, lowerB = string.lower(a), string.lower(b)
+    table.sort(users, function(a, b)
+        local lowerA, lowerB = string.lower(a.name), string.lower(b.name)
         if lowerA ~= lowerB then
             return lowerA < lowerB
         end
-        return a < b
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.key < b.key
     end)
+    return users
+end
+
+-- The display names of the characters that link list `id`, by name,
+-- leaving out `exceptKey` when given.
+function Store:UsedBy(id, exceptKey)
+    local users = self:Users(id, exceptKey)
+    local names = {}
+    local index
+    for index = 1, #users do
+        names[index] = users[index].name
+    end
     return names
 end
 

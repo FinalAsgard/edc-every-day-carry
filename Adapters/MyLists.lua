@@ -87,6 +87,13 @@ function MyLists.Create(options)
                 view:CopyInstead()
             end,
         },
+        moreActions = function()
+            return {
+                { "Delete list…", function()
+                    view:ConfirmDelete()
+                end },
+            }
+        end,
         clearLabel = "Clear list…",
         emptyText = MyLists.EDITOR_EMPTY,
         onBack = function()
@@ -353,6 +360,24 @@ function View:ShowOverview()
         self.overview:Show()
         self:Refresh()
     end
+end
+
+-- "Delete <name>?" for the list being edited, naming every character that
+-- uses it; Delete removes it from all of them and goes back to the overview.
+function View:ConfirmDelete()
+    local id = self.editing
+    local list = id ~= nil and self.state:List(id) or nil
+    if list == nil then
+        return
+    end
+    local users = self.state.library:UsedBy(id)
+    local body = "It comes out of your library. This can't be undone."
+    if #users > 1 then
+        body = "Used by " .. table.concat(users, ", ") .. ". It comes off all of them. This can't be undone."
+    end
+    self.editor:Confirm("Delete " .. list.name .. "?", body, "Delete", function()
+        self.state:DeleteList(id)
+    end)
 end
 
 -- "Make a copy instead": the shared list being edited becomes a copy of

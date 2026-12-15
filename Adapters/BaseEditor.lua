@@ -48,6 +48,8 @@ View.__index = View
 --   banner     function -> lead, note: a line under the heading, the lead
 --              in gold and the note in gray (a shared list), or nil for none
 --   bannerLink { label, onClick }: a text link after the banner
+--   moreActions function -> more { label, action } for the ⋯ menu, after
+--              the clear action (a list's Delete)
 function BaseEditor.Create(options)
     local view = setmetatable({
         environment = options.environment,
@@ -69,6 +71,7 @@ function BaseEditor.Create(options)
         onBack = options.onBack,
         banner = options.banner,
         bannerLink = options.bannerLink,
+        moreActions = options.moreActions,
         rows = {},
     }, View)
     view.state:OnChange(function()
@@ -744,11 +747,19 @@ end
 
 -- ⋯ by the heading: actions on the whole list.
 function View:OpenListMenu()
-    self:ShowMenu({
+    local actions = {
         { self.clearLabel, function()
             self:ConfirmClear()
         end },
-    }, self.moreButton)
+    }
+    if self.moreActions ~= nil then
+        local more = self.moreActions() or {}
+        local index
+        for index = 1, #more do
+            table.insert(actions, more[index])
+        end
+    end
+    self:ShowMenu(actions, self.moreButton)
 end
 
 -- Opens the menu with `actions` by the cursor, or under `anchor`.
@@ -983,11 +994,14 @@ function View:BuildConfirm(page)
     confirm.cancel = button("Cancel", "raised", -104)
     confirm.clear:SetScript("OnClick", function()
         confirm:Hide()
-        if self:Target():Clear() then
-            self:Notice("Cleared " .. self:Label())
+        local action = confirm.action
+        confirm.action = nil
+        if action ~= nil then
+            action()
         end
     end)
     confirm.cancel:SetScript("OnClick", function()
+        confirm.action = nil
         confirm:Hide()
     end)
     confirm:Hide()
@@ -1000,8 +1014,19 @@ function View:ConfirmClear()
         self:Message(self:Label(true) .. " is already empty.")
         return
     end
-    self.confirm.title:SetText("Clear " .. self:Label() .. "?")
-    self.confirm.body:SetText("All " .. count .. (count == 1 and " item" or " items")
-        .. " come off the list. You can undo it right after.")
+    self:Confirm("Clear " .. self:Label() .. "?", "All " .. count .. (count == 1 and " item" or " items")
+        .. " come off the list. You can undo it right after.", "Clear", function()
+        if self:Target():Clear() then
+            self:Notice("Cleared " .. self:Label())
+        end
+    end)
+end
+
+-- Asks `title` / `body`; the primary button (`okLabel`) runs `action`.
+function View:Confirm(title, body, okLabel, action)
+    self.confirm.title:SetText(title)
+    self.confirm.body:SetText(body)
+    self.confirm.clear.label:SetText(okLabel)
+    self.confirm.action = action
     self.confirm:Show()
 end

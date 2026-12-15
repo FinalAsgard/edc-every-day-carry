@@ -148,6 +148,41 @@ function Theme.ColorCode(name)
         math.floor(b * 255 + 0.5))
 end
 
+-- "|cffRRGGBB" for class token `class` (for example "PRIEST") from the
+-- game's class colors, or nil when the client has none for it.
+function Theme.ClassColorCode(environment, class)
+    local colors = type(class) == "string" and environment.RAID_CLASS_COLORS or nil
+    local color = type(colors) == "table" and colors[class] or nil
+    if type(color) ~= "table" then
+        return nil
+    end
+    if type(color.colorStr) == "string" and string.len(color.colorStr) == 8 then
+        return "|c" .. color.colorStr
+    end
+    if type(color.r) == "number" and type(color.g) == "number" and type(color.b) == "number" then
+        return string.format("|cff%02x%02x%02x", math.floor(color.r * 255 + 0.5), math.floor(color.g * 255 + 0.5),
+            math.floor(color.b * 255 + 0.5))
+    end
+    return nil
+end
+
+-- Names in their class colors, joined by gray commas: "Aria, Brin".
+-- `users` are { name, class }; a name without a class color stays `base`.
+function Theme.ClassNames(environment, users, base)
+    local parts = {}
+    local baseCode = Theme.ColorCode(base or "muted")
+    local index
+    for index = 1, #users do
+        local code = Theme.ClassColorCode(environment, users[index].class)
+        if code ~= nil then
+            parts[index] = code .. users[index].name .. "|r" .. baseCode
+        else
+            parts[index] = users[index].name
+        end
+    end
+    return table.concat(parts, ", ")
+end
+
 -- Keeps a scroll frame's offset inside its content: when the list shrinks
 -- (rows removed, items no longer short), a stale offset would scroll the
 -- remaining rows out of sight.

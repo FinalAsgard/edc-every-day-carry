@@ -384,9 +384,10 @@ function View:Refresh()
         row.listId = entry.id
         row.title:SetText(entry.list.name .. Theme.ColorCode("label") .. " · " .. select(2, library:CategoryOf(entry.list))
             .. " · " .. itemsText(#entry.list.items) .. "|r")
-        local users = library:UsedBy(entry.id)
+        local users = library:Users(entry.id)
         if #users > 0 then
-            row.used:SetText("Used by " .. table.concat(users, ", "))
+            -- Each name in its class color.
+            row.used:SetText("Used by " .. Theme.ClassNames(self.environment, users, "muted"))
             row.used:SetTextColor(Theme.Color("muted"))
         else
             row.used:SetText("Not used")
