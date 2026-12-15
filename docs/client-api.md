@@ -87,3 +87,9 @@ Only the differences from Forever; everything else matched.
 - **bagframes:** the combined window was off, so each bag had its own window, `ContainerFrame1`–`5` with IDs 0–4. Buttons work the same way as on Forever.
 - **tooltip:** same as Forever: `GetTooltipData()` type 0, with `id` the item ID.
 - **bank:** the same six tabs at bag IDs 6–11; tab 1 had 98 slots. The same events exist and are missing as on Forever.
+
+## Adding items by drag or by typing (PRD #2)
+
+Typed items: an ID is checked with `C_Item.GetItemInfoInstant(id)`, which answers from the client's item table (nil means no such item); a client without it accepts any ID. A name resolves through `GetItemInfoInstant(name)`, then the link from `GetItemInfo(name)`; both only know items the client has loaded, so names are best effort. Not yet confirmed on Forever.
+
+The base-list editor adds items by drag only; shift-click is taken by the game in the bags (stack split). Dropped items come from `GetCursorInfo()` (`"item", itemID, link`) and are released with `ClearCursor()`, which puts the item back where it came from. Confirmed working in game on PR #45.

@@ -87,9 +87,25 @@ then
 end
 
 -- Builds what needs saved settings, once.
-local function startInterface(database, characterName)
+local function startInterface(database, character)
+    local characterName = character.displayName
     local settings = addon.SettingsModel.Create(database.settings)
     addon.settings = settings
+
+    -- The carry check: this character's base list against the bags.
+    local itemInfo = addon.ItemInfo.Create(environment)
+    local carry = addon.CarryState.Create({
+        base = character.baseList,
+        nameOf = function(itemID)
+            return itemInfo:Name(itemID)
+        end,
+    })
+    local scanner = addon.BagScanner.Create(environment)
+    scanner:OnChange(function(counts)
+        carry:SetCounts(counts)
+    end)
+    addon.itemInfo, addon.carry, addon.bagScanner = itemInfo, carry, scanner
+
     window = addon.EdcWindow.Create({
         environment = environment,
         settings = settings,
@@ -98,8 +114,20 @@ local function startInterface(database, characterName)
         subtitle = function()
             return characterName
         end,
+        views = {
+            compact = addon.KitCheck.Create({ environment = environment, state = carry, itemInfo = itemInfo }),
+            base = addon.BaseEditor.Create({
+                environment = environment,
+                state = carry,
+                itemInfo = itemInfo,
+                characterName = function()
+                    return characterName
+                end,
+            }),
+        },
     })
     addon.window = window
+    scanner:Start()
     addon.minimapButton = addon.MinimapButton.Create({
         environment = environment,
         settings = settings,
@@ -125,9 +153,9 @@ local lifecycle = addon.Lifecycle.Create(client, function()
         return false, "this character's name is not known yet"
     end
 
-    persistence:RecordCharacter(key, displayName, client:GetPlayerClass(), client:GetTime())
+    local character = persistence:RecordCharacter(key, displayName, client:GetPlayerClass(), client:GetTime())
     addon.characterKey = key
-    startInterface(persistence:GetDatabase(), displayName)
+    startInterface(persistence:GetDatabase(), character)
     return true
 end)
 addon.lifecycle = lifecycle

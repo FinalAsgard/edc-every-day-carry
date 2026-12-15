@@ -33,6 +33,18 @@ local Theme = {
         faint = hex("6b7480"),
         dash = hex("4a535c"),
         accent = hex("b8402f"),
+        -- Item states, as the canvas draws them: short counts in blue, on
+        -- target in gold, over a limit in red.
+        short = hex("5aa9f2"),
+        gold = hex("d4a73a"),
+        over = hex("ef5a5f"),
+        -- The dashed add box's edge, and a row picked out (a duplicate).
+        dashed = hex("4a535c"),
+        highlight = hex("5a646e"),
+        input = hex("15181b"),
+        menu = hex("22272c"),
+        toast = hex("2a3036"),
+        inputEdge = hex("3a424a"),
         -- The sweep: the accent, faint.
         sweep = hex("b8402f", 0.20),
     },
@@ -50,6 +62,11 @@ local Theme = {
         pencil = MEDIA .. "Textures\\Pencil",
         gear = MEDIA .. "Textures\\Gear",
         close = MEDIA .. "Textures\\Close",
+        plus = MEDIA .. "Textures\\Plus",
+        trash = MEDIA .. "Textures\\Trash",
+        check = MEDIA .. "Textures\\Check",
+        lock = MEDIA .. "Textures\\Lock",
+        more = MEDIA .. "Textures\\More",
         grip = MEDIA .. "Textures\\Grip",
     },
     -- The minimap button's icon: one the game ships on every client.
@@ -111,6 +128,25 @@ function Theme.Font(text, style, size, color)
         text:SetTextColor(Theme.Color(color))
     end
     return text
+end
+
+-- "|cffRRGGBB" for the color `name`, to color part of a text.
+function Theme.ColorCode(name)
+    local r, g, b = Theme.Color(name)
+    return string.format("|cff%02x%02x%02x", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5),
+        math.floor(b * 255 + 0.5))
+end
+
+-- Keeps a scroll frame's offset inside its content: when the list shrinks
+-- (rows removed, items no longer short), a stale offset would scroll the
+-- remaining rows out of sight.
+function Theme.ClampScroll(scroll, contentHeight, viewHeight)
+    local range = math.max(0, (contentHeight or 0) - (viewHeight or 0))
+    local offset = math.max(0, math.min(range, scroll.offset or 0))
+    if offset ~= (scroll.offset or 0) then
+        scroll.offset = offset
+        scroll:SetVerticalScroll(offset)
+    end
 end
 
 -- A font string on `frame`.

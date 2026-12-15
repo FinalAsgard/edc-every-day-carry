@@ -1,0 +1,832 @@
+local _, addon = ...
+
+-- The Base loadout page of the expanded view, drawn as in the canvas: the
+-- add box, then the Carry and Limit rows (icon, name, count box, remove).
+--
+-- Items are added by dragging, or by typing an item ID (or an item's exact
+-- name, when the game has seen it) into the add box and pressing Enter.
+-- Shift-click isn't used: in the bags it splits stacks. Dragging an item
+-- onto the add box or the list's empty space adds it; onto a row, it
+-- replaces that row's item. Either way the item
+-- goes back to the bag (ClearCursor). Remove, replace and clear show a short
+-- notice with Undo.
+local Theme = addon.Theme
+
+local BaseEditor = {
+    ROW_HEIGHT = 44,
+    ROW_GAP = 6,
+    HIGHLIGHT_SECONDS = 2,
+    MESSAGE_SECONDS = 4,
+    NOTICE_SECONDS = 6,
+    PLACEHOLDER = "Drag an item here, or type an item ID or name and press Enter",
+    HINT = "Right-click an item for more: allow extras, move between Carry and Limit, remove.",
+    SECTION_HEADING = 22,
+    -- The widest a row's name gets (the row is 660; the count, remove and
+    -- tag need the rest).
+    NAME_WIDTH = 430,
+    SECTION_GAP = 18,
+}
+addon.BaseEditor = BaseEditor
+
+local View = {}
+View.__index = View
+
+-- options: environment, state (CarryState), itemInfo (ItemInfo),
+-- characterName (function -> the character's name)
+function BaseEditor.Create(options)
+    local view = setmetatable({
+        environment = options.environment,
+        state = options.state,
+        itemInfo = options.itemInfo,
+        characterName = options.characterName or function()
+            return ""
+        end,
+        rows = {},
+    }, View)
+    view.state:OnChange(function()
+        view:Refresh()
+    end)
+    view.itemInfo:OnLoaded(function()
+        view:Refresh()
+    end)
+    return view
+end
+
+function View:CreateFrame(frameType, parent)
+    return self.environment.CreateFrame(frameType, nil, parent)
+end
+
+-- Runs fn after `seconds`, where the client has C_Timer.
+function View:After(seconds, fn)
+    local timer = self.environment.C_Timer
+    if type(timer) == "table" and type(timer.After) == "function" then
+        timer.After(seconds, fn)
+    end
+end
+
+-- Adds itemID as a Carry row of 1; a duplicate is refused and its row
+-- picked out. Returns whether it was added.
+function View:AddItem(itemID)
+    local ok, reason = self.state:Add(itemID)
+    if ok then
+        self:Message("")
+        return true
+    end
+    if reason == "duplicate" then
+        self:Message("Already on your Base loadout.")
+        self:Highlight(itemID)
+    end
+    return false
+end
+
+BaseEditor.TYPED_MESSAGES = {
+    ["unknown id"] = "No item has that ID.",
+    ["unknown name"] = "No item by that name that the game has seen yet. Try its item ID.",
+}
+
+-- What was typed into the add box: an item ID or an item's exact name.
+-- Returns whether an item was added.
+function View:AddTyped(text)
+    local itemID, reason = self.itemInfo:Resolve(text)
+    if itemID == nil then
+        if reason ~= "empty" then
+            self:Message(BaseEditor.TYPED_MESSAGES[reason])
+        end
+        return false
+    end
+    return self:AddItem(itemID)
+end
+
+function View:Message(text)
+    if self.message == nil then
+        return
+    end
+    self.message:SetText(text or "")
+    self.messageSerial = (self.messageSerial or 0) + 1
+    local serial = self.messageSerial
+    if text ~= nil and text ~= "" then
+        self:After(BaseEditor.MESSAGE_SECONDS, function()
+            if self.messageSerial == serial then
+                self.message:SetText("")
+            end
+        end)
+    end
+end
+
+-- Picks out an existing row (a refused duplicate) for a moment.
+function View:Highlight(itemID)
+    self.highlighted = itemID
+    self:Refresh()
+    self:After(BaseEditor.HIGHLIGHT_SECONDS, function()
+        if self.highlighted == itemID then
+            self.highlighted = nil
+            self:Refresh()
+        end
+    end)
+end
+
+function View:BuildAddBox(page)
+    local holder = self:CreateFrame("Frame", page)
+    holder:SetHeight(40)
+    holder:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -56)
+    holder:SetPoint("RIGHT", page, "RIGHT", -20, 0)
+    Theme.Border(holder, "dashed")
+    local plus = Theme.Texture(holder, "ARTWORK", Theme.TEXTURES.plus, "label")
+    plus:SetSize(14, 14)
+    plus:SetPoint("LEFT", holder, "LEFT", 12, 0)
+
+    local box = self:CreateFrame("EditBox", holder)
+    box:SetPoint("LEFT", plus, "RIGHT", 8, 0)
+    box:SetPoint("RIGHT", holder, "RIGHT", -12, 0)
+    box:SetHeight(30)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(80)
+    Theme.Font(box, "regular", 12, "text")
+    local label = Theme.Text(holder, BaseEditor.PLACEHOLDER, "regular", 12, "label")
+    label:SetPoint("LEFT", box, "LEFT", 0, 0)
+    local function showPlaceholder()
+        local text = box:GetText()
+        if (text == nil or text == "") and not box:HasFocus() then
+            label:Show()
+        else
+            label:Hide()
+        end
+    end
+    box:SetScript("OnEditFocusGained", showPlaceholder)
+    box:SetScript("OnEditFocusLost", showPlaceholder)
+    box:SetScript("OnTextChanged", showPlaceholder)
+    box:SetScript("OnEnterPressed", function()
+        if self:AddTyped(box:GetText()) then
+            box:SetText("")
+        end
+    end)
+    box:SetScript("OnEscapePressed", function()
+        box:SetText("")
+        box:ClearFocus()
+    end)
+    holder:EnableMouse(true)
+    holder:SetScript("OnMouseDown", function()
+        if self:CursorItem() == nil then
+            box:SetFocus()
+        end
+    end)
+    -- A picked-up item clicked onto the box adds too.
+    holder:SetScript("OnMouseUp", function()
+        self:DropAdd()
+    end)
+    box:SetScript("OnMouseUp", function()
+        self:DropAdd()
+    end)
+    self:AcceptDrops(holder, function()
+        self:DropAdd()
+    end)
+    self:AcceptDrops(box, function()
+        self:DropAdd()
+    end)
+    self.addHolder, self.addBox, self.placeholder = holder, box, label
+
+    self.message = Theme.Text(page, "", "regular", 11, "label")
+    self.message:SetPoint("TOPLEFT", holder, "BOTTOMLEFT", 2, -6)
+end
+
+function View:Build(parent)
+    local page = self:CreateFrame("Frame", parent)
+    page:SetAllPoints(parent)
+    self.page = page
+
+    self.heading = Theme.Text(page, "Base loadout", "semibold", 17, "text")
+    self.heading:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -18)
+    self.subheading = Theme.Text(page, "", "regular", 12, "label")
+    self.subheading:SetPoint("BOTTOMLEFT", self.heading, "BOTTOMRIGHT", 10, 1)
+
+    local more = self:CreateFrame("Button", page)
+    more:SetSize(28, 28)
+    more:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, -12)
+    local dots = Theme.Texture(more, "ARTWORK", Theme.TEXTURES.more, "label")
+    dots:SetSize(16, 16)
+    dots:SetPoint("CENTER", more, "CENTER", 0, 0)
+    more:SetScript("OnEnter", function()
+        dots:SetVertexColor(Theme.Color("text"))
+    end)
+    more:SetScript("OnLeave", function()
+        dots:SetVertexColor(Theme.Color("label"))
+    end)
+    more:SetScript("OnClick", function()
+        self:OpenListMenu()
+    end)
+    self.moreButton = more
+
+    self:BuildAddBox(page)
+
+    -- One line at the bottom: what right-click offers.
+    self.hint = Theme.Text(page, BaseEditor.HINT, "regular", 11, "label")
+    self.hint:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 20, 14)
+
+    local scroll = self:CreateFrame("ScrollFrame", page)
+    scroll:SetPoint("TOPLEFT", self.addHolder, "BOTTOMLEFT", 0, -28)
+    scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -20, 36)
+    local list = self:CreateFrame("Frame", scroll)
+    list:SetSize(660, 1)
+    scroll:SetScrollChild(list)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(_, delta)
+        local height = type(scroll.GetHeight) == "function" and scroll:GetHeight() or 0
+        local range = math.max(0, (list.contentHeight or 0) - (height or 0))
+        local offset = math.max(0, math.min(range, (scroll.offset or 0) - delta * (BaseEditor.ROW_HEIGHT + BaseEditor.ROW_GAP)))
+        scroll.offset = offset
+        scroll:SetVerticalScroll(offset)
+    end)
+    self.scroll, self.list = scroll, list
+    -- The list's empty space takes drops too.
+    scroll:EnableMouse(true)
+    scroll:SetScript("OnMouseUp", function()
+        self:DropAdd()
+    end)
+    self:AcceptDrops(scroll, function()
+        self:DropAdd()
+    end)
+
+    -- The Carry and Limit section headings live in the list, above their
+    -- rows.
+    self.carryHeading = Theme.Text(list, "", "semibold", 12, "label")
+    self.carryHint = Theme.Text(list, "bring exactly this many", "regular", 11, "label")
+    self.carryHint:SetPoint("LEFT", self.carryHeading, "RIGHT", 8, 0)
+    self.limitHeading = Theme.Text(list, "", "semibold", 12, "label")
+    self.limitHint = Theme.Text(list, "carry at most this many", "regular", 11, "label")
+    self.limitHint:SetPoint("LEFT", self.limitHeading, "RIGHT", 8, 0)
+    self.empty = Theme.Text(list, "Nothing yet. Add the things you always want to carry.", "regular", 12, "muted")
+
+    self:BuildNotice(page)
+    self:BuildConfirm(page)
+    self:Refresh()
+    return page
+end
+
+-- Saves what's in a count box, or puts the saved count back.
+function View:CommitCount(row)
+    -- A row removed while its box had focus has nothing to save.
+    if row.itemID == nil or addon.ListEditing.Find(self.state.base, row.itemID) == nil then
+        return
+    end
+    local ok = self.state:SetCount(row.itemID, row.countBox:GetText())
+    if not ok then
+        local index = addon.ListEditing.Find(self.state.base, row.itemID)
+        if index ~= nil then
+            row.countBox:SetText(tostring(self.state.base[index].count))
+        end
+        self:Message("Counts are whole numbers from 0 to 9999.")
+    end
+end
+
+-- One mouse-wheel notch on a row's count box. Starts from what's typed
+-- there when it's a valid count, else from the saved count.
+function View:StepCount(row, delta)
+    local index = row.itemID and addon.ListEditing.Find(self.state.base, row.itemID)
+    if index == nil then
+        return
+    end
+    local current = addon.ListEditing.ParseCount(row.countBox:GetText()) or self.state.base[index].count
+    local count = addon.ListEditing.StepCount(current, delta, self.state.base[index].mode)
+    row.countBox:SetText(tostring(count))
+    if count ~= self.state.base[index].count then
+        self.state:SetCount(row.itemID, count)
+    end
+end
+
+function View:Row(index)
+    local row = self.rows[index]
+    if row ~= nil then
+        return row
+    end
+    local list = self.list
+    row = self:CreateFrame("Frame", list)
+    row:SetHeight(BaseEditor.ROW_HEIGHT)
+    Theme.Fill(row, "surface")
+    row:EnableMouse(true)
+    row:SetScript("OnMouseUp", function(_, mouseButton)
+        if mouseButton == "RightButton" then
+            self:OpenMenu(row)
+        else
+            self:DropOn(row)
+        end
+    end)
+    self:AcceptDrops(row, function()
+        self:DropOn(row)
+    end)
+    row.edges = Theme.Border(row, "divider")
+
+    local iconButton = self:CreateFrame("Button", row)
+    iconButton:SetSize(30, 30)
+    iconButton:SetPoint("LEFT", row, "LEFT", 8, 0)
+    row.icon = iconButton:CreateTexture(nil, "ARTWORK")
+    row.icon:SetAllPoints(iconButton)
+    iconButton:SetScript("OnEnter", function()
+        addon.ItemTooltip.Show(self.environment, iconButton, row.itemID)
+    end)
+    iconButton:SetScript("OnLeave", function()
+        addon.ItemTooltip.Hide(self.environment)
+    end)
+    iconButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    iconButton:SetScript("OnClick", function(_, mouseButton)
+        if mouseButton == "RightButton" then
+            self:OpenMenu(row)
+        else
+            self:DropOn(row)
+        end
+    end)
+    self:AcceptDrops(iconButton, function()
+        self:DropOn(row)
+    end)
+    row.iconButton = iconButton
+
+    row.name = Theme.Text(row, "", "semibold", 12, "text")
+    row.name:SetPoint("LEFT", iconButton, "RIGHT", 10, 0)
+    row.name:SetJustifyH("LEFT")
+    row.name:SetWordWrap(false)
+
+    -- A small tag after the name: "Never" for a Limit of 0.
+    local tag = self:CreateFrame("Frame", row)
+    tag:SetHeight(18)
+    tag:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
+    Theme.Fill(tag, "raised")
+    Theme.Border(tag, "border")
+    tag.label = Theme.Text(tag, "", "semibold", 10, "soft")
+    tag.label:SetPoint("CENTER", tag, "CENTER", 0, 0)
+    tag:Hide()
+    row.tag = tag
+
+    row.removeButton = self:CreateFrame("Button", row)
+    row.removeButton:SetSize(28, 28)
+    row.removeButton:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+    local trash = Theme.Texture(row.removeButton, "ARTWORK", Theme.TEXTURES.trash, "label")
+    trash:SetSize(14, 14)
+    trash:SetPoint("CENTER", row.removeButton, "CENTER", 0, 0)
+    row.removeButton:SetScript("OnEnter", function()
+        trash:SetVertexColor(Theme.Color("text"))
+    end)
+    row.removeButton:SetScript("OnLeave", function()
+        trash:SetVertexColor(Theme.Color("label"))
+    end)
+    row.removeButton:SetScript("OnClick", function()
+        if row.itemID ~= nil then
+            self:Remove(row.itemID)
+        end
+    end)
+
+    local countBox = self:CreateFrame("EditBox", row)
+    countBox:SetSize(52, 28)
+    countBox:SetPoint("RIGHT", row.removeButton, "LEFT", -16, 0)
+    countBox:SetAutoFocus(false)
+    countBox:SetNumeric(true)
+    countBox:SetMaxLetters(4)
+    countBox:SetJustifyH("CENTER")
+    Theme.Font(countBox, "regular", 12, "text")
+    Theme.Fill(countBox, "input")
+    Theme.Border(countBox, "inputEdge")
+    countBox:SetScript("OnEnterPressed", function()
+        countBox:ClearFocus()
+    end)
+    -- The mouse wheel steps the count (down stops at 1 on Carry rows, 0 on
+    -- Limit rows) and saves it.
+    countBox:EnableMouseWheel(true)
+    countBox:SetScript("OnMouseWheel", function(_, delta)
+        self:StepCount(row, delta)
+    end)
+    countBox:SetScript("OnEditFocusLost", function()
+        self:CommitCount(row)
+    end)
+    countBox:SetScript("OnEscapePressed", function()
+        local index = addon.ListEditing.Find(self.state.base, row.itemID)
+        if index ~= nil then
+            countBox:SetText(tostring(self.state.base[index].count))
+        end
+        countBox:ClearFocus()
+    end)
+    row.countBox = countBox
+    -- "N+": the count has no maximum.
+    row.plus = Theme.Text(row, "+", "semibold", 13, "soft")
+    row.plus:SetPoint("LEFT", countBox, "RIGHT", 3, 0)
+    row.plus:Hide()
+
+    self.rows[index] = row
+    return row
+end
+
+-- Lays out one section's rows from y. Returns the next y and row index.
+function View:Section(heading, hint, title, entries, y, rowIndex)
+    local list = self.list
+    if #entries == 0 then
+        heading:Hide()
+        hint:Hide()
+        return y, rowIndex
+    end
+    if y > 0 then
+        y = y + BaseEditor.SECTION_GAP
+    end
+    heading:SetText(title .. " · " .. #entries)
+    heading:ClearAllPoints()
+    heading:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+    heading:Show()
+    hint:Show()
+    y = y + BaseEditor.SECTION_HEADING
+    local index
+    for index = 1, #entries do
+        local entry = entries[index]
+        local row = self:Row(rowIndex)
+        local itemName, icon = self.itemInfo:Get(entry.itemID)
+        row.itemID = entry.itemID
+        row.mode = entry.mode
+        row.icon:SetTexture(icon)
+        row.name:SetText(itemName)
+        -- The name is as wide as its text, so the tag sits right after it,
+        -- but never runs under the count box.
+        local width = row.name:GetStringWidth()
+        row.name:SetWidth(math.min(type(width) == "number" and width + 2 or BaseEditor.NAME_WIDTH, BaseEditor.NAME_WIDTH))
+        -- Never overwrite what the player is typing.
+        if not row.countBox:HasFocus() then
+            row.countBox:SetText(tostring(entry.count))
+        end
+        row.allowExtras = entry.mode ~= "limit" and entry.allowExtras == true
+        if row.allowExtras then
+            row.plus:Show()
+        else
+            row.plus:Hide()
+        end
+        if entry.mode == "limit" and entry.count == 0 then
+            row.tag.label:SetText("Never")
+            row.tag:SetWidth(46)
+            row.tag:Show()
+        elseif row.allowExtras then
+            row.tag.label:SetText("extras ok")
+            row.tag:SetWidth(62)
+            row.tag:Show()
+        else
+            row.tag.label:SetText("")
+            row.tag:Hide()
+        end
+        local edge = entry.itemID == self.highlighted and "highlight" or "divider"
+        local side
+        for side = 1, #row.edges do
+            row.edges[side]:SetVertexColor(Theme.Color(edge))
+        end
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+        row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
+        row:Show()
+        y = y + BaseEditor.ROW_HEIGHT + BaseEditor.ROW_GAP
+        rowIndex = rowIndex + 1
+    end
+    return y, rowIndex
+end
+
+function View:Refresh()
+    if self.page == nil then
+        return
+    end
+    local name = self.characterName()
+    self.subheading:SetText((name ~= nil and name ~= "" and (name .. " only · ") or "") .. "always on")
+    local carry, limit = {}, {}
+    local index
+    for index = 1, #self.state.base do
+        local entry = self.state.base[index]
+        table.insert(entry.mode == "limit" and limit or carry, entry)
+    end
+    if #self.state.base == 0 then
+        self.empty:ClearAllPoints()
+        self.empty:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, 0)
+        self.empty:Show()
+    else
+        self.empty:Hide()
+    end
+    local y, rowIndex = self:Section(self.carryHeading, self.carryHint, "CARRY", carry, 0, 1)
+    y, rowIndex = self:Section(self.limitHeading, self.limitHint, "LIMIT", limit, y, rowIndex)
+    for index = rowIndex, #self.rows do
+        self.rows[index].itemID = nil
+        self.rows[index]:Hide()
+    end
+    self.list.contentHeight = y
+    self.list:SetHeight(math.max(1, y))
+    local height = type(self.scroll.GetHeight) == "function" and self.scroll:GetHeight() or nil
+    Theme.ClampScroll(self.scroll, y, tonumber(height) or 0)
+end
+
+-- The right-click menu: a small panel by the cursor with the row's actions,
+-- closed by choosing, clicking anywhere else, or Escape.
+function View:BuildMenu()
+    local environment = self.environment
+    local catcher = self:CreateFrame("Button", environment.UIParent)
+    catcher:SetAllPoints(environment.UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:CloseMenu()
+    end)
+    catcher:Hide()
+
+    local menu = self:CreateFrame("Frame", catcher)
+    menu:SetSize(160, 1)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:EnableMouse(true)
+    menu:EnableKeyboard(true)
+    menu:SetScript("OnKeyDown", function(_, key)
+        if key == "ESCAPE" then
+            self:CloseMenu()
+        end
+    end)
+    Theme.Fill(menu, "menu")
+    Theme.Border(menu, "border")
+    menu.items = {}
+    self.menu, self.menuCatcher = menu, catcher
+end
+
+function View:MenuItem(index)
+    local menu = self.menu
+    local item = menu.items[index]
+    if item == nil then
+        item = self:CreateFrame("Button", menu)
+        item:SetHeight(26)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (index - 1) * 26)
+        item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
+        item.fill = Theme.Fill(item, "selected")
+        item.fill:Hide()
+        item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "text")
+        item.check:SetSize(12, 12)
+        item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
+        item.label = Theme.Text(item, "", "regular", 12, "text")
+        item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
+        item:SetScript("OnEnter", function()
+            item.fill:Show()
+        end)
+        item:SetScript("OnLeave", function()
+            item.fill:Hide()
+        end)
+        item:SetScript("OnClick", function()
+            local action = item.action
+            self:CloseMenu()
+            if action ~= nil then
+                action()
+            end
+        end)
+        menu.items[index] = item
+    end
+    return item
+end
+
+-- The actions for a row, in menu order: { label, action, checked }.
+function View:MenuActions(row)
+    local itemID = row.itemID
+    local actions = {}
+    if row.mode ~= "limit" then
+        local allow = not row.allowExtras
+        table.insert(actions, { "Allow extras", function()
+            self.state:SetAllowExtras(itemID, allow)
+        end, row.allowExtras })
+    end
+    if row.mode == "limit" then
+        table.insert(actions, { "Move to Carry", function()
+            self.state:SetMode(itemID, "carry")
+        end })
+    else
+        table.insert(actions, { "Move to Limit", function()
+            self.state:SetMode(itemID, "limit")
+        end })
+    end
+    table.insert(actions, { "Remove", function()
+        self:Remove(itemID)
+    end })
+    return actions
+end
+
+function View:OpenMenu(row)
+    if row.itemID == nil then
+        return
+    end
+    self:ShowMenu(self:MenuActions(row), row)
+end
+
+-- ⋯ by the heading: actions on the whole list.
+function View:OpenListMenu()
+    self:ShowMenu({
+        { "Clear base list…", function()
+            self:ConfirmClear()
+        end },
+    }, self.moreButton)
+end
+
+-- Opens the menu with `actions` by the cursor, or under `anchor`.
+function View:ShowMenu(actions, anchor)
+    if self.menu == nil then
+        self:BuildMenu()
+    end
+    local index
+    for index = 1, #actions do
+        local item = self:MenuItem(index)
+        item.label:SetText(actions[index][1])
+        item.action = actions[index][2]
+        -- A toggle shows a check while it's on.
+        item.checked = actions[index][3] == true
+        if item.checked then
+            item.check:Show()
+        else
+            item.check:Hide()
+        end
+        item:Show()
+    end
+    for index = #actions + 1, #self.menu.items do
+        self.menu.items[index].action = nil
+        self.menu.items[index]:Hide()
+    end
+    self.menu:SetHeight(#actions * 26 + 8)
+    local menu = self.menu
+    menu:ClearAllPoints()
+    local getCursor = self.environment.GetCursorPosition
+    local scale = type(self.environment.UIParent.GetEffectiveScale) == "function"
+        and self.environment.UIParent:GetEffectiveScale() or 1
+    local x, y
+    if type(getCursor) == "function" then
+        x, y = getCursor()
+    end
+    if type(x) == "number" and type(y) == "number" and scale and scale > 0 then
+        menu:SetPoint("TOPLEFT", self.environment.UIParent, "BOTTOMLEFT", x / scale, y / scale)
+    else
+        menu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, 0)
+    end
+    self.menuCatcher:Show()
+    menu:Show()
+end
+
+function View:CloseMenu()
+    if self.menuCatcher ~= nil then
+        self.menuCatcher:Hide()
+    end
+end
+
+-- The item on the cursor (being dragged), or nil.
+function View:CursorItem()
+    local getInfo = self.environment.GetCursorInfo
+    if type(getInfo) ~= "function" then
+        return nil
+    end
+    local ok, kind, itemID = pcall(getInfo)
+    if ok and kind == "item" and type(itemID) == "number" then
+        return itemID
+    end
+    return nil
+end
+
+-- Lets go of the dragged item; the game puts it back where it came from.
+function View:ReleaseCursor()
+    if type(self.environment.ClearCursor) == "function" then
+        pcall(self.environment.ClearCursor)
+    end
+end
+
+-- An item dropped on the add box or empty space: add it. Returns whether
+-- there was an item to take.
+function View:DropAdd()
+    local itemID = self:CursorItem()
+    if itemID == nil then
+        return false
+    end
+    self:ReleaseCursor()
+    self:AddItem(itemID)
+    return true
+end
+
+-- An item dropped on a row: replace that row's item.
+function View:DropOn(row)
+    local itemID = self:CursorItem()
+    if itemID == nil then
+        return false
+    end
+    self:ReleaseCursor()
+    local oldItemID = row.itemID
+    if oldItemID == nil then
+        self:AddItem(itemID)
+        return true
+    end
+    if itemID == oldItemID then
+        return true
+    end
+    local ok, reason = self.state:Replace(oldItemID, itemID)
+    if ok then
+        self:Message("")
+        self:Notice("Replaced " .. self.itemInfo:Name(oldItemID) .. " → " .. self.itemInfo:Name(itemID))
+    elseif reason == "duplicate" then
+        self:Message("Already on your Base loadout, so it can't replace another row.")
+        self:Highlight(itemID)
+    end
+    return true
+end
+
+-- Makes `frame` take a dropped item with `drop` (dragging releases on it,
+-- or a picked-up item is clicked onto it).
+function View:AcceptDrops(frame, drop)
+    frame:SetScript("OnReceiveDrag", function()
+        drop()
+    end)
+end
+
+-- The Undo notice at the bottom of the page, over the hint.
+function View:BuildNotice(page)
+    local notice = self:CreateFrame("Frame", page)
+    notice:SetHeight(30)
+    notice:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 20, 6)
+    notice:SetPoint("RIGHT", page, "RIGHT", -20, 0)
+    Theme.Fill(notice, "toast")
+    Theme.Border(notice, "border")
+    notice.text = Theme.Text(notice, "", "regular", 12, "text")
+    notice.text:SetPoint("LEFT", notice, "LEFT", 12, 0)
+    local undo = self:CreateFrame("Button", notice)
+    undo:SetSize(60, 24)
+    undo:SetPoint("RIGHT", notice, "RIGHT", -6, 0)
+    undo.label = Theme.Text(undo, "Undo", "semibold", 12, "text")
+    undo.label:SetPoint("CENTER", undo, "CENTER", 0, 0)
+    undo:SetScript("OnClick", function()
+        self:HideNotice()
+        self.state:Undo()
+    end)
+    notice.undo = undo
+    notice:Hide()
+    self.notice = notice
+end
+
+-- Shows "text · Undo" for a few seconds.
+function View:Notice(text)
+    local notice = self.notice
+    if notice == nil then
+        return
+    end
+    notice.text:SetText(text)
+    notice:Show()
+    self.hint:Hide()
+    self.noticeSerial = (self.noticeSerial or 0) + 1
+    local serial = self.noticeSerial
+    self:After(BaseEditor.NOTICE_SECONDS, function()
+        if self.noticeSerial == serial then
+            self:HideNotice()
+        end
+    end)
+end
+
+function View:HideNotice()
+    if self.notice ~= nil then
+        self.notice:Hide()
+        self.hint:Show()
+    end
+end
+
+function View:Remove(itemID)
+    local name = self.itemInfo:Name(itemID)
+    if self.state:Remove(itemID) then
+        self:Notice("Removed " .. name)
+    end
+end
+
+-- "Clear base list" asks first, in a small panel over the page.
+function View:BuildConfirm(page)
+    local confirm = self:CreateFrame("Frame", page)
+    confirm:SetSize(320, 120)
+    confirm:SetPoint("CENTER", page, "CENTER", 0, 20)
+    confirm:SetFrameStrata("DIALOG")
+    confirm:EnableMouse(true)
+    Theme.Fill(confirm, "menu")
+    Theme.Border(confirm, "border")
+    confirm.title = Theme.Text(confirm, "Clear your Base loadout?", "semibold", 14, "text")
+    confirm.title:SetPoint("TOPLEFT", confirm, "TOPLEFT", 16, -16)
+    confirm.body = Theme.Text(confirm, "", "regular", 12, "muted")
+    confirm.body:SetPoint("TOPLEFT", confirm.title, "BOTTOMLEFT", 0, -8)
+    local function button(label, fill, x)
+        local b = self:CreateFrame("Button", confirm)
+        b:SetSize(84, 28)
+        b:SetPoint("BOTTOMRIGHT", confirm, "BOTTOMRIGHT", x, 14)
+        Theme.Fill(b, fill)
+        b.label = Theme.Text(b, label, "semibold", 12, "text")
+        b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+        return b
+    end
+    confirm.clear = button("Clear", "accent", -14)
+    confirm.cancel = button("Cancel", "raised", -104)
+    confirm.clear:SetScript("OnClick", function()
+        confirm:Hide()
+        if self.state:Clear() then
+            self:Notice("Cleared your Base loadout")
+        end
+    end)
+    confirm.cancel:SetScript("OnClick", function()
+        confirm:Hide()
+    end)
+    confirm:Hide()
+    self.confirm = confirm
+end
+
+function View:ConfirmClear()
+    local count = #self.state.base
+    if count == 0 then
+        self:Message("Your Base loadout is already empty.")
+        return
+    end
+    self.confirm.body:SetText("All " .. count .. (count == 1 and " item" or " items")
+        .. " come off the list. You can undo it right after.")
+    self.confirm:Show()
+end

@@ -2,7 +2,7 @@ local addonName, addon = ...
 
 -- The one EDC window, drawn as in the design canvas. It has two views that
 -- switch in place with ✎:
---   compact   the Kit check (a placeholder until the lists arrive)
+--   compact   the Kit check (KitCheck), or a placeholder without one
 --   expanded  a side panel (Base loadout, My lists, Library; Settings and
 --             the version at the bottom) and the selected page
 -- The header starts with the round crosshair icon. The window's saved
@@ -40,6 +40,9 @@ Window.__index = Window
 --   model        the WindowModel
 --   version      the add-on's version text
 --   subtitle     function() -> the line under the title (the character)
+--   views        optional { compact = KitCheck, base = BaseEditor }: each
+--                has Build(parent) -> frame and Refresh(); the compact view
+--                also has Height() and calls its onLayout when that changes
 function EdcWindow.Create(options)
     local window = setmetatable({
         environment = options.environment,
@@ -50,6 +53,7 @@ function EdcWindow.Create(options)
             return ""
         end,
         frameName = addonName .. "Window",
+        views = options.views or {},
         switches = {},
     }, Window)
     window.settings:OnChange(function(key)
@@ -202,7 +206,15 @@ function Window:BuildCompact(frame)
     local compact = self:CreateFrame("Frame", frame)
     compact:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -EdcWindow.HEADER_HEIGHT)
     compact:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
-    self.compact = self:PlaceholderPage(compact, "Kit check", EdcWindow.PLACEHOLDERS.compact)
+    local view = self.views.compact
+    if view ~= nil then
+        self.compact = view:Build(compact)
+        view.onLayout = function()
+            self:FitCompact()
+        end
+    else
+        self.compact = self:PlaceholderPage(compact, "Kit check", EdcWindow.PLACEHOLDERS.compact)
+    end
     self.compactHost = compact
 end
 
@@ -335,6 +347,8 @@ function Window:BuildExpanded(frame)
         self.navButtons[page.id] = button
         if page.id == "settings" then
             self.pages[page.id] = self:BuildSettingsPage(content)
+        elseif self.views[page.id] ~= nil then
+            self.pages[page.id] = self.views[page.id]:Build(content)
         else
             self.pages[page.id] = self:PlaceholderPage(content, page.label, EdcWindow.PLACEHOLDERS[page.id])
         end
@@ -525,6 +539,22 @@ function Window:StopDrag()
     self:ApplyPosition()
 end
 
+-- The compact window's height: the header plus what the Kit check needs.
+function Window:CompactHeight()
+    local view = self.views.compact
+    if view ~= nil and type(view.Height) == "function" then
+        return EdcWindow.HEADER_HEIGHT + view:Height()
+    end
+    return EdcWindow.COMPACT.height
+end
+
+-- The Kit check changed size (an item came or went): fit the window to it.
+function Window:FitCompact()
+    if self.frame ~= nil and not self.model:IsExpanded() then
+        self.frame:SetHeight(self:CompactHeight())
+    end
+end
+
 -- Draws the current view, page and settings.
 function Window:Refresh()
     local frame = self.frame
@@ -534,8 +564,11 @@ function Window:Refresh()
     local model = self.model
     self.title:SetText(formatTitle(model:Title()))
     self.subtitle:SetText(self.subtitleText or "")
-    local size = model:IsExpanded() and EdcWindow.EXPANDED or EdcWindow.COMPACT
-    frame:SetSize(size.width, size.height)
+    if model:IsExpanded() then
+        frame:SetSize(EdcWindow.EXPANDED.width, EdcWindow.EXPANDED.height)
+    else
+        frame:SetSize(EdcWindow.COMPACT.width, self:CompactHeight())
+    end
     setPressed(self.editButton, model:IsExpanded())
     self.closeButton.tooltip = model:IsExpanded() and "Back to Kit check" or "Close"
     if model:IsExpanded() then
