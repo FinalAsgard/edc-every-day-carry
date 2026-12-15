@@ -80,7 +80,13 @@ local function containerApi(environment)
                 return call(container.GetContainerNumSlots, bag)
             end,
             item = function(bag, slot)
-                local info = call(container.GetContainerItemInfo, bag, slot)
+                if type(container.GetContainerItemInfo) ~= "function" then
+                    return nil, "C_Container.GetContainerItemInfo is missing"
+                end
+                local ok, info = pcall(container.GetContainerItemInfo, bag, slot)
+                if not ok then
+                    return nil, "GetContainerItemInfo failed: " .. tostring(info)
+                end
                 if type(info) ~= "table" then
                     return nil
                 end
@@ -101,7 +107,14 @@ local function containerApi(environment)
                 return call(environment.GetContainerNumSlots, bag)
             end,
             item = function(bag, slot)
-                local _, count, _, quality, _, _, link, _, _, itemID = call(environment.GetContainerItemInfo, bag, slot)
+                if type(environment.GetContainerItemInfo) ~= "function" then
+                    return nil, "GetContainerItemInfo is missing"
+                end
+                local results = { pcall(environment.GetContainerItemInfo, bag, slot) }
+                if not results[1] then
+                    return nil, "GetContainerItemInfo failed: " .. tostring(results[2])
+                end
+                local count, quality, link, itemID = results[3], results[5], results[8], results[11]
                 if count == nil and link == nil then
                     return nil
                 end
@@ -136,17 +149,24 @@ local function containerLines(api, bags)
         local slots = api.numSlots(bag.id)
         local line = bag.label .. " (" .. text(bag.id) .. "): " .. text(slots) .. " slots"
         if type(slots) == "number" and slots > 0 then
-            local used, first = 0, nil
+            -- A slot whose read failed isn't counted as empty: the line says
+            -- the occupancy is unavailable instead.
+            local used, first, failure = 0, nil, nil
             local slot
             for slot = 1, slots do
-                local item = api.item(bag.id, slot)
+                local item, problem = api.item(bag.id, slot)
+                failure = failure or problem
                 if item ~= nil then
                     used = used + 1
                     first = first or item
                     firstFields = firstFields or item.fields
                 end
             end
-            line = line .. ", " .. used .. " used"
+            if failure ~= nil then
+                line = line .. ", occupancy unavailable (" .. failure .. ")"
+            else
+                line = line .. ", " .. used .. " used"
+            end
             if first ~= nil then
                 line = line .. "; first: " .. text(first.link) .. " x" .. text(first.count) ..
                     " (itemID " .. text(first.itemID) .. ", quality " .. text(first.quality) .. ")"

@@ -140,6 +140,7 @@ expect fail "git library fetched at another tag" "perl -pi -e 's/\"v1\\.1\\.4\"/
 expect fail "git library fetched from another source" "perl -pi -e 's{tekkub/libdatabroker-1-1}{someone/libdatabroker-1-1}' \"\$log\"" "library LibDataBroker-1.1 was not fetched at its pin"
 expect fail "svn library fetched at another tag" "perl -pi -e 's{\"1\\.0\\.3\" from external (.*)/1\\.0\\.3}{\"1.0.2\" from external \$1/1.0.2}' \"\$log\"" "library LibStub was not fetched at its pin 1.0.3"
 expect fail "library never fetched" "perl -ni -e 'print unless /callbackhandler/' \"\$log\"" "library CallbackHandler-1.0 was not fetched at its pin"
+expect fail "fetch lock packaged" ": > $addon/Libs/.fetch.lock" ".fetch.lock"
 expect pass "packager log without CI group markers" "perl -pi -e 's/^##\\[(end)?group\\]//' \"\$log\"" ""
 # A real CI log and library tree are large. Searching them must not fail when
 # the search stops at the first match (a broken pipe under pipefail).

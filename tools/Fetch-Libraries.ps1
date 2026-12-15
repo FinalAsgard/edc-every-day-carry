@@ -171,9 +171,31 @@ try {
     }
 
     New-Item -ItemType Directory -Path $librariesRoot -Force | Out-Null
-    $libraries = Read-LibraryList
-    foreach ($library in $libraries) {
-        Sync-Library $library
+
+    # One run at a time: an exclusive lock on Libs\.fetch.lock is held from
+    # the first pin check to the last move, so two runs (two installers, say)
+    # never replace the same library folder at once. The lock is released
+    # when the process ends, even if it is killed.
+    $lockPath = Join-Path $librariesRoot '.fetch.lock'
+    $lock = $null
+    $deadline = (Get-Date).AddMinutes(5)
+    while ($null -eq $lock) {
+        try {
+            $lock = [System.IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+        } catch [System.IO.IOException] {
+            if ((Get-Date) -gt $deadline) {
+                throw "another library fetch has held $lockPath for 5 minutes; try again when it finishes."
+            }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    try {
+        $libraries = Read-LibraryList
+        foreach ($library in $libraries) {
+            Sync-Library $library
+        }
+    } finally {
+        $lock.Dispose()
     }
     Write-Host "All $(@($libraries).Count) libraries are in $librariesRoot."
 } catch {

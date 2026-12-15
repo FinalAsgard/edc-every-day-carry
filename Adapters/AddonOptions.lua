@@ -31,7 +31,9 @@ function Options:CloseGameOptions()
         return
     end
     if type(panel.Close) == "function" then
-        pcall(panel.Close, panel)
+        -- true skips Retail's return to the game menu, which would stay open
+        -- over EDC; the prompt for unapplied changes still shows.
+        pcall(panel.Close, panel, true)
     elseif type(environment.HideUIPanel) == "function" then
         pcall(environment.HideUIPanel, panel)
     end

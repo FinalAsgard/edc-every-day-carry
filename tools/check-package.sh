@@ -27,6 +27,7 @@ forbidden_patterns=(
     "^${addon}/\.pkgmeta$"
     # Pin markers and staging folders left by tools/Fetch-Libraries.ps1.
     "/\.pin$"
+    "/\.fetch\.lock$"
     "/\.staging-"
 )
 

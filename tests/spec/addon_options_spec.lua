@@ -69,10 +69,11 @@ test.test("the game's options close through their own Close when they have one",
             RegisterAddOnCategory = function() end,
         },
     })
-    local closed, hidden = 0, 0
+    local closed, hidden, skipped = 0, 0, nil
     environment.SettingsPanel = {
-        Close = function()
+        Close = function(_, skipTransition)
             closed = closed + 1
+            skipped = skipTransition
         end,
     }
     environment.HideUIPanel = function()
@@ -84,6 +85,7 @@ test.test("the game's options close through their own Close when they have one",
     options.button.scripts.OnClick(options.button)
 
     test.assertEqual(1, closed)
+    test.assertEqual(true, skipped, "the game menu isn't reopened behind EDC")
     test.assertEqual(0, hidden)
 end)
 

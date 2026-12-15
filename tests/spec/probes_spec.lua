@@ -133,6 +133,26 @@ test.test("bags falls back to the legacy container globals", function()
     test.assertContains(lines, "pick up an item from a bag")
 end)
 
+test.test("a slot that can't be read isn't reported as empty", function()
+    local missing = retailBags()
+    missing.C_Container.GetContainerItemInfo = nil
+    test.assertContains(joined(Probes.Bags(readOnly(missing))),
+        "Backpack (0): 16 slots, occupancy unavailable (C_Container.GetContainerItemInfo is missing)")
+
+    local failing = retailBags()
+    failing.C_Container.GetContainerItemInfo = function()
+        error("boom")
+    end
+    test.assertContains(joined(Probes.Bags(readOnly(failing))), "occupancy unavailable (GetContainerItemInfo failed: ")
+
+    local legacy = readOnly({
+        GetContainerNumSlots = function()
+            return 8
+        end,
+    })
+    test.assertContains(joined(Probes.Bags(legacy)), "Backpack (0): 8 slots, occupancy unavailable (GetContainerItemInfo is missing)")
+end)
+
 test.test("rest reports resting, zone and combat, and which events exist", function()
     local lines = joined(Probes.Rest(readOnly({
         IsResting = function()
