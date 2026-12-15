@@ -1,0 +1,83 @@
+local _, addon = ...
+
+-- The EDC window's state, apart from its frames: which view is showing
+-- (compact Kit check or the expanded editor), which side-panel page, the
+-- title for that, and where the frame goes so its round header icon sits on
+-- the saved spot.
+local WindowModel = {
+    -- The side panel's pages, top to bottom; Settings sits at the bottom.
+    PAGES = {
+        { id = "base", label = "Base loadout" },
+        { id = "lists", label = "My lists" },
+        { id = "library", label = "Library" },
+        { id = "settings", label = "Settings", bottom = true },
+    },
+    -- The round icon's center, in the frame's units from its top-left.
+    ICON_X = 30,
+    ICON_Y = 30,
+}
+addon.WindowModel = WindowModel
+
+local Model = {}
+Model.__index = Model
+
+function WindowModel.Create()
+    return setmetatable({ view = "compact", page = "base" }, Model)
+end
+
+local function isPage(id)
+    local index
+    for index = 1, #WindowModel.PAGES do
+        if WindowModel.PAGES[index].id == id then
+            return true
+        end
+    end
+    return false
+end
+
+function Model:IsExpanded()
+    return self.view == "expanded"
+end
+
+-- ✎: switches between the compact and expanded views in place.
+function Model:ToggleView()
+    self.view = self:IsExpanded() and "compact" or "expanded"
+end
+
+-- Expands the window on one side-panel page.
+function Model:ShowPage(id)
+    if not isPage(id) then
+        return false
+    end
+    self.view = "expanded"
+    self.page = id
+    return true
+end
+
+function Model:Title()
+    local name
+    if not self:IsExpanded() then
+        name = "Kit check"
+    elseif self.page == "settings" then
+        name = "Settings"
+    else
+        name = "Loadouts"
+    end
+    return addon.Identity.shortName .. " – " .. name
+end
+
+-- Where the frame's top-left goes, relative to the screen's bottom-left and
+-- in the frame's own (scaled) units, for the icon to sit at `position`
+-- (screen units). Nil when no position is saved.
+function WindowModel.FrameOffset(position, scale)
+    if type(position) ~= "table" then
+        return nil
+    end
+    return position.x / scale - WindowModel.ICON_X, position.y / scale + WindowModel.ICON_Y
+end
+
+-- The icon's spot in screen units, from the frame's left and top edges in
+-- its own units (as the game reports them after a drag).
+function WindowModel.IconPosition(left, top, scale)
+    return { x = (left + WindowModel.ICON_X) * scale, y = (top - WindowModel.ICON_Y) * scale }
+end

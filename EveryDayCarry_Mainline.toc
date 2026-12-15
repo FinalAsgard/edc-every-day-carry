@@ -18,4 +18,12 @@ Core/CharacterKey.lua
 Core/Persistence.lua
 Core/Lifecycle.lua
 Core/LibraryCheck.lua
+Core/SettingsModel.lua
+Core/CommandRouter.lua
+Core/Probe.lua
+Core/WindowModel.lua
+Adapters/Theme.lua
+Adapters/EdcWindow.lua
+Adapters/MinimapButton.lua
+Adapters/AddonOptions.lua
 EveryDayCarry.lua

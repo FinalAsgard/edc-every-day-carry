@@ -1,4 +1,5 @@
 local test = require("tests.test_helper")
+local FakeFrames = require("tests.fake_frames")
 
 local MANIFEST_FILES = {
     "Core/Identity.lua",
@@ -8,6 +9,14 @@ local MANIFEST_FILES = {
     "Core/Persistence.lua",
     "Core/Lifecycle.lua",
     "Core/LibraryCheck.lua",
+    "Core/SettingsModel.lua",
+    "Core/CommandRouter.lua",
+    "Core/Probe.lua",
+    "Core/WindowModel.lua",
+    "Adapters/Theme.lua",
+    "Adapters/EdcWindow.lua",
+    "Adapters/MinimapButton.lua",
+    "Adapters/AddonOptions.lua",
     "EveryDayCarry.lua",
 }
 
@@ -63,7 +72,7 @@ end
 -- WOW_PROJECT_ID; Retail is project 1.
 local function newWorld(toc, addonName, projectId)
     local metadata = test.manifestMetadata(toc)
-    local world = { frames = {}, messages = {}, loggedIn = false, now = 1000 }
+    local world = { messages = {}, loggedIn = false, now = 1000 }
     local environment = {
         C_AddOns = {
             GetAddOnMetadata = function(name, field)
@@ -73,17 +82,7 @@ local function newWorld(toc, addonName, projectId)
                 return metadata[field]
             end,
         },
-        CreateFrame = function()
-            local frame = { events = {} }
-            function frame:RegisterEvent(eventName)
-                self.events[eventName] = true
-            end
-            function frame:SetScript(scriptName, handler)
-                self[scriptName] = handler
-            end
-            table.insert(world.frames, frame)
-            return frame
-        end,
+        SlashCmdList = {},
         LibStub = test.fakeLibStub(test.LIBRARY_MAJORS),
         IsLoggedIn = function()
             return world.loggedIn
@@ -110,21 +109,35 @@ local function newWorld(toc, addonName, projectId)
     -- The standard Lua globals WoW also provides.
     local name
     for _, name in ipairs({ "error", "ipairs", "math", "next", "pairs", "pcall", "select",
-        "setmetatable", "string", "table", "tostring", "type" }) do
+        "setmetatable", "string", "table", "tonumber", "tostring", "type", "unpack" }) do
         environment[name] = _G[name]
     end
     environment._G = environment
+    FakeFrames.install(environment)
     world.environment = environment
     return world
 end
 
+-- The frames listening for events.
+local function eventFrames(world)
+    local frames = {}
+    local index
+    for index = 1, #world.environment.frames do
+        if world.environment.frames[index].events ~= nil then
+            table.insert(frames, world.environment.frames[index])
+        end
+    end
+    return frames
+end
+
 -- Delivers an event to every frame registered for it.
 local function fire(world, eventName, ...)
+    local frames = eventFrames(world)
     local index
-    for index = 1, #world.frames do
-        local frame = world.frames[index]
-        if frame.events[eventName] and frame.OnEvent ~= nil then
-            frame.OnEvent(frame, eventName, ...)
+    for index = 1, #frames do
+        local frame = frames[index]
+        if frame.events[eventName] and frame.scripts.OnEvent ~= nil then
+            frame.scripts.OnEvent(frame, eventName, ...)
         end
     end
 end
@@ -182,7 +195,7 @@ local function registerBootstrapTest(variant)
         local expectedKey = variant.client == "Forever" and "aria stormwind" or "thrall-area52"
 
         local addon = loadManifest(world, variant.toc, variant.addonName)
-        test.assertEqual(1, #world.frames)
+        test.assertEqual(1, #eventFrames(world))
         fire(world, "ADDON_LOADED", variant.addonName)
         test.assertEqual(nil, world.environment[variant.savedVariables], "saved data waits for login")
 
@@ -225,7 +238,8 @@ test.test("a Retail manifest on a non-Retail client prints one message and stops
     test.assertContains(world.messages[1], "Retail manifest loaded on a non-Retail client")
     test.assertFalse(addon.clientProfile.supported)
     test.assertEqual(nil, addon.initialized)
-    test.assertEqual(0, #world.frames)
+    test.assertEqual(1, #world.environment.frames, "only the stand-in UIParent")
+    test.assertEqual(nil, world.environment.SlashCmdList.EDC)
     test.assertEqual(nil, world.environment.EveryDayCarryDB)
 end)
 
@@ -255,6 +269,95 @@ test.test("without LibStub every library is reported missing, without errors", f
     test.assertEqual(1, #world.messages)
     test.assertContains(world.messages[1],
         "Missing libraries: LibStub, CallbackHandler-1.0, LibDataBroker-1.1, LibDBIcon-1.0.")
+end)
+
+-- Starts a Forever world, logged in.
+local function loggedIn(variantToc, addonName)
+    local world = newWorld(variantToc or "EveryDayCarry_Camelot.toc", addonName or "EveryDayCarry", 1)
+    world.playerName = "Aria Stormwind"
+    world.environment.GetBuildInfo = function()
+        return "1.16.0", "60000", "Dec 1 2026", 16001
+    end
+    local addon = loadManifest(world, variantToc or "EveryDayCarry_Camelot.toc", addonName or "EveryDayCarry")
+    world.loggedIn = true
+    fire(world, "PLAYER_LOGIN")
+    return world, addon
+end
+
+local function slash(world, input, key)
+    world.environment.SlashCmdList[key or "EDC"](input)
+end
+
+test.test("/edc and /everydaycarry are registered, and /edcdev for the Dev build", function()
+    local world = loggedIn()
+    test.assertEqual("/edc", world.environment.SLASH_EDC1)
+    test.assertEqual("/everydaycarry", world.environment.SLASH_EDC2)
+
+    local dev = loggedIn("EveryDayCarryDev_Mainline.toc", "EveryDayCarryDev")
+    test.assertEqual("/edcdev", dev.environment.SLASH_EDCDEV1)
+    test.assertEqual("/everydaycarrydev", dev.environment.SLASH_EDCDEV2)
+end)
+
+test.test("/edc toggles the window and /edc settings opens Settings", function()
+    local world, addon = loggedIn()
+
+    slash(world, "")
+    test.assertTrue(addon.window:IsShown())
+    test.assertContains(addon.window.subtitle.text, "Aria Stormwind")
+    slash(world, "")
+    test.assertFalse(addon.window:IsShown())
+
+    slash(world, "settings")
+    test.assertTrue(addon.window:IsShown())
+    test.assertContains(addon.window.title.text, "SETTINGS")
+    test.assertEqual(0, #world.messages)
+end)
+
+test.test("settings changed in the window are saved", function()
+    local world, addon = loggedIn()
+    slash(world, "settings")
+
+    addon.window.switches.openWhenShort.scripts.OnClick(addon.window.switches.openWhenShort)
+
+    test.assertFalse(world.environment.EveryDayCarryDB.settings.openWhenShort)
+end)
+
+test.test("/edc help lists the commands and the version", function()
+    local world = loggedIn()
+
+    slash(world, "help")
+
+    local help = table.concat(world.messages, "\n")
+    test.assertContains(help, "  /edc - open or close the window")
+    test.assertContains(help, "  /edc help - list the commands")
+    test.assertContains(help, "  /edc settings - open the settings")
+    test.assertContains(help, "  /edc probe - report what this client offers (read-only)")
+    test.assertContains(help, "Version @project-version@ on WoW Forever.")
+end)
+
+test.test("/edc probe lists topics and /edc probe client prints the client facts", function()
+    local world = loggedIn()
+
+    slash(world, "probe")
+    test.assertContains(table.concat(world.messages, "\n"), "/edc probe client - ")
+
+    world.messages = {}
+    slash(world, "probe client")
+    local facts = table.concat(world.messages, "\n")
+    test.assertContains(facts, "Client: WoW Forever (forever)")
+    test.assertContains(facts, "interface 16001")
+    test.assertContains(facts, "C_Container: no")
+    test.assertEqual(nil, world.environment.EveryDayCarryDB.probe, "probes change nothing")
+end)
+
+test.test("/edc before login says EDC is still loading", function()
+    local world = newWorld("EveryDayCarry_Camelot.toc", "EveryDayCarry", 1)
+    loadManifest(world, "EveryDayCarry_Camelot.toc", "EveryDayCarry")
+
+    slash(world, "")
+
+    test.assertEqual(1, #world.messages)
+    test.assertContains(world.messages[1], "still loading")
 end)
 
 test.test("every manifest loads the same files in the same order", function()

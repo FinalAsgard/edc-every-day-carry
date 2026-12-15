@@ -12,11 +12,41 @@ function Client.Create(environment)
     return setmetatable({ environment = environment }, Adapter)
 end
 
+-- One line in the chat frame (or the plain print where there's none).
 function Adapter:Print(message)
+    local chat = self.environment.DEFAULT_CHAT_FRAME
+    if type(chat) == "table" and type(chat.AddMessage) == "function"
+        and pcall(chat.AddMessage, chat, message)
+    then
+        return
+    end
     local print = self.environment.print
     if type(print) == "function" then
-        print(message)
+        pcall(print, message)
     end
+end
+
+local function withoutLeadingSlash(command)
+    return (string.gsub(command, "^/", ""))
+end
+
+-- Registers `command` and `alias` (each with its leading slash) to call
+-- handler(input). Returns true when they were registered.
+function Adapter:RegisterSlashCommand(command, alias, key, handler)
+    local environment = self.environment
+    local registerNew = environment.RegisterNewSlashCommand
+    if type(registerNew) == "function"
+        and pcall(registerNew, handler, withoutLeadingSlash(command), withoutLeadingSlash(alias))
+    then
+        return true
+    end
+    if type(environment.SlashCmdList) ~= "table" then
+        return false
+    end
+    environment["SLASH_" .. key .. "1"] = command
+    environment["SLASH_" .. key .. "2"] = alias
+    environment.SlashCmdList[key] = handler
+    return true
 end
 
 function Adapter:HasLibStub()
@@ -76,11 +106,11 @@ local function call(environment, name, ...)
     if type(api) ~= "function" then
         return nil
     end
-    local ok, first, second = pcall(api, ...)
-    if not ok then
+    local results = { pcall(api, ...) }
+    if not results[1] then
         return nil
     end
-    return first, second
+    return unpack(results, 2, table.maxn(results))
 end
 
 function Adapter:GetPlayerName()
@@ -99,4 +129,36 @@ end
 
 function Adapter:GetTime()
     return (call(self.environment, "time"))
+end
+
+-- What `/edc probe client` reports: the build, and which of the APIs later
+-- features rely on this client has. Reads only.
+function Adapter:ClientFacts(profile)
+    local environment = self.environment
+    local version, build, _, interface = call(environment, "GetBuildInfo")
+    local function has(value)
+        return (value ~= nil and value ~= false) and "yes" or "no"
+    end
+    local container = environment.C_Container
+    local tooltipData = environment.TooltipDataProcessor
+    local gameTooltip = environment.GameTooltip
+    local tooltipScript = "no"
+    if type(gameTooltip) == "table" and type(gameTooltip.HasScript) == "function" then
+        local ok, hasScript = pcall(gameTooltip.HasScript, gameTooltip, "OnTooltipSetItem")
+        tooltipScript = ok and hasScript and "yes" or "no"
+    end
+    return {
+        "Client: " .. tostring(profile.label) .. " (" .. tostring(profile.id) .. ")",
+        "Build: " .. tostring(version) .. " (" .. tostring(build) .. "), interface " .. tostring(interface),
+        "WOW_PROJECT_ID: " .. tostring(environment.WOW_PROJECT_ID),
+        "C_Container: " .. has(container) ..
+            (type(container) == "table" and (", GetContainerNumSlots: " .. has(container.GetContainerNumSlots)) or ""),
+        "Legacy GetContainerNumSlots: " .. has(environment.GetContainerNumSlots),
+        "TooltipDataProcessor: " .. has(tooltipData) ..
+            (type(tooltipData) == "table" and (", AddTooltipPostCall: " .. has(tooltipData.AddTooltipPostCall)) or ""),
+        "GameTooltip OnTooltipSetItem: " .. tooltipScript,
+        "Settings API: " .. has(type(environment.Settings) == "table" and environment.Settings.RegisterCanvasLayoutCategory) ..
+            ", InterfaceOptions_AddCategory: " .. has(environment.InterfaceOptions_AddCategory),
+        "RegisterNewSlashCommand: " .. has(environment.RegisterNewSlashCommand),
+    }
 end

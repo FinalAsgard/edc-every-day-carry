@@ -118,6 +118,10 @@ test.test("core modules never inspect the client", function()
         "Core/Persistence.lua",
         "Core/Lifecycle.lua",
         "Core/LibraryCheck.lua",
+        "Core/SettingsModel.lua",
+        "Core/CommandRouter.lua",
+        "Core/Probe.lua",
+        "Core/WindowModel.lua",
     }
     local forbidden = { "ClientProfile", "X-Client", "WOW_PROJECT", "clientProfile" }
     local index, termIndex

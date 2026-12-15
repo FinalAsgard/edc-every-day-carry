@@ -1,0 +1,166 @@
+-- Draws EDC's textures into Media/Textures as uncompressed 32-bit TGA files,
+-- which every supported client loads. Run from the repo root after changing a
+-- shape here:
+--
+--   luajit tools/make-textures.lua
+--
+-- Every texture is white, tinted in game (SetVertexColor), so one shape serves
+-- every color. Line icons are drawn on a 24-unit grid, as in the design
+-- canvas, and sampled 4x4 per pixel so edges are smooth. Adapted from
+-- asgards-guild-fellowship's tools/make-textures.lua.
+
+local OUT = "Media/Textures/"
+local SAMPLES = 4
+
+local function clamp(value)
+    if value < 0 then
+        return 0
+    elseif value > 1 then
+        return 1
+    end
+    return value
+end
+
+-- Writes a width x height TGA; `covered(x, y)` (pixels from the top-left)
+-- says whether a sample point is inside the shape (true), or how opaque it
+-- is there (0 to 1).
+local function write(name, width, height, covered)
+    local rows = {}
+    local y
+    for y = 0, height - 1 do
+        local row = {}
+        local x
+        for x = 0, width - 1 do
+            local hits = 0
+            local sy, sx
+            for sy = 0, SAMPLES - 1 do
+                for sx = 0, SAMPLES - 1 do
+                    local value = covered(x + (sx + 0.5) / SAMPLES, y + (sy + 0.5) / SAMPLES)
+                    if value == true then
+                        hits = hits + 1
+                    elseif type(value) == "number" then
+                        hits = hits + clamp(value)
+                    end
+                end
+            end
+            local alpha = math.floor(clamp(hits / (SAMPLES * SAMPLES)) * 255 + 0.5)
+            row[#row + 1] = string.char(255, 255, 255, alpha)
+        end
+        rows[#rows + 1] = table.concat(row)
+    end
+    local header = string.char(
+        0, 0, 2, -- no id, no color map, uncompressed true color
+        0, 0, 0, 0, 0, -- color map spec
+        0, 0, 0, 0, -- x and y origin
+        width % 256, math.floor(width / 256),
+        height % 256, math.floor(height / 256),
+        32, -- bits per pixel
+        8 + 32 -- 8 alpha bits, top-left origin
+    )
+    local temporary = OUT .. name .. ".tmp"
+    local handle = assert(io.open(temporary, "wb"))
+    assert(handle:write(header, table.concat(rows)))
+    assert(handle:close())
+    os.remove(OUT .. name)
+    assert(os.rename(temporary, OUT .. name))
+    print("wrote " .. OUT .. name)
+end
+
+local function segmentDistance(px, py, ax, ay, bx, by)
+    local dx, dy = bx - ax, by - ay
+    local lengthSquared = dx * dx + dy * dy
+    local t = 0
+    if lengthSquared > 0 then
+        t = clamp(((px - ax) * dx + (py - ay) * dy) / lengthSquared)
+    end
+    local cx, cy = ax + t * dx, ay + t * dy
+    return math.sqrt((px - cx) ^ 2 + (py - cy) ^ 2)
+end
+
+-- A line icon on the 24-unit grid. `shape` has:
+--   lines    polylines { x1, y1, x2, y2, ... } stroked at `stroke` units
+--   rings    { cx, cy, r } circles stroked at `stroke` units
+--   dots     { cx, cy, r } filled circles
+local function icon(name, size, shape)
+    local unit = size / 24
+    local half = shape.stroke / 2
+    write(name, size, size, function(x, y)
+        local gx, gy = x / unit, y / unit
+        local index
+        for index = 1, #(shape.dots or {}) do
+            local dot = shape.dots[index]
+            if (gx - dot[1]) ^ 2 + (gy - dot[2]) ^ 2 <= dot[3] ^ 2 then
+                return true
+            end
+        end
+        for index = 1, #(shape.rings or {}) do
+            local ring = shape.rings[index]
+            local distance = math.sqrt((gx - ring[1]) ^ 2 + (gy - ring[2]) ^ 2)
+            if math.abs(distance - ring[3]) <= half then
+                return true
+            end
+        end
+        for index = 1, #(shape.lines or {}) do
+            local line = shape.lines[index]
+            local point
+            for point = 1, #line - 2, 2 do
+                if segmentDistance(gx, gy, line[point], line[point + 1], line[point + 2], line[point + 3]) <= half then
+                    return true
+                end
+            end
+        end
+        return false
+    end)
+end
+
+-- The round header icon and launcher button: a filled disc, and its edge.
+write("Circle.tga", 64, 64, function(x, y)
+    return (x - 32) ^ 2 + (y - 32) ^ 2 <= 31 ^ 2
+end)
+write("Ring.tga", 64, 64, function(x, y)
+    local distance = math.sqrt((x - 32) ^ 2 + (y - 32) ^ 2)
+    return distance <= 31.5 and distance >= 29.5
+end)
+
+-- The window's sweep: an ellipse fading out from the top-left corner,
+-- stretched over the whole window and tinted the accent at low alpha.
+write("Sweep.tga", 128, 128, function(x, y)
+    local distance = math.sqrt((x / 128 / 0.85) ^ 2 + (y / 128 / 0.45) ^ 2)
+    return 1 - distance / 0.7
+end)
+
+-- A pill for switch tracks (twice the 32 x 18 they're drawn at).
+write("Pill.tga", 64, 36, function(x, y)
+    local cx = math.max(18, math.min(46, x))
+    return (x - cx) ^ 2 + (y - 18) ^ 2 <= 17.5 ^ 2
+end)
+
+-- The crosshair: a ring, a center dot, and four ticks.
+icon("Crosshair.tga", 64, {
+    stroke = 2,
+    rings = { { 12, 12, 7 } },
+    dots = { { 12, 12, 1.5 } },
+    lines = { { 12, 1, 12, 5 }, { 12, 19, 12, 23 }, { 1, 12, 5, 12 }, { 19, 12, 23, 12 } },
+})
+
+-- ✎ Edit loadouts.
+icon("Pencil.tga", 32, {
+    stroke = 2,
+    lines = { { 4, 20, 8, 20, 19, 9, 15, 5, 4, 16, 4, 20 }, { 13.5, 6.5, 17.5, 10.5 } },
+})
+
+-- ⚙ Settings.
+icon("Gear.tga", 32, {
+    stroke = 2,
+    rings = { { 12, 12, 3 } },
+    lines = {
+        { 12, 2, 12, 5 }, { 12, 19, 12, 22 }, { 2, 12, 5, 12 }, { 19, 12, 22, 12 },
+        { 4.9, 4.9, 7, 7 }, { 17, 17, 19.1, 19.1 }, { 4.9, 19.1, 7, 17 }, { 17, 7, 19.1, 4.9 },
+    },
+})
+
+-- ✕ Close.
+icon("Close.tga", 32, {
+    stroke = 2.2,
+    lines = { { 6, 6, 18, 18 }, { 18, 6, 6, 18 } },
+})
