@@ -31,8 +31,14 @@ local EdcWindow = {
     FONT_REFRESH_SECONDS = 0.5,
     SETTINGS_GAP = 16,
     SETTINGS_STEP = 40,
-    -- Growing out of the launcher button, and folding back into it.
-    ANIMATION_SECONDS = 0.15,
+    -- Growing out of the launcher button, and folding back into it. Growing
+    -- eases out (it slows as it settles into place, rather than stopping
+    -- dead); folding eases in. The fade is quicker than the scale: opening,
+    -- the window is solid well before it lands; folding, it fades only at
+    -- the end.
+    GROW_SECONDS = 0.24,
+    FOLD_SECONDS = 0.18,
+    FADE_SECONDS = 0.1,
     ANIMATION_FROM = 0.1,
     -- With no saved spot, the window's top-left sits this far from the
     -- screen's middle (frame units), so the icon is ICON_X/ICON_Y further.
@@ -671,10 +677,9 @@ function Window:Animation()
     end
     local built = pcall(function()
         group.scale = group:CreateAnimation("Scale")
-        group.scale:SetDuration(EdcWindow.ANIMATION_SECONDS)
         group.scale:SetOrigin("TOPLEFT", WindowModel.ICON_X, -WindowModel.ICON_Y)
         group.alpha = group:CreateAnimation("Alpha")
-        group.alpha:SetDuration(EdcWindow.ANIMATION_SECONDS)
+        group.alpha:SetDuration(EdcWindow.FADE_SECONDS)
     end)
     if not built then
         return nil
@@ -704,8 +709,15 @@ function Window:Animate(grow, done)
     local ok = pcall(function()
         group:Stop()
         setScale(group.scale, grow and small or full, grow and full or small)
+        local seconds = grow and EdcWindow.GROW_SECONDS or EdcWindow.FOLD_SECONDS
+        group.scale:SetDuration(seconds)
         group.alpha:SetFromAlpha(grow and 0 or 1)
         group.alpha:SetToAlpha(grow and 1 or 0)
+        group.alpha:SetStartDelay(grow and 0 or seconds - EdcWindow.FADE_SECONDS)
+        -- Easing, where the client has it.
+        if type(group.scale.SetSmoothing) == "function" then
+            group.scale:SetSmoothing(grow and "OUT" or "IN")
+        end
     end)
     if not ok then
         if done ~= nil then

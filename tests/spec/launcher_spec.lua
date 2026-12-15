@@ -264,6 +264,9 @@ test.test("the window grows out of the button and only hides once the fold anima
 
     test.assertEqual(addon.EdcWindow.ANIMATION_FROM, played[1], "folds down toward the button")
     test.assertEqual("TOPLEFT", group.scale.calls.SetOrigin[1], "anchored at the icon")
+    test.assertEqual("IN", group.scale.calls.SetSmoothing[1], "folding eases in")
+    test.assertEqual(addon.EdcWindow.FOLD_SECONDS - addon.EdcWindow.FADE_SECONDS,
+        group.alpha.calls.SetStartDelay[1], "it fades only at the end of folding")
     test.assertTrue(world.window:IsShown(), "still shown while folding")
     scripts.OnFinished()
     test.assertFalse(world.window:IsShown())
@@ -271,6 +274,9 @@ test.test("the window grows out of the button and only hides once the fold anima
 
     click(world.button)
     test.assertEqual(1, played[2], "grows back to full size")
+    test.assertEqual("OUT", group.scale.calls.SetSmoothing[1], "growing eases out, settling into place")
+    test.assertEqual(addon.EdcWindow.GROW_SECONDS, group.scale.calls.SetDuration[1])
+    test.assertEqual(0, group.alpha.calls.SetStartDelay[1], "solid early when opening")
 end)
 
 -- Runs the button's frame updates for `seconds`.
