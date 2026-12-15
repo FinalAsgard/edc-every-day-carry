@@ -421,6 +421,19 @@ test.test("the dev installer links the dev folder for the dev manifests", functi
     test.assertTrue(fetchAt < linkAt, "fetch runs before linking")
 end)
 
+-- Windows PowerShell 5.1 reads a script without a byte-order mark in the
+-- system code page, where non-ASCII text can break parsing.
+test.test("the PowerShell tools are plain ASCII", function()
+    local scripts = { "tools/Install-Dev.ps1", "tools/Fetch-Libraries.ps1" }
+    local index
+    for index = 1, #scripts do
+        local handle = assert(io.open(scripts[index], "rb"))
+        local source = handle:read("*a")
+        handle:close()
+        test.assertEqual(nil, string.find(source, "[\128-\255]"), scripts[index] .. " has a non-ASCII byte")
+    end
+end)
+
 test.test("an unknown add-on folder name is refused", function()
     local ok, failure = pcall(test.newAddonNamed, "EveryDayCarryCopy")
 

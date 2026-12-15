@@ -73,6 +73,30 @@ for manifest in "${production_manifests[@]}"; do
         [ -z "$loaded" ] && continue
         has_entry "${addon}/${loaded//\\//}" || fail "$manifest loads ${loaded}, which is not in the package"
     done < <(printf '%s\n' "$contents" | grep -v '^##' | grep -E '\.(lua|xml)$' || true)
+
+    # An XML loader names more files (<Script file="..."/> and
+    # <Include file="..."/>), relative to its own folder; each must be
+    # packaged too, and included XML is followed in turn.
+    xml_queue=()
+    while IFS= read -r loaded; do
+        [ -n "$loaded" ] && xml_queue+=("${loaded//\\//}")
+    done < <(printf '%s\n' "$contents" | grep -v '^##' | grep -E '\.xml$' || true)
+    xml_index=0
+    while [ "$xml_index" -lt "${#xml_queue[@]}" ]; do
+        xml="${xml_queue[$xml_index]}"
+        xml_index=$((xml_index + 1))
+        has_entry "${addon}/${xml}" || continue
+        xml_dir="$(dirname "$xml")"
+        while IFS= read -r referenced; do
+            [ -z "$referenced" ] && continue
+            referenced="${xml_dir}/${referenced//\\//}"
+            if ! has_entry "${addon}/${referenced}"; then
+                fail "${xml} loads ${referenced}, which is not in the package"
+            elif [[ "$referenced" == *.xml ]]; then
+                xml_queue+=("$referenced")
+            fi
+        done < <(unzip -p "$zip_path" "${addon}/${xml}" | tr -d '\r' | grep -oE 'file="[^"]+"' | sed 's/^file="//; s/"$//' || true)
+    done
 done
 
 if [ "${#manifest_versions[@]}" -eq 2 ] && [ "${manifest_versions[0]}" != "${manifest_versions[1]}" ]; then

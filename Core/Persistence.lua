@@ -178,15 +178,23 @@ local function repairCategories(categories)
     if type(categories) ~= "table" then
         return copyList(Persistence.DEFAULT_CATEGORIES)
     end
+    -- pairs, not ipairs: a damaged array may have holes.
+    local indexes = {}
+    local key
+    for key in pairs(categories) do
+        if isWholeNumber(key) and key >= 1 then
+            table.insert(indexes, key)
+        end
+    end
+    table.sort(indexes)
     local repaired, seen = {}, {}
-    local index = 1
-    while categories[index] ~= nil do
-        local name = categories[index]
+    local index
+    for index = 1, #indexes do
+        local name = categories[indexes[index]]
         if type(name) == "string" and name ~= "" and not seen[name] then
             seen[name] = true
             table.insert(repaired, name)
         end
-        index = index + 1
     end
     return repaired
 end

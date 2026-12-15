@@ -60,6 +60,33 @@ test.test("the AddOns options entry is only a button that opens EDC's settings",
     test.assertEqual(environment.SettingsPanel, hidden, "the game's options close")
 end)
 
+test.test("the game's options close through their own Close when they have one", function()
+    local environment = FakeFrames.install({
+        Settings = {
+            RegisterCanvasLayoutCategory = function(frame)
+                return { frame = frame }
+            end,
+            RegisterAddOnCategory = function() end,
+        },
+    })
+    local closed, hidden = 0, 0
+    environment.SettingsPanel = {
+        Close = function()
+            closed = closed + 1
+        end,
+    }
+    environment.HideUIPanel = function()
+        hidden = hidden + 1
+    end
+    local options = newOptions(environment)
+    options:Register()
+
+    options.button.scripts.OnClick(options.button)
+
+    test.assertEqual(1, closed)
+    test.assertEqual(0, hidden)
+end)
+
 test.test("older clients get an Interface Options panel", function()
     local added
     local environment = FakeFrames.install({

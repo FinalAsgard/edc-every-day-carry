@@ -19,6 +19,14 @@ normalize() {
         echo "The $name repository variable is not set." >&2
         return 1
     fi
+    # read stops at a line break, so a list split over lines is refused
+    # rather than cut short.
+    case "$value" in
+        *$'\n'*|*$'\r'*)
+            echo "$name has a line break in it; list versions on one line like 120100, 120200." >&2
+            return 1
+            ;;
+    esac
     # read drops a trailing empty entry, so catch a trailing comma here.
     case "$(printf '%s' "$value" | tr -d '[:space:]')" in
         *,)

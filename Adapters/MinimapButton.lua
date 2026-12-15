@@ -57,6 +57,11 @@ function Button:Start()
     local name = addon.Identity.addonName
     local state = self.settings:Get("minimapIcon")
     state.hide = not self.settings:Get("minimapShown")
+    -- LibDBIcon does math on the saved angle; a damaged one is dropped so it
+    -- starts from its default.
+    if state.minimapPos ~= nil and (type(state.minimapPos) ~= "number" or state.minimapPos ~= state.minimapPos) then
+        state.minimapPos = nil
+    end
     local ok = pcall(function()
         local launcher = broker:NewDataObject(name, {
             type = "launcher",

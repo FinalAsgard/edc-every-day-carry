@@ -89,6 +89,12 @@ test.test("a hidden minimap button stays hidden after a reload", function()
     test.assertEqual(200, icon.registered.EveryDayCarry.state.minimapPos)
 end)
 
+test.test("a damaged saved angle is dropped before LibDBIcon sees it", function()
+    local _, _, icon = start({ minimapIcon = { minimapPos = {} } })
+
+    test.assertEqual(nil, icon.registered.EveryDayCarry.state.minimapPos)
+end)
+
 test.test("the tooltip names EDC and both clicks", function()
     local _, broker = start()
     local lines = {}

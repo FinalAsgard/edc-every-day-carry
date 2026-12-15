@@ -119,6 +119,8 @@ bad_case "fails when FOREVER_INTERFACE is missing" "The FOREVER_INTERFACE reposi
 bad_case "fails when RETAIL_INTERFACE is missing" "The RETAIL_INTERFACE repository variable is not set" "FOREVER_INTERFACE=16001"
 bad_case "fails when FOREVER_INTERFACE is empty" "The FOREVER_INTERFACE repository variable is not set" "FOREVER_INTERFACE=" "RETAIL_INTERFACE=120100"
 bad_case "fails when RETAIL_INTERFACE is only spaces and commas" "The RETAIL_INTERFACE repository variable is not set" "FOREVER_INTERFACE=16001" "RETAIL_INTERFACE= , "
+bad_case "fails when FOREVER_INTERFACE spans two lines" "has a line break in it" "FOREVER_INTERFACE=16001,
+16002" "RETAIL_INTERFACE=120100"
 bad_case "fails on a short number" "FOREVER_INTERFACE has '1600'" "FOREVER_INTERFACE=1600" "RETAIL_INTERFACE=120100"
 bad_case "fails on a long number" "RETAIL_INTERFACE has '1201000'" "FOREVER_INTERFACE=16001" "RETAIL_INTERFACE=1201000"
 bad_case "fails on letters" "RETAIL_INTERFACE has '12o100'" "FOREVER_INTERFACE=16001" "RETAIL_INTERFACE=12o100"

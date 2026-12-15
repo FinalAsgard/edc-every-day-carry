@@ -58,6 +58,11 @@ test.test("the saved spot is the icon's, at any scale", function()
     test.assertEqual(nil, WindowModel.FrameOffset(nil, 1))
 end)
 
+test.test("a saved spot too far out for the scale gives no offset", function()
+    test.assertEqual(nil, WindowModel.FrameOffset({ x = 1.7e308, y = 500 }, 0.7))
+    test.assertEqual(nil, WindowModel.FrameOffset({ x = 300, y = 500 }, 0))
+end)
+
 test.test("the frame sits up and to the left of the icon", function()
     local left, top = WindowModel.FrameOffset({ x = 300, y = 500 }, 1)
     test.assertEqual(300 - WindowModel.ICON_X, left)

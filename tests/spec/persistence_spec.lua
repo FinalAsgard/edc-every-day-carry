@@ -209,6 +209,15 @@ test.test("damaged categories keep the usable names in order", function()
     test.assertEqual("Raid,Fishing", table.concat(database.categories, ","))
 end)
 
+test.test("categories after a hole are kept", function()
+    local database = Persistence.NewDatabase()
+    database.categories = { [1] = "Raid", [3] = "Fishing" }
+
+    initialize(database)
+
+    test.assertEqual("Raid,Fishing", table.concat(database.categories, ","))
+end)
+
 test.test("a player's empty category list stays empty", function()
     local database = Persistence.NewDatabase()
     database.categories = {}

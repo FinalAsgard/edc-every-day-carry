@@ -69,11 +69,22 @@ end
 -- Where the frame's top-left goes, relative to the screen's bottom-left and
 -- in the frame's own (scaled) units, for the icon to sit at `position`
 -- (screen units). Nil when no position is saved.
+-- Nil too when the result isn't a finite number (a damaged saved spot), so
+-- the window falls back to its default place.
+local function isFinite(value)
+    return type(value) == "number" and value == value and value > -math.huge and value < math.huge
+end
+
 function WindowModel.FrameOffset(position, scale)
-    if type(position) ~= "table" then
+    if type(position) ~= "table" or not isFinite(scale) or scale <= 0 then
         return nil
     end
-    return position.x / scale - WindowModel.ICON_X, position.y / scale + WindowModel.ICON_Y
+    local left = position.x / scale - WindowModel.ICON_X
+    local top = position.y / scale + WindowModel.ICON_Y
+    if not isFinite(left) or not isFinite(top) then
+        return nil
+    end
+    return left, top
 end
 
 -- The icon's spot in screen units, from the frame's left and top edges in

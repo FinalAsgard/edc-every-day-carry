@@ -59,8 +59,11 @@ change a shape there and run it again rather than editing the files.
 
 ```sh
 tools/build-package.sh            # writes .release/EveryDayCarry-<version>.zip
-unzip -l .release/EveryDayCarry-*.zip
 ```
+
+The script ends by printing the exact `unzip -l` command for the zip it just
+built. Use that path: `.release/` keeps older builds, and a wildcard matching
+two zips makes `unzip` list neither.
 
 The script needs:
 
@@ -164,6 +167,8 @@ versioned by the packager from the commit instead.
    (`/dump (select(4, GetBuildInfo()))`). If it changed, update the
    `FOREVER_INTERFACE` or `RETAIL_INTERFACE` variable, and run
    `tools/set-interface.sh` so the committed manifests and tests match.
+   Commit that change and merge it into `main` through a pull request before
+   creating the tag; the release builds from the tag.
 2. Test the build in game on each client, and run the `/edc probe` topics
    there. Paste the output into
    [#9, Forever API surface](https://github.com/FinalAsgard/edc-every-day-carry/issues/9).
@@ -258,7 +263,14 @@ uploaded:
    [Cutting a release](#cutting-a-release).
 
 If the upload step itself or a later step failed, check the CurseForge
-project's **Files** page first. If the file is there, don't publish the same
-version again or re-run the job, since either would upload it twice. Instead,
-download the file from CurseForge and attach it to the GitHub release by hand,
-or fix the cause and cut the next version.
+project's **Files** page first.
+
+- **No file there** (for example, `CF_API_KEY` or `CURSEFORGE_PROJECT_ID` was
+  missing, so the upload never started): fix the cause, then recover as above:
+  delete the release and tag and publish again.
+- **The file is there**: don't publish the same version again or re-run the
+  job, since either would upload it twice. Read the failed step's log first.
+  If only attaching the zip to the GitHub release failed, download the file
+  from CurseForge and attach it by hand. If the package check after the upload
+  failed, the uploaded file is faulty: don't attach it; delete or archive it on
+  CurseForge, fix the cause, and cut the next version.

@@ -128,6 +128,11 @@ expect pass "release game versions match, ignoring whitespace" ":" "" "FOREVER_I
 expect fail "Forever game versions differ" ":" "${addon}_Camelot.toc declares interface" "FOREVER_INTERFACE=16009" "RETAIL_INTERFACE=$retail"
 expect fail "Retail game versions differ" ":" "${addon}_Mainline.toc declares interface" "FOREVER_INTERFACE=$forever" "RETAIL_INTERFACE=$retail, 120200"
 
+# XML loaders
+expect pass "XML loader whose files are packaged" "printf '<Ui><Script file=\"LibDBIcon-1.0.lua\"/></Ui>' > $addon/Libs/LibDBIcon-1.0/lib.xml && : > $addon/Libs/LibDBIcon-1.0/LibDBIcon-1.0.lua" ""
+expect fail "XML loader whose Lua file is missing" "printf '<Ui><Script file=\"LibDBIcon-1.0.lua\"/></Ui>' > $addon/Libs/LibDBIcon-1.0/lib.xml" "Libs/LibDBIcon-1.0/lib.xml loads Libs/LibDBIcon-1.0/LibDBIcon-1.0.lua, which is not in the package"
+expect fail "XML loader including XML whose file is missing" "printf '<Ui><Include file=\"inner.xml\"/></Ui>' > $addon/Libs/LibDBIcon-1.0/lib.xml && printf '<Ui><Script file=\"core.lua\"/></Ui>' > $addon/Libs/LibDBIcon-1.0/inner.xml" "Libs/LibDBIcon-1.0/inner.xml loads Libs/LibDBIcon-1.0/core.lua, which is not in the package"
+
 # Library pins
 expect fail "library target folder missing" "rm -r $addon/Libs/LibDBIcon-1.0" "library LibDBIcon-1.0 is missing: no Libs/LibDBIcon-1.0/ folder"
 expect fail "library load file missing beside other files" "rm $addon/Libs/LibDataBroker-1.1/LibDataBroker-1.1.lua && : > $addon/Libs/LibDataBroker-1.1/other.lua" "library LibDataBroker-1.1 is missing its load file Libs/LibDataBroker-1.1/LibDataBroker-1.1.lua"

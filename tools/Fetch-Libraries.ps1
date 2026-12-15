@@ -120,14 +120,18 @@ function Sync-Library([pscustomobject] $Library) {
         $recordedPin = Get-Content -LiteralPath $pinPath -Raw
     }
     # An empty or missing pin file means "fetch again", never an error.
-    if ($null -ne $recordedPin -and $recordedPin.Trim() -eq $pin) {
+    # A matching pin counts only while the library's load file is still there;
+    # otherwise it is fetched again.
+    $loadPresent = Test-Path -LiteralPath (Join-Path $target $Library.load)
+    if ($null -ne $recordedPin -and $recordedPin.Trim() -eq $pin -and $loadPresent) {
         Write-Host "$($Library.name) $($Library.tag) is up to date."
         return
     }
 
     # Fetch into a staging folder first so a failure never leaves a broken
     # library behind; the old copy is replaced only after a full download.
-    $staging = Join-Path $librariesRoot (".staging-" + (Split-Path -Leaf $target))
+    # Each run stages in its own folder, so two runs never share one.
+    $staging = Join-Path $librariesRoot (".staging-" + (Split-Path -Leaf $target) + "-" + [guid]::NewGuid().ToString("N"))
     if (Test-Path -LiteralPath $staging) {
         Remove-Item -LiteralPath $staging -Recurse -Force
     }

@@ -21,11 +21,18 @@ function AddonOptions.Create(options)
     return setmetatable({ environment = options.environment, open = options.open }, Options)
 end
 
--- The game's options window, closed so the EDC window isn't hidden behind it.
+-- The game's options window, closed so the EDC window isn't hidden behind
+-- it. Its own Close is used where it has one, so a change the player hasn't
+-- applied gets the game's usual prompt instead of being dropped.
 function Options:CloseGameOptions()
     local environment = self.environment
     local panel = environment.SettingsPanel or environment.InterfaceOptionsFrame
-    if panel ~= nil and type(environment.HideUIPanel) == "function" then
+    if type(panel) ~= "table" then
+        return
+    end
+    if type(panel.Close) == "function" then
+        pcall(panel.Close, panel)
+    elseif type(environment.HideUIPanel) == "function" then
         pcall(environment.HideUIPanel, panel)
     end
 end
