@@ -1,0 +1,85 @@
+local test = require("tests.test_helper")
+
+local addon = test.newAddon("Core/Requirement.lua", "Core/CarrySummary.lua")
+local Requirement, CarrySummary = addon.Requirement, addon.CarrySummary
+
+local NAMES = { [1] = "Morning Glory Dew", [2] = "Major Healing Potion", [3] = "Elixir of the Mongoose",
+    [4] = "Fire Protection Potion", [5] = "Smoked Dumplings" }
+
+local function summary(entries, carried)
+    return CarrySummary.Build({
+        requirements = Requirement.Build({ { name = "Base", entries = entries } }),
+        carried = carried,
+        nameOf = function(itemID)
+            return NAMES[itemID]
+        end,
+        activeLists = { "Base" },
+    })
+end
+
+local function carry(itemID, count)
+    return { itemID = itemID, mode = "carry", count = count, allowExtras = false }
+end
+
+test.test("still need lists missing items first, then short ones, each by name", function()
+    local result = summary(
+        { carry(1, 20), carry(2, 5), carry(3, 2), carry(4, 10), carry(5, 20) },
+        { [1] = 12, [4] = 2, [5] = 20 }
+    )
+
+    local order = {}
+    local index
+    for index = 1, #result.stillNeed do
+        local item = result.stillNeed[index]
+        table.insert(order, item.name .. " " .. item.have .. "/" .. item.need .. " " .. item.status)
+    end
+    test.assertEqual(table.concat({
+        "Elixir of the Mongoose 0/2 missing",
+        "Major Healing Potion 0/5 missing",
+        "Fire Protection Potion 2/10 short",
+        "Morning Glory Dew 12/20 short",
+    }, "; "), table.concat(order, "; "))
+    test.assertEqual("Base", result.stillNeed[1].source)
+    test.assertFalse(result.allSet)
+    test.assertEqual("Base", result.activeLists[1])
+end)
+
+test.test("items with the same name keep a stable order by item ID", function()
+    local result = CarrySummary.Build({
+        requirements = Requirement.Build({ { name = "Base", entries = { carry(9, 1), carry(7, 1) } } }),
+        carried = {},
+        nameOf = function()
+            return "Same"
+        end,
+    })
+
+    test.assertEqual(7, result.stillNeed[1].itemID)
+    test.assertEqual(9, result.stillNeed[2].itemID)
+end)
+
+test.test("on-target and over items stay out of still need", function()
+    local result = summary({ carry(1, 20), carry(2, 5) }, { [1] = 20, [2] = 40 })
+
+    test.assertEqual(0, #result.stillNeed)
+    test.assertTrue(result.allSet)
+end)
+
+test.test("an empty list is squared away", function()
+    local result = summary({}, {})
+
+    test.assertTrue(result.allSet)
+    test.assertEqual(0, #result.stillNeed)
+end)
+
+test.test("an item the game hasn't named yet still sorts", function()
+    local result = CarrySummary.Build({
+        requirements = Requirement.Build({ { name = "Base", entries = { carry(1, 1), carry(2, 1) } } }),
+        carried = {},
+        nameOf = function(itemID)
+            return itemID == 1 and "Water" or nil
+        end,
+    })
+
+    test.assertEqual(2, #result.stillNeed)
+    test.assertEqual(2, result.stillNeed[1].itemID)
+end)

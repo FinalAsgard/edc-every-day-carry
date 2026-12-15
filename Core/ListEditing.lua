@@ -1,0 +1,85 @@
+local _, addon = ...
+
+-- Pure edits on an item-entry array (a base list or, later, a modifier
+-- list). Each returns true, or nil and a reason, and changes the array in
+-- place only on success. Entries are { itemID, mode, count, allowExtras,
+-- anyRank }, the shape Persistence repairs.
+local ListEditing = {
+    MAX_COUNT = 9999,
+    NEW_COUNT = 1,
+}
+addon.ListEditing = ListEditing
+
+-- The index of itemID's row, or nil.
+function ListEditing.Find(entries, itemID)
+    local index
+    for index = 1, #entries do
+        if entries[index].itemID == itemID then
+            return index
+        end
+    end
+    return nil
+end
+
+local function validItemID(itemID)
+    return type(itemID) == "number" and itemID > 0 and itemID == math.floor(itemID)
+end
+
+-- Adds a Carry row for itemID with a count of 1, at the end. A duplicate is
+-- refused with "duplicate" and the existing row's index.
+function ListEditing.Add(entries, itemID)
+    if not validItemID(itemID) then
+        return nil, "invalid item"
+    end
+    local existing = ListEditing.Find(entries, itemID)
+    if existing ~= nil then
+        return nil, "duplicate", existing
+    end
+    table.insert(entries, {
+        itemID = itemID,
+        mode = "carry",
+        count = ListEditing.NEW_COUNT,
+        allowExtras = false,
+        anyRank = false,
+    })
+    return true, #entries
+end
+
+-- Removes itemID's row. Returns true, the removed entry and its index (what
+-- an undo needs).
+function ListEditing.Remove(entries, itemID)
+    local index = ListEditing.Find(entries, itemID)
+    if index == nil then
+        return nil, "not on the list"
+    end
+    local entry = table.remove(entries, index)
+    return true, entry, index
+end
+
+-- A whole number from 0 to 9999, from a number or the text in a count box;
+-- nil when it isn't one.
+function ListEditing.ParseCount(value)
+    if type(value) == "string" then
+        if not string.match(value, "^%s*%d+%s*$") then
+            return nil
+        end
+        value = tonumber(value)
+    end
+    if type(value) ~= "number" or value ~= math.floor(value) or value < 0 or value > ListEditing.MAX_COUNT then
+        return nil
+    end
+    return value
+end
+
+function ListEditing.SetCount(entries, itemID, count)
+    local index = ListEditing.Find(entries, itemID)
+    if index == nil then
+        return nil, "not on the list"
+    end
+    local parsed = ListEditing.ParseCount(count)
+    if parsed == nil then
+        return nil, "invalid count"
+    end
+    entries[index].count = parsed
+    return true
+end

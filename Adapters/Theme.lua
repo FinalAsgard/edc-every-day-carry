@@ -33,6 +33,16 @@ local Theme = {
         faint = hex("6b7480"),
         dash = hex("4a535c"),
         accent = hex("b8402f"),
+        -- Item states, as the canvas draws them: short counts in blue, on
+        -- target in gold, over a limit in red.
+        short = hex("5aa9f2"),
+        gold = hex("d4a73a"),
+        over = hex("ef5a5f"),
+        -- The dashed add box's edge, and a row picked out (a duplicate).
+        dashed = hex("4a535c"),
+        highlight = hex("5a646e"),
+        input = hex("15181b"),
+        inputEdge = hex("3a424a"),
         -- The sweep: the accent, faint.
         sweep = hex("b8402f", 0.20),
     },
@@ -50,6 +60,10 @@ local Theme = {
         pencil = MEDIA .. "Textures\\Pencil",
         gear = MEDIA .. "Textures\\Gear",
         close = MEDIA .. "Textures\\Close",
+        plus = MEDIA .. "Textures\\Plus",
+        trash = MEDIA .. "Textures\\Trash",
+        check = MEDIA .. "Textures\\Check",
+        lock = MEDIA .. "Textures\\Lock",
     },
     -- The minimap button's icon: one the game ships on every client.
     MINIMAP_ICON = "Interface\\Icons\\INV_Misc_Bag_10",

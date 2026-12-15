@@ -164,3 +164,31 @@ icon("Close.tga", 32, {
     stroke = 2.2,
     lines = { { 6, 6, 18, 18 }, { 18, 6, 6, 18 } },
 })
+
+-- + The add box.
+icon("Plus.tga", 32, {
+    stroke = 2.2,
+    lines = { { 12, 5, 12, 19 }, { 5, 12, 19, 12 } },
+})
+
+-- Remove a row: a bin.
+icon("Trash.tga", 32, {
+    stroke = 2,
+    lines = { { 4, 7, 20, 7 }, { 9, 7, 9, 4, 15, 4, 15, 7 }, { 6, 7, 7, 20, 17, 20, 18, 7 } },
+})
+
+-- Squared away.
+icon("Check.tga", 64, {
+    stroke = 2.4,
+    lines = { { 5, 12.5, 9.5, 17, 19, 7.5 } },
+})
+
+-- The Base chip: always on.
+icon("Lock.tga", 32, {
+    stroke = 2.4,
+    lines = {
+        { 5, 11, 19, 11, 19, 21, 5, 21, 5, 11 },
+        { 8, 11, 8, 7, 9.2, 5, 12, 3.8, 14.8, 5, 16, 7, 16, 11 },
+    },
+})
+

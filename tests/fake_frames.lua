@@ -138,6 +138,35 @@ function methods:RegisterEvent(eventName)
     self.events[eventName] = true
 end
 
+-- Edit boxes: one has focus at a time; losing it runs OnEditFocusLost.
+function methods:SetFocus()
+    local focused = self.environment.focusedBox
+    if focused == self then
+        return
+    end
+    if focused ~= nil then
+        focused:ClearFocus()
+    end
+    self.environment.focusedBox = self
+    if self.scripts.OnEditFocusGained ~= nil then
+        self.scripts.OnEditFocusGained(self)
+    end
+end
+
+function methods:ClearFocus()
+    if self.environment.focusedBox ~= self then
+        return
+    end
+    self.environment.focusedBox = nil
+    if self.scripts.OnEditFocusLost ~= nil then
+        self.scripts.OnEditFocusLost(self)
+    end
+end
+
+function methods:HasFocus()
+    return self.environment.focusedBox == self
+end
+
 function methods:CreateTexture()
     return newWidget(self.environment, "Texture", nil, self)
 end
