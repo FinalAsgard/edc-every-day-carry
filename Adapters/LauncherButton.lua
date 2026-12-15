@@ -11,9 +11,11 @@ local _, addon = ...
 -- when rest ends, unless the window is open. ✕ on the Kit check puts it away
 -- until the next rest entry. While something is short or over a limit and
 -- the window is folded, a soft red halo pulses around it. It fades in and
--- out rather than popping. It sits above the window, so the Kit check grows
--- out from underneath it (the button fading away as it does) and folds back
--- under it. LauncherState decides; this file only gathers the facts and
+-- out on entering and leaving rest. It sits above the window and looks just
+-- like the window's header icon on the same spot, so opening and folding are
+-- a swap: the Kit check grows out from underneath the button, which stays
+-- until the window is in place and then goes; folding brings the button
+-- back at once, then the window shrinks away under it. LauncherState decides; this file only gathers the facts and
 -- draws.
 --
 -- Combat: the button and window are plain (not secure) frames, so the game
@@ -143,7 +145,8 @@ function View:Evaluate()
         enabled = self.settings:Get("buttonInRestedAreas") == true,
         resting = self.resting,
         -- While the window folds, the button is already coming back.
-        windowOpen = self.window:IsShown() and not self.folding,
+        -- While the window grows out or folds away, the button stays.
+        windowOpen = self.window:IsShown() and not self.folding and not self.opening,
         putAway = self.putAway,
         short = short,
         over = over,
@@ -261,17 +264,27 @@ end
 -- Click: the Kit check grows out of the button, and the button hides.
 function View:Open()
     self:HideTooltip()
-    self.window:OpenFromLauncher()
+    self.opening = true
+    local opened = self.window:OpenFromLauncher(function()
+        -- The window is in place, its icon right under the button: swap.
+        self.opening = false
+        self:Refresh(true)
+    end)
+    if not opened then
+        self.opening = false
+        self:Refresh()
+    end
 end
 
-function View:Refresh()
+-- Redraws from the verdict; `instant` skips the fade (the open/fold swap).
+function View:Refresh(instant)
     local button = self.button
     if button == nil then
         return
     end
     local verdict = self:Evaluate()
     self.verdict = verdict
-    self:SetVisible(verdict.shown)
+    self:SetVisible(verdict.shown, instant)
     if verdict.glow then
         button.glow:Show()
     else
@@ -284,17 +297,25 @@ function View:Refresh()
 end
 
 -- Fades the button in (shown) or out, then hides it once it's clear.
-function View:SetVisible(shown)
+-- `instant`: straight to fully shown or hidden.
+function View:SetVisible(shown, instant)
     local button = self.button
     if shown then
         if not button:IsShown() then
             self.alpha = 0
-            button:SetAlpha(0)
             button:Show()
         end
+        if instant then
+            self.alpha = 1
+        end
+        button:SetAlpha(self.alpha)
         self.targetAlpha = 1
     else
         self.targetAlpha = 0
+        if instant then
+            self.alpha = 0
+            button:SetAlpha(0)
+        end
         if self.alpha <= 0 then
             button:Hide()
         end
@@ -318,10 +339,11 @@ function View:Fade(elapsed)
     end
 end
 
--- The window is about to fold back: the button fades in on top of it.
+-- The window is about to fold back: the button is there first, fully, on
+-- top of the identical header icon.
 function View:BeginFold()
     self.folding = true
-    self:Refresh()
+    self:Refresh(true)
 end
 
 -- The red pulse: a slow sine between PULSE_MIN and PULSE_MAX alpha.

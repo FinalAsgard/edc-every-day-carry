@@ -296,28 +296,32 @@ test.test("the button fades in on entering rest and fades out on leaving", funct
     test.assertFalse(world.button:IsShown(), "hidden once clear")
 end)
 
-test.test("the window grows from under the button, which fades away; folding brings it back first", function()
+test.test("the button stays until the window has grown into place; folding brings it back first", function()
     local world = newWorld({ resting = true })
     advance(world, 1)
     test.assertEqual("DIALOG", world.button.strata, "above the window")
-
-    click(world.button)
-    test.assertTrue(world.window:IsShown())
-    test.assertTrue(world.button:IsShown(), "on top while the window grows")
-    advance(world, 1)
-    test.assertFalse(world.button:IsShown(), "then gone")
-
     local finish
     world.window.Animate = function(_, grow, done)
-        finish = done
+        finish = { grow = grow, done = done }
     end
-    click(world.window.icon)
-    test.assertTrue(world.window:IsShown(), "still folding")
-    test.assertTrue(world.button:IsShown(), "the button is already coming back on top")
-    finish()
-    test.assertFalse(world.window:IsShown())
+
+    click(world.button)
+    test.assertTrue(finish.grow)
+    test.assertTrue(world.window:IsShown())
+    test.assertTrue(world.button:IsShown(), "still there while the window grows")
     advance(world, 1)
-    test.assertEqual(1, world.button.alpha)
+    test.assertEqual(1, world.button.alpha, "fully, not fading")
+    finish.done()
+    test.assertFalse(world.button:IsShown(), "gone once the window is in place")
+
+    click(world.window.icon)
+    test.assertFalse(finish.grow)
+    test.assertTrue(world.button:IsShown(), "back first")
+    test.assertEqual(1, world.button.alpha, "fully, at once")
+    test.assertTrue(world.window:IsShown(), "then the window folds away")
+    finish.done()
+    test.assertFalse(world.window:IsShown())
+    test.assertTrue(world.button:IsShown())
 end)
 
 test.test("the glow is the soft halo texture, sized around the button", function()

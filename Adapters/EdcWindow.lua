@@ -717,13 +717,14 @@ function Window:Animate(grow, done)
     group:Play()
 end
 
--- The launcher button was clicked: the Kit check grows out of it.
-function Window:OpenFromLauncher()
+-- The launcher button was clicked: the Kit check grows out of it, then
+-- `done` (the button can go once the window is in place).
+function Window:OpenFromLauncher(done)
     self.model:ShowCompact()
     if not self:Show() then
         return false
     end
-    self:Animate(true)
+    self:Animate(true, done)
     return true
 end
 
