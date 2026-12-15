@@ -1,0 +1,295 @@
+local _, addon = ...
+
+-- Owns the shape of the account-wide saved data (`EveryDayCarryDB`, or
+-- `EveryDayCarryDevDB` for the Dev build), its schema version and its ordered
+-- migrations. It never raises on missing or malformed data: each field is
+-- repaired where it can be and reset to its default where it can't. Fields
+-- it doesn't know are kept as they are.
+--
+--   schemaVersion  this shape's version
+--   settings       account-wide settings (SettingsModel fills them in)
+--   lists          the modifier library: list id -> { name, items }
+--   characters     character key -> {
+--                      displayName, class, baseList (items),
+--                      linkedLists and activeLists (list id -> true),
+--                      bank (snapshot), lastSeen }
+--   exclusions     excluded locations
+--   categories     the ordered list categories
+--
+-- An item entry is { itemID, mode = "carry" | "limit", count, allowExtras,
+-- anyRank }.
+local Persistence = {
+    SCHEMA_VERSION = 1,
+    DEFAULT_CATEGORIES = { "Role", "Dungeon", "Raid", "Professions", "Other" },
+    -- MIGRATIONS[n] upgrades data at version n - 1 to version n.
+    MIGRATIONS = {},
+}
+addon.Persistence = Persistence
+
+local function isWholeNumber(value)
+    return type(value) == "number" and value == math.floor(value) and value == value
+end
+
+local function copyList(list)
+    local copy = {}
+    local index
+    for index = 1, #list do
+        copy[index] = list[index]
+    end
+    return copy
+end
+
+local function tableOr(value, default)
+    if type(value) == "table" then
+        return value
+    end
+    return default
+end
+
+function Persistence.NewDatabase()
+    return {
+        schemaVersion = Persistence.SCHEMA_VERSION,
+        settings = {},
+        lists = {},
+        characters = {},
+        exclusions = {},
+        categories = copyList(Persistence.DEFAULT_CATEGORIES),
+    }
+end
+
+function Persistence.NewCharacter(displayName, class)
+    return {
+        displayName = displayName,
+        class = class,
+        baseList = {},
+        linkedLists = {},
+        activeLists = {},
+        bank = {},
+    }
+end
+
+-- One item entry repaired, or nil when it has no usable item ID.
+function Persistence.RepairItem(entry)
+    if type(entry) ~= "table" or not isWholeNumber(entry.itemID) or entry.itemID <= 0 then
+        return nil
+    end
+    if entry.mode ~= "carry" and entry.mode ~= "limit" then
+        entry.mode = "carry"
+    end
+    local count = entry.count
+    if type(count) == "number" and count == count and count < math.huge then
+        entry.count = math.max(0, math.floor(count))
+    else
+        entry.count = 1
+    end
+    if type(entry.allowExtras) ~= "boolean" then
+        entry.allowExtras = false
+    end
+    if type(entry.anyRank) ~= "boolean" then
+        entry.anyRank = false
+    end
+    return entry
+end
+
+-- An item list repaired into a gap-free array; unusable entries are dropped.
+function Persistence.RepairItems(items)
+    local repaired = {}
+    if type(items) ~= "table" then
+        return repaired
+    end
+    -- pairs, not ipairs: a damaged array may have holes.
+    local indexes = {}
+    local key
+    for key in pairs(items) do
+        if isWholeNumber(key) and key >= 1 then
+            table.insert(indexes, key)
+        end
+    end
+    table.sort(indexes)
+    local index
+    for index = 1, #indexes do
+        local entry = Persistence.RepairItem(items[indexes[index]])
+        if entry ~= nil then
+            table.insert(repaired, entry)
+        end
+    end
+    return repaired
+end
+
+-- A set of list ids (id -> true); anything else is dropped.
+local function repairIdSet(set)
+    local repaired = {}
+    if type(set) ~= "table" then
+        return repaired
+    end
+    local id, value
+    for id, value in pairs(set) do
+        if type(id) == "string" and value == true then
+            repaired[id] = true
+        end
+    end
+    return repaired
+end
+
+local function repairLists(lists)
+    lists = tableOr(lists, {})
+    local id, list
+    for id, list in pairs(lists) do
+        if type(id) ~= "string" or type(list) ~= "table" then
+            lists[id] = nil
+        else
+            if type(list.name) ~= "string" or list.name == "" then
+                list.name = "Untitled list"
+            end
+            list.items = Persistence.RepairItems(list.items)
+        end
+    end
+    return lists
+end
+
+local function repairCharacters(characters)
+    characters = tableOr(characters, {})
+    local key, character
+    for key, character in pairs(characters) do
+        if type(key) ~= "string" or type(character) ~= "table" then
+            characters[key] = nil
+        else
+            if type(character.displayName) ~= "string" or character.displayName == "" then
+                character.displayName = key
+            end
+            if character.class ~= nil and type(character.class) ~= "string" then
+                character.class = nil
+            end
+            character.baseList = Persistence.RepairItems(character.baseList)
+            character.linkedLists = repairIdSet(character.linkedLists)
+            character.activeLists = repairIdSet(character.activeLists)
+            character.bank = tableOr(character.bank, {})
+            if character.lastSeen ~= nil and type(character.lastSeen) ~= "number" then
+                character.lastSeen = nil
+            end
+        end
+    end
+    return characters
+end
+
+-- The categories as an array of distinct names, in order. A missing or
+-- damaged list gets the defaults; a player's empty list stays empty.
+local function repairCategories(categories)
+    if type(categories) ~= "table" then
+        return copyList(Persistence.DEFAULT_CATEGORIES)
+    end
+    -- pairs, not ipairs: a damaged array may have holes.
+    local indexes = {}
+    local key
+    for key in pairs(categories) do
+        if isWholeNumber(key) and key >= 1 then
+            table.insert(indexes, key)
+        end
+    end
+    table.sort(indexes)
+    local repaired, seen = {}, {}
+    local index
+    for index = 1, #indexes do
+        local name = categories[indexes[index]]
+        if type(name) == "string" and name ~= "" and not seen[name] then
+            seen[name] = true
+            table.insert(repaired, name)
+        end
+    end
+    return repaired
+end
+
+-- Repairs every known field in place. Returns the database to use: the same
+-- table, or a fresh one when the root itself wasn't a table.
+function Persistence.Repair(database)
+    if type(database) ~= "table" then
+        return Persistence.NewDatabase()
+    end
+    database.settings = tableOr(database.settings, {})
+    database.lists = repairLists(database.lists)
+    database.characters = repairCharacters(database.characters)
+    database.exclusions = tableOr(database.exclusions, {})
+    database.categories = repairCategories(database.categories)
+    return database
+end
+
+-- Applies `migrations[n]` for every version after the data's, up to
+-- `target`, in order, stamping the version after each one. Data without a
+-- usable version is taken to be version 1, the first shape. Returns true, or
+-- false and why the data must be left alone.
+function Persistence.Migrate(database, migrations, target)
+    local version = database.schemaVersion
+    if not isWholeNumber(version) or version < 1 then
+        version = 1
+    end
+    if version > target then
+        return false, "saved data is from a newer version of EDC; it was left unchanged"
+    end
+
+    local nextVersion
+    for nextVersion = version + 1, target do
+        local migration = migrations[nextVersion]
+        if migration ~= nil then
+            local ok, failure = pcall(migration, database)
+            if not ok then
+                return false, "saved data could not be upgraded to version " .. nextVersion ..
+                    " (" .. tostring(failure) .. ")"
+            end
+        end
+        version = nextVersion
+        database.schemaVersion = version
+    end
+    database.schemaVersion = version
+    return true
+end
+
+local Store = {}
+Store.__index = Store
+
+-- client: GetAccountDatabase() and SetAccountDatabase(database) -> true.
+function Persistence.Create(client)
+    return setmetatable({ client = client }, Store)
+end
+
+-- True when the saved data is ready, or false and a reason to tell the
+-- player.
+function Store:Initialize()
+    local stored = self.client:GetAccountDatabase()
+    local database = stored
+
+    if type(database) == "table" then
+        local migrated, reason = Persistence.Migrate(database, Persistence.MIGRATIONS, Persistence.SCHEMA_VERSION)
+        if not migrated then
+            return false, reason
+        end
+    end
+
+    database = Persistence.Repair(database)
+    if database ~= stored and self.client:SetAccountDatabase(database) ~= true then
+        return false, "new saved data could not be stored"
+    end
+
+    self.database = database
+    return true
+end
+
+-- The live saved data, or nil before Initialize succeeds.
+function Store:GetDatabase()
+    return self.database
+end
+
+-- Creates or updates this character's record on login.
+function Store:RecordCharacter(key, displayName, class, now)
+    local characters = self.database.characters
+    local character = characters[key]
+    if character == nil then
+        character = Persistence.NewCharacter(displayName, class)
+        characters[key] = character
+    end
+    character.displayName = displayName
+    if type(class) == "string" then
+        character.class = class
+    end
+    character.lastSeen = now
+    return character
+end

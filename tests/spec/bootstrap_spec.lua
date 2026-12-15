@@ -1,0 +1,458 @@
+local test = require("tests.test_helper")
+local FakeFrames = require("tests.fake_frames")
+
+local MANIFEST_FILES = {
+    "Core/Identity.lua",
+    "Adapters/ClientProfile.lua",
+    "Adapters/Client.lua",
+    "Core/CharacterKey.lua",
+    "Core/Persistence.lua",
+    "Core/Lifecycle.lua",
+    "Core/LibraryCheck.lua",
+    "Core/SettingsModel.lua",
+    "Core/CommandRouter.lua",
+    "Core/Probe.lua",
+    "Core/WindowModel.lua",
+    "Adapters/Theme.lua",
+    "Adapters/EdcWindow.lua",
+    "Adapters/MinimapButton.lua",
+    "Adapters/AddonOptions.lua",
+    "Adapters/Probes.lua",
+    "EveryDayCarry.lua",
+}
+
+local BUILDS = {
+    {
+        addonName = "EveryDayCarry",
+        chatTag = "[EDC]",
+        displayName = "EDC – Every Day Carry",
+        savedVariables = "EveryDayCarryDB",
+        slashAlias = "/everydaycarry",
+        slashCommand = "/edc",
+        -- The packager writes the release tag here when it builds a release.
+        version = "@project-version@",
+    },
+    {
+        addonName = "EveryDayCarryDev",
+        chatTag = "[EDC Dev]",
+        displayName = "EDC – Every Day Carry (Dev)",
+        savedVariables = "EveryDayCarryDevDB",
+        slashAlias = "/everydaycarrydev",
+        slashCommand = "/edcdev",
+        version = "dev",
+    },
+}
+
+-- Confirm the interface numbers in game with
+-- `/dump (select(4, GetBuildInfo()))`.
+-- tools/set-interface.sh edits these lines; keep their shape.
+local CLIENTS = {
+    { name = "Forever", label = "WoW Forever", interface = "16000, 16001" },
+    { name = "Retail", label = "WoW Retail", interface = "120107" },
+}
+local SUFFIXES = { Forever = "_Camelot", Retail = "_Mainline" }
+
+local VARIANTS = {}
+local buildIndex, clientIndex
+for buildIndex = 1, #BUILDS do
+    for clientIndex = 1, #CLIENTS do
+        local variant = {}
+        local key, value
+        for key, value in pairs(BUILDS[buildIndex]) do
+            variant[key] = value
+        end
+        variant.client = CLIENTS[clientIndex].name
+        variant.clientId = string.lower(CLIENTS[clientIndex].name)
+        variant.clientLabel = CLIENTS[clientIndex].label
+        variant.interface = CLIENTS[clientIndex].interface
+        variant.toc = variant.addonName .. SUFFIXES[variant.client] .. ".toc"
+        table.insert(VARIANTS, variant)
+    end
+end
+
+-- A fake client that answers metadata from the manifest and records chat
+-- output and every frame the add-on creates. `projectId` stands in for
+-- WOW_PROJECT_ID; Retail is project 1.
+local function newWorld(toc, addonName, projectId)
+    local metadata = test.manifestMetadata(toc)
+    local world = { messages = {}, loggedIn = false, now = 1000 }
+    local environment = {
+        C_AddOns = {
+            GetAddOnMetadata = function(name, field)
+                if name ~= addonName then
+                    return nil
+                end
+                return metadata[field]
+            end,
+        },
+        SlashCmdList = {},
+        LibStub = test.fakeLibStub(test.LIBRARY_MAJORS),
+        IsLoggedIn = function()
+            return world.loggedIn
+        end,
+        UnitName = function(unit)
+            test.assertEqual("player", unit)
+            return world.playerName
+        end,
+        GetRealmName = function()
+            return world.realm
+        end,
+        UnitClass = function()
+            return "Mage", "MAGE", 8
+        end,
+        time = function()
+            return world.now
+        end,
+        print = function(message)
+            table.insert(world.messages, message)
+        end,
+        WOW_PROJECT_ID = projectId,
+        WOW_PROJECT_MAINLINE = 1,
+    }
+    -- The standard Lua globals WoW also provides.
+    local name
+    for _, name in ipairs({ "error", "ipairs", "math", "next", "pairs", "pcall", "select",
+        "setmetatable", "string", "table", "tonumber", "tostring", "type", "unpack" }) do
+        environment[name] = _G[name]
+    end
+    environment._G = environment
+    FakeFrames.install(environment)
+    world.environment = environment
+    return world
+end
+
+-- The frames listening for events.
+local function eventFrames(world)
+    local frames = {}
+    local index
+    for index = 1, #world.environment.frames do
+        if world.environment.frames[index].events ~= nil then
+            table.insert(frames, world.environment.frames[index])
+        end
+    end
+    return frames
+end
+
+-- Delivers an event to every frame registered for it.
+local function fire(world, eventName, ...)
+    local frames = eventFrames(world)
+    local index
+    for index = 1, #frames do
+        local frame = frames[index]
+        if frame.events[eventName] and frame.scripts.OnEvent ~= nil then
+            frame.scripts.OnEvent(frame, eventName, ...)
+        end
+    end
+end
+
+local function loadManifest(world, toc, addonName)
+    local addon = {}
+    local files = test.manifestFiles(toc)
+    local index
+    for index = 1, #files do
+        test.loadAddonFileInEnvironment(files[index], addon, world.environment, addonName)
+    end
+    return addon
+end
+
+local function registerManifestTest(variant)
+    test.test(variant.toc .. " declares its client, identity and SavedVariables", function()
+        local metadata = test.manifestMetadata(variant.toc)
+
+        test.assertEqual(variant.interface, metadata.Interface)
+        test.assertEqual(variant.displayName, metadata.Title)
+        test.assertEqual("FinalAsgard", metadata.Author)
+        test.assertEqual(variant.version, metadata.Version)
+        test.assertEqual(variant.savedVariables, metadata.SavedVariables)
+        test.assertEqual(variant.client, metadata["X-Client"])
+    end)
+end
+
+local function registerBootstrapTest(variant)
+    test.test(variant.displayName .. " bootstraps quietly from " .. variant.toc, function()
+        local world = newWorld(variant.toc, variant.addonName, 1)
+
+        local addon = loadManifest(world, variant.toc, variant.addonName)
+
+        test.assertEqual(variant.addonName, addon.Identity.addonName)
+        test.assertEqual(variant.savedVariables, addon.Identity.databaseName)
+        test.assertEqual(variant.slashCommand, addon.Identity.slashCommand)
+        test.assertEqual(variant.slashAlias, addon.Identity.slashAlias)
+        test.assertContains(addon.Identity.chatPrefix, variant.chatTag)
+        test.assertEqual(variant.clientId, addon.clientProfile.id)
+        test.assertEqual(variant.clientLabel, addon.clientProfile.label)
+        test.assertTrue(addon.initialized)
+        test.assertEqual(0, #world.messages)
+    end)
+
+    test.test(variant.displayName .. " records the character at login on " .. variant.client, function()
+        local world = newWorld(variant.toc, variant.addonName, 1)
+        local otherName = variant.savedVariables == "EveryDayCarryDB" and "EveryDayCarryDevDB" or "EveryDayCarryDB"
+        local other = { sentinel = "other build" }
+        world.environment[otherName] = other
+        if variant.client == "Forever" then
+            world.playerName, world.realm = "Aria Stormwind", nil
+        else
+            world.playerName, world.realm = "Thrall", "Area 52"
+        end
+        local expectedKey = variant.client == "Forever" and "aria stormwind" or "thrall-area52"
+
+        local addon = loadManifest(world, variant.toc, variant.addonName)
+        test.assertEqual(1, #eventFrames(world))
+        fire(world, "ADDON_LOADED", variant.addonName)
+        test.assertEqual(nil, world.environment[variant.savedVariables], "saved data waits for login")
+
+        world.loggedIn = true
+        fire(world, "PLAYER_LOGIN")
+
+        local database = world.environment[variant.savedVariables]
+        test.assertEqual(1, database.schemaVersion)
+        test.assertEqual(expectedKey, addon.characterKey)
+        local character = database.characters[expectedKey]
+        test.assertEqual(variant.client == "Forever" and "Aria Stormwind" or "Thrall-Area52", character.displayName)
+        test.assertEqual("MAGE", character.class)
+        test.assertEqual(1000, character.lastSeen)
+        test.assertEqual(0, #character.baseList)
+        test.assertEqual(other, world.environment[otherName])
+        test.assertEqual(nil, other.characters, "the other build's saved data is untouched")
+        test.assertEqual(0, #world.messages)
+
+        -- Later loading screens this session don't start it again.
+        world.now = 2000
+        fire(world, "PLAYER_ENTERING_WORLD")
+        test.assertEqual(1000, character.lastSeen, "already started this session")
+    end)
+end
+
+local index
+for index = 1, #VARIANTS do
+    registerManifestTest(VARIANTS[index])
+    registerBootstrapTest(VARIANTS[index])
+end
+
+test.test("a Retail manifest on a non-Retail client prints one message and stops", function()
+    local world = newWorld("EveryDayCarry_Mainline.toc", "EveryDayCarry", 2)
+
+    local addon = loadManifest(world, "EveryDayCarry_Mainline.toc", "EveryDayCarry")
+
+    test.assertEqual(1, #world.messages)
+    test.assertContains(world.messages[1], "[EDC]")
+    test.assertContains(world.messages[1], "does not run here")
+    test.assertContains(world.messages[1], "Retail manifest loaded on a non-Retail client")
+    test.assertFalse(addon.clientProfile.supported)
+    test.assertEqual(nil, addon.initialized)
+    test.assertEqual(1, #world.environment.frames, "only the stand-in UIParent")
+    test.assertEqual(nil, world.environment.SlashCmdList.EDC)
+    test.assertEqual(nil, world.environment.EveryDayCarryDB)
+end)
+
+test.test("a missing library is reported once and saved data still starts", function()
+    local world = newWorld("EveryDayCarry_Camelot.toc", "EveryDayCarry", 1)
+    world.environment.LibStub = test.fakeLibStub({ "CallbackHandler-1.0" })
+    world.playerName = "Aria Stormwind"
+
+    loadManifest(world, "EveryDayCarry_Camelot.toc", "EveryDayCarry")
+    world.loggedIn = true
+    fire(world, "PLAYER_LOGIN")
+    fire(world, "PLAYER_ENTERING_WORLD")
+
+    test.assertEqual(1, #world.messages)
+    test.assertContains(world.messages[1], "[EDC]")
+    test.assertContains(world.messages[1], "Missing libraries: LibDataBroker-1.1, LibDBIcon-1.0.")
+    test.assertContains(world.messages[1], "tools/Fetch-Libraries.ps1")
+    test.assertEqual(1, world.environment.EveryDayCarryDB.schemaVersion)
+end)
+
+test.test("without LibStub every library is reported missing, without errors", function()
+    local world = newWorld("EveryDayCarry_Mainline.toc", "EveryDayCarry", 1)
+    world.environment.LibStub = nil
+
+    loadManifest(world, "EveryDayCarry_Mainline.toc", "EveryDayCarry")
+
+    test.assertEqual(1, #world.messages)
+    test.assertContains(world.messages[1],
+        "Missing libraries: LibStub, CallbackHandler-1.0, LibDataBroker-1.1, LibDBIcon-1.0.")
+end)
+
+-- Starts a Forever world, logged in.
+local function loggedIn(variantToc, addonName)
+    local world = newWorld(variantToc or "EveryDayCarry_Camelot.toc", addonName or "EveryDayCarry", 1)
+    world.playerName = "Aria Stormwind"
+    world.environment.GetBuildInfo = function()
+        return "1.16.0", "60000", "Dec 1 2026", 16001
+    end
+    local addon = loadManifest(world, variantToc or "EveryDayCarry_Camelot.toc", addonName or "EveryDayCarry")
+    world.loggedIn = true
+    fire(world, "PLAYER_LOGIN")
+    return world, addon
+end
+
+local function slash(world, input, key)
+    world.environment.SlashCmdList[key or "EDC"](input)
+end
+
+test.test("/edc and /everydaycarry are registered, and /edcdev for the Dev build", function()
+    local world = loggedIn()
+    test.assertEqual("/edc", world.environment.SLASH_EDC1)
+    test.assertEqual("/everydaycarry", world.environment.SLASH_EDC2)
+
+    local dev = loggedIn("EveryDayCarryDev_Mainline.toc", "EveryDayCarryDev")
+    test.assertEqual("/edcdev", dev.environment.SLASH_EDCDEV1)
+    test.assertEqual("/everydaycarrydev", dev.environment.SLASH_EDCDEV2)
+end)
+
+test.test("/edc toggles the window and /edc settings opens Settings", function()
+    local world, addon = loggedIn()
+
+    slash(world, "")
+    test.assertTrue(addon.window:IsShown())
+    test.assertContains(addon.window.subtitle.text, "Aria Stormwind")
+    slash(world, "")
+    test.assertFalse(addon.window:IsShown())
+
+    slash(world, "settings")
+    test.assertTrue(addon.window:IsShown())
+    test.assertContains(addon.window.title.text, "SETTINGS")
+    test.assertEqual(0, #world.messages)
+end)
+
+test.test("settings changed in the window are saved", function()
+    local world, addon = loggedIn()
+    slash(world, "settings")
+
+    addon.window.switches.openWhenShort.scripts.OnClick(addon.window.switches.openWhenShort)
+
+    test.assertFalse(world.environment.EveryDayCarryDB.settings.openWhenShort)
+end)
+
+test.test("/edc help lists the commands and the version", function()
+    local world = loggedIn()
+
+    slash(world, "help")
+
+    local help = table.concat(world.messages, "\n")
+    test.assertContains(help, "  /edc - open or close the window")
+    test.assertContains(help, "  /edc help - list the commands")
+    test.assertContains(help, "  /edc settings - open the settings")
+    test.assertEqual(nil, string.find(help, "probe", 1, true), "probes are for testing, not for players")
+    test.assertContains(help, "Version @project-version@ on WoW Forever.")
+end)
+
+test.test("/edc probe lists topics and /edc probe client prints the client facts", function()
+    local world = loggedIn()
+
+    slash(world, "probe")
+    test.assertContains(table.concat(world.messages, "\n"), "/edc probe client - ")
+    local topics = table.concat(world.messages, "\n")
+    local name
+    for _, name in ipairs({ "bags", "rest", "bagframes", "tooltip", "bank" }) do
+        test.assertContains(topics, "/edc probe " .. name .. " - ")
+    end
+
+    world.messages = {}
+    slash(world, "probe client")
+    local facts = table.concat(world.messages, "\n")
+    test.assertContains(facts, "Client: WoW Forever (forever)")
+    test.assertContains(facts, "interface 16001")
+    test.assertContains(facts, "C_Container: no")
+    test.assertEqual(nil, world.environment.EveryDayCarryDB.probe, "probes change nothing")
+
+    -- The game-facing topics run in the loaded add-on too, even on a client
+    -- with none of their APIs.
+    for _, name in ipairs({ "bags", "rest", "bagframes", "tooltip", "bank" }) do
+        world.messages = {}
+        slash(world, "probe " .. name)
+        local output = table.concat(world.messages, "\n")
+        test.assertContains(output, "Probe: " .. name)
+        test.assertEqual(nil, string.find(output, "The probe failed", 1, true), name .. " ran")
+    end
+end)
+
+test.test("/edc before login says EDC is still loading", function()
+    local world = newWorld("EveryDayCarry_Camelot.toc", "EveryDayCarry", 1)
+    loadManifest(world, "EveryDayCarry_Camelot.toc", "EveryDayCarry")
+
+    slash(world, "")
+
+    test.assertEqual(1, #world.messages)
+    test.assertContains(world.messages[1], "still loading")
+end)
+
+test.test("every manifest loads the same files in the same order", function()
+    local variantIndex, fileIndex
+    for variantIndex = 1, #VARIANTS do
+        local files = test.manifestFiles(VARIANTS[variantIndex].toc)
+        test.assertEqual(#MANIFEST_FILES, #files, VARIANTS[variantIndex].toc .. " file count")
+        for fileIndex = 1, #MANIFEST_FILES do
+            test.assertEqual(
+                MANIFEST_FILES[fileIndex],
+                files[fileIndex],
+                VARIANTS[variantIndex].toc .. " file " .. fileIndex
+            )
+        end
+    end
+end)
+
+test.test("only the supported client manifests exist", function()
+    if type(io.popen) ~= "function" then
+        return
+    end
+
+    local expected = {}
+    local variantIndex
+    for variantIndex = 1, #VARIANTS do
+        expected[VARIANTS[variantIndex].toc] = true
+    end
+
+    local listing = io.popen("ls")
+    local found = 0
+    local name
+    for name in listing:lines() do
+        if string.match(name, "%.toc$") then
+            test.assertTrue(expected[name], "unexpected manifest " .. name)
+            found = found + 1
+        end
+    end
+    listing:close()
+    test.assertEqual(#VARIANTS, found)
+end)
+
+-- The installer is verified by hand on Windows; this only keeps its names in
+-- step with the Dev build.
+test.test("the dev installer links the dev folder for the dev manifests", function()
+    local handle = assert(io.open("tools/Install-Dev.ps1", "r"))
+    local source = handle:read("*a")
+    handle:close()
+
+    test.assertContains(source, '$addonFolderName = "EveryDayCarryDev"')
+    test.assertContains(source, 'Directory = "_forever_"; Manifest = "EveryDayCarryDev_Camelot.toc"')
+    test.assertContains(source, 'Directory = "_retail_"; Manifest = "EveryDayCarryDev_Mainline.toc"')
+    test.assertContains(source, '[string]$Client = "Forever"')
+    test.assertContains(source, '"Fetch-Libraries.ps1"')
+    -- The libraries are fetched before the junction is created.
+    local fetchAt = string.find(source, "& $fetchScript", 1, true)
+    local linkAt = string.find(source, "New-Item -ItemType Junction", 1, true)
+    test.assertTrue(fetchAt ~= nil, "installer runs the fetch script")
+    test.assertTrue(linkAt ~= nil, "installer creates a junction")
+    test.assertTrue(fetchAt < linkAt, "fetch runs before linking")
+end)
+
+-- Windows PowerShell 5.1 reads a script without a byte-order mark in the
+-- system code page, where non-ASCII text can break parsing.
+test.test("the PowerShell tools are plain ASCII", function()
+    local scripts = { "tools/Install-Dev.ps1", "tools/Fetch-Libraries.ps1" }
+    local index
+    for index = 1, #scripts do
+        local handle = assert(io.open(scripts[index], "rb"))
+        local source = handle:read("*a")
+        handle:close()
+        test.assertEqual(nil, string.find(source, "[\128-\255]"), scripts[index] .. " has a non-ASCII byte")
+    end
+end)
+
+test.test("an unknown add-on folder name is refused", function()
+    local ok, failure = pcall(test.newAddonNamed, "EveryDayCarryCopy")
+
+    test.assertFalse(ok)
+    test.assertContains(failure, "unsupported EDC add-on identity")
+end)

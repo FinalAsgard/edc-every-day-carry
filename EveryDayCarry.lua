@@ -1,0 +1,136 @@
+local addonName, addon = ...
+
+-- Composition root. Besides the ClientProfile adapter, this is the only place
+-- that consults the client profile.
+local environment = _G
+
+local clientProfile = addon.ClientProfile.Detect(environment, addonName)
+addon.clientProfile = clientProfile
+
+-- An unsupported client gets one chat message and nothing else: no frames,
+-- no events, no saved data.
+if not clientProfile.supported then
+    environment.print(addon.Identity.chatPrefix .. " " .. addon.Identity.displayName ..
+        " does not run here: " .. clientProfile.reason .. ".")
+    return
+end
+
+local client = addon.Client.Create(environment)
+local version = addon.ClientProfile.ReadMetadata(environment, addonName, "Version") or "unknown"
+
+-- Libraries load before this file, so they're checked now. Saved data still
+-- starts without them.
+local missingLibraries = addon.LibraryCheck.MissingMessage(client)
+if missingLibraries ~= nil then
+    client:Print(missingLibraries)
+end
+
+local persistence = addon.Persistence.Create(client)
+addon.persistence = persistence
+
+-- The window, minimap button and options entry need saved settings, so they
+-- are made at login (see `ready` below).
+local window
+
+local function print(message)
+    client:Print(message)
+end
+
+local function whenReady(action)
+    return function(...)
+        if window == nil then
+            print(addon.Identity.chatPrefix .. " " .. addon.Identity.shortName .. " is still loading; try again in a moment.")
+            return
+        end
+        return action(...)
+    end
+end
+
+-- /edc and the minimap button always open on the Kit check.
+local toggleWindow = whenReady(function()
+    window:Toggle()
+end)
+local openSettings = whenReady(function()
+    window:OpenSettings()
+end)
+
+-- `/edc probe <topic>`: read-only reports; later slices add topics.
+local probe = addon.Probe.Create()
+probe:Register("client", "the client, its build, and which APIs it has", function()
+    return client:ClientFacts(clientProfile)
+end)
+addon.Probes.RegisterAll(probe, environment)
+addon.probe = probe
+
+local router = addon.CommandRouter.Create(print)
+router:SetDefault("open or close the window", toggleWindow)
+router:Register("help", "list the commands", function()
+    router:PrintHelp()
+    print(addon.Identity.chatPrefix .. " Version " .. version .. " on " .. clientProfile.label .. ".")
+end)
+router:Register("settings", "open the settings", openSettings)
+router:Register("probe", "report what this client offers (read-only)", function(arguments)
+    local lines = probe:Lines(arguments)
+    local index
+    for index = 1, #lines do
+        print(lines[index])
+    end
+end, { hidden = true })
+addon.router = router
+
+if not client:RegisterSlashCommand(addon.Identity.slashCommand, addon.Identity.slashAlias,
+    addon.Identity.slashKey, function(input)
+        router:Execute(input)
+    end)
+then
+    print(addon.Identity.chatPrefix .. " " .. addon.Identity.slashCommand .. " is unavailable on this client.")
+end
+
+-- Builds what needs saved settings, once.
+local function startInterface(database, characterName)
+    local settings = addon.SettingsModel.Create(database.settings)
+    addon.settings = settings
+    window = addon.EdcWindow.Create({
+        environment = environment,
+        settings = settings,
+        model = addon.WindowModel.Create(),
+        version = version,
+        subtitle = function()
+            return characterName
+        end,
+    })
+    addon.window = window
+    addon.minimapButton = addon.MinimapButton.Create({
+        environment = environment,
+        settings = settings,
+        toggle = toggleWindow,
+        openSettings = openSettings,
+    })
+    addon.minimapButton:Start()
+    addon.addonOptions = addon.AddonOptions.Create({ environment = environment, open = openSettings })
+    addon.addonOptions:Register()
+end
+
+-- At login: saved data is repaired and upgraded, this character's record is
+-- created or updated, then the interface starts.
+local lifecycle = addon.Lifecycle.Create(client, function()
+    local ready, reason = persistence:Initialize()
+    if not ready then
+        return false, reason
+    end
+
+    local key, displayName = addon.CharacterKey.Build(clientProfile.nameRules,
+        client:GetPlayerName(), client:GetRealmName())
+    if key == nil then
+        return false, "this character's name is not known yet"
+    end
+
+    persistence:RecordCharacter(key, displayName, client:GetPlayerClass(), client:GetTime())
+    addon.characterKey = key
+    startInterface(persistence:GetDatabase(), displayName)
+    return true
+end)
+addon.lifecycle = lifecycle
+lifecycle:Start()
+
+addon.initialized = true

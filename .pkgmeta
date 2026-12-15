@@ -1,0 +1,33 @@
+package-as: EveryDayCarry
+
+# Must match tools/libraries.txt; the Lua 5.1 CI job runs
+# tools/check-libraries.lua to catch drift. svn externals are pinned by their
+# tag folder url, git externals by tag.
+externals:
+  Libs/LibStub:
+    url: https://repos.curseforge.com/wow/libstub/tags/1.0.3
+    type: svn
+  Libs/CallbackHandler-1.0:
+    url: https://repos.curseforge.com/wow/callbackhandler/tags/1.0.9/CallbackHandler-1.0
+    type: svn
+  Libs/LibDataBroker-1.1:
+    url: https://github.com/tekkub/libdatabroker-1-1
+    tag: v1.1.4
+  Libs/LibDBIcon-1.0:
+    url: https://repos.curseforge.com/wow/libdbicon-1-0/tags/v12.0.3/LibDBIcon-1.0
+    type: svn
+
+ignore:
+  - .github
+  - ai
+  - EveryDayCarryDev_Camelot.toc
+  - EveryDayCarryDev_Mainline.toc
+  - docs
+  - tests
+  - tools
+
+# A release's notes become the changelog. The Release workflow writes them to
+# CHANGELOG.md; without that file the packager generates one from git history.
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown

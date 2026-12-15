@@ -1,0 +1,700 @@
+local addonName, addon = ...
+
+-- The one EDC window, drawn as in the design canvas. It has two views that
+-- switch in place with ✎:
+--   compact   the Kit check (a placeholder until the lists arrive)
+--   expanded  a side panel (Base loadout, My lists, Library; Settings and
+--             the version at the bottom) and the selected page
+-- The header starts with the round crosshair icon. The window's saved
+-- position is that icon's spot, so the launcher button (#32) can sit exactly
+-- on it, and switching views grows the window out from it. ✕ and the icon
+-- step down (the expanded window back to the Kit check, the Kit check
+-- closed or folded away), and so does Escape. The frame is built the
+-- first time it's shown.
+local Theme = addon.Theme
+local WindowModel = addon.WindowModel
+local SettingsModel = addon.SettingsModel
+
+local EdcWindow = {
+    COMPACT = { width = 380, height = 300 },
+    EXPANDED = { width = 900, height = 640 },
+    HEADER_HEIGHT = 64,
+    SIDEBAR_WIDTH = 200,
+    CARD_WIDTH = 340,
+    ROW_HEIGHT = 40,
+    PLACEHOLDERS = {
+        compact = "Nothing to check yet. Your base list and modifier lists arrive in a later update; ✎ opens the editor.",
+        base = "This character's base list arrives in a later update.",
+        lists = "Your modifier lists arrive in a later update.",
+        library = "The account-wide list library arrives in a later update.",
+    },
+}
+addon.EdcWindow = EdcWindow
+
+local Window = {}
+Window.__index = Window
+
+-- options:
+--   environment  the game's globals
+--   settings     the SettingsModel
+--   model        the WindowModel
+--   version      the add-on's version text
+--   subtitle     function() -> the line under the title (the character)
+function EdcWindow.Create(options)
+    local window = setmetatable({
+        environment = options.environment,
+        settings = options.settings,
+        model = options.model,
+        version = options.version or "unknown",
+        subtitleOf = options.subtitle or function()
+            return ""
+        end,
+        frameName = addonName .. "Window",
+        switches = {},
+    }, Window)
+    window.settings:OnChange(function(key)
+        window:OnSettingChanged(key)
+    end)
+    return window
+end
+
+-- "EDC – Kit check" drawn as the canvas does: upper case, with the short name
+-- and the dash muted.
+local function formatTitle(title)
+    local short, name = string.match(title, "^(.-) – (.+)$")
+    if short == nil then
+        return string.upper(title)
+    end
+    return "|cff8a939b" .. string.upper(short) .. "|r |cff4a535c–|r " .. string.upper(name)
+end
+
+function Window:CreateFrame(frameType, parent, name)
+    return self.environment.CreateFrame(frameType, name, parent)
+end
+
+-- A small square header button showing `icon`; muted until hovered.
+function Window:IconButton(parent, icon, iconSize, onClick)
+    local button = self:CreateFrame("Button", parent)
+    button:SetSize(28, 28)
+    button.pressed = Theme.Fill(button, "raised")
+    button.pressed:Hide()
+    local texture = Theme.Texture(button, "ARTWORK", icon, "muted")
+    texture:SetSize(iconSize, iconSize)
+    texture:SetPoint("CENTER", button, "CENTER", 0, 0)
+    button.icon = texture
+    button:SetScript("OnEnter", function()
+        texture:SetVertexColor(Theme.Color("text"))
+        self:ShowTooltip(button)
+    end)
+    button:SetScript("OnLeave", function()
+        if not button.isPressed then
+            texture:SetVertexColor(Theme.Color("muted"))
+        end
+        self:HideTooltip()
+    end)
+    button:SetScript("OnClick", onClick)
+    return button
+end
+
+-- A one-line tooltip under a header button (button.tooltip), where the
+-- client has GameTooltip.
+function Window:ShowTooltip(button)
+    local tooltip = self.environment.GameTooltip
+    if type(tooltip) ~= "table" or button.tooltip == nil then
+        return
+    end
+    pcall(tooltip.SetOwner, tooltip, button, "ANCHOR_BOTTOM")
+    pcall(tooltip.SetText, tooltip, button.tooltip)
+    pcall(tooltip.Show, tooltip)
+end
+
+function Window:HideTooltip()
+    local tooltip = self.environment.GameTooltip
+    if type(tooltip) == "table" and type(tooltip.Hide) == "function" then
+        pcall(tooltip.Hide, tooltip)
+    end
+end
+
+local function setPressed(button, pressed)
+    button.isPressed = pressed
+    if pressed then
+        button.pressed:Show()
+        button.icon:SetVertexColor(Theme.Color("text"))
+    else
+        button.pressed:Hide()
+        button.icon:SetVertexColor(Theme.Color("muted"))
+    end
+end
+
+function Window:BuildHeader(frame)
+    -- The round crosshair icon: gunmetal disc, its edge, the accent crosshair.
+    local icon = self:CreateFrame("Button", frame)
+    icon:SetSize(40, 40)
+    icon:SetPoint("CENTER", frame, "TOPLEFT", WindowModel.ICON_X, -WindowModel.ICON_Y)
+    local disc = Theme.Texture(icon, "BACKGROUND", Theme.TEXTURES.circle, "surface")
+    disc:SetAllPoints(icon)
+    local edge = Theme.Texture(icon, "BORDER", Theme.TEXTURES.ring, "iconEdge")
+    edge:SetAllPoints(icon)
+    local crosshair = Theme.Texture(icon, "ARTWORK", Theme.TEXTURES.crosshair, "accent")
+    crosshair:SetSize(22, 22)
+    crosshair:SetPoint("CENTER", icon, "CENTER", 0, 0)
+    -- Expanded → Kit check → folded away.
+    icon:SetScript("OnClick", function()
+        self:StepDown()
+    end)
+    icon:RegisterForDrag("LeftButton")
+    icon:SetScript("OnDragStart", function()
+        self:StartDrag()
+    end)
+    icon:SetScript("OnDragStop", function()
+        self:StopDrag()
+    end)
+    self.icon = icon
+
+    self.title = Theme.Text(frame, "", "semibold", 17, "text")
+    self.title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, -4)
+    self.subtitle = Theme.Text(frame, "", "regular", 11, "muted")
+    self.subtitle:SetPoint("TOPLEFT", self.title, "BOTTOMLEFT", 0, -3)
+
+    -- ✕ on the expanded window goes back to the Kit check; on the Kit check
+    -- it closes.
+    self.closeButton = self:IconButton(frame, Theme.TEXTURES.close, 14, function()
+        self:Close()
+    end)
+    self.closeButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, -16)
+    self.settingsButton = self:IconButton(frame, Theme.TEXTURES.gear, 15, function()
+        self:OpenSettings()
+    end)
+    self.settingsButton.tooltip = "Settings"
+    self.settingsButton:SetPoint("RIGHT", self.closeButton, "LEFT", -2, 0)
+    self.editButton = self:IconButton(frame, Theme.TEXTURES.pencil, 15, function()
+        self:ToggleView()
+    end)
+    self.editButton.tooltip = "Edit loadouts"
+    self.editButton:SetPoint("RIGHT", self.settingsButton, "LEFT", -2, 0)
+
+    local divider = Theme.Texture(frame, "BORDER", nil, "divider")
+    divider:SetHeight(1)
+    divider:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -EdcWindow.HEADER_HEIGHT)
+    divider:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -EdcWindow.HEADER_HEIGHT)
+end
+
+-- A small upper-case grey section label.
+local function sectionLabel(parent, text)
+    return Theme.Text(parent, string.upper(text), "semibold", 12, "label")
+end
+
+-- A page with a label and one line of placeholder text.
+function Window:PlaceholderPage(parent, label, text)
+    local page = self:CreateFrame("Frame", parent)
+    page:SetAllPoints(parent)
+    local heading = sectionLabel(page, label)
+    heading:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -18)
+    local body = Theme.Text(page, text, "regular", 12, "muted")
+    body:SetPoint("TOPLEFT", heading, "BOTTOMLEFT", 0, -10)
+    body:SetPoint("RIGHT", page, "RIGHT", -20, 0)
+    body:SetJustifyH("LEFT")
+    page.body = body
+    return page
+end
+
+function Window:BuildCompact(frame)
+    local compact = self:CreateFrame("Frame", frame)
+    compact:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -EdcWindow.HEADER_HEIGHT)
+    compact:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    self.compact = self:PlaceholderPage(compact, "Kit check", EdcWindow.PLACEHOLDERS.compact)
+    self.compactHost = compact
+end
+
+-- One side-panel button.
+function Window:NavButton(parent, page)
+    local button = self:CreateFrame("Button", parent)
+    button:SetSize(EdcWindow.SIDEBAR_WIDTH - 20, 36)
+    button.fill = Theme.Fill(button, "selected")
+    button.fill:Hide()
+    button.label = Theme.Text(button, page.label, "regular", 12, "soft")
+    button.label:SetPoint("LEFT", button, "LEFT", 10, 0)
+    button:SetScript("OnClick", function()
+        self:ShowPage(page.id)
+    end)
+    button.pageId = page.id
+    return button
+end
+
+-- A switch (32 x 18) bound to boolean setting `key`.
+function Window:Switch(parent, key)
+    local switch = self:CreateFrame("Button", parent)
+    switch:SetSize(32, 18)
+    switch.track = Theme.Texture(switch, "BACKGROUND", Theme.TEXTURES.pill, "raised")
+    switch.track:SetAllPoints(switch)
+    switch.knob = Theme.Texture(switch, "ARTWORK", Theme.TEXTURES.circle, "faint")
+    switch.knob:SetSize(12, 12)
+    switch:SetScript("OnClick", function()
+        self.settings:Set(key, not self.settings:Get(key))
+    end)
+    switch.key = key
+    self.switches[key] = switch
+    return switch
+end
+
+local function showSwitch(switch, on)
+    switch.on = on
+    switch.track:SetVertexColor(Theme.Color(on and "switchOn" or "raised"))
+    switch.knob:SetVertexColor(Theme.Color(on and "text" or "faint"))
+    switch.knob:ClearAllPoints()
+    switch.knob:SetPoint("LEFT", switch, "LEFT", on and 17 or 3, 0)
+end
+
+-- One settings card: its label, then a row per setting.
+function Window:SettingsCard(parent, section)
+    local card = self:CreateFrame("Frame", parent)
+    Theme.Fill(card, "surface")
+    Theme.Border(card, "divider")
+    card:SetWidth(EdcWindow.CARD_WIDTH)
+    local heading = sectionLabel(card, section.label)
+    heading:SetPoint("TOPLEFT", card, "TOPLEFT", 16, -14)
+    local top = -34
+    local index
+    for index = 1, #section.entries do
+        local definition = section.entries[index]
+        local row = self:CreateFrame("Frame", card)
+        row:SetPoint("TOPLEFT", card, "TOPLEFT", 16, top)
+        row:SetPoint("TOPRIGHT", card, "TOPRIGHT", -16, top)
+        row:SetHeight(EdcWindow.ROW_HEIGHT)
+        local label = Theme.Text(row, definition.label, "regular", 12, "text")
+        if definition.hint ~= nil then
+            label:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -5)
+            local hint = Theme.Text(row, definition.hint, "regular", 11, "label")
+            hint:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -3)
+            hint:SetPoint("RIGHT", row, "RIGHT", -44, 0)
+            hint:SetJustifyH("LEFT")
+        else
+            label:SetPoint("LEFT", row, "LEFT", 0, 0)
+        end
+        if definition.kind == "boolean" then
+            self:Switch(row, definition.key):SetPoint("RIGHT", row, "RIGHT", 0, 0)
+        end
+        top = top - EdcWindow.ROW_HEIGHT
+    end
+    card:SetHeight(-top + 10)
+    return card
+end
+
+function Window:BuildSettingsPage(parent)
+    local page = self:CreateFrame("Frame", parent)
+    page:SetAllPoints(parent)
+    local sections = SettingsModel.Sections()
+    local previous
+    local index
+    for index = 1, #sections do
+        local card = self:SettingsCard(page, sections[index])
+        if previous == nil then
+            card:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -16)
+        else
+            card:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -16)
+        end
+        previous = card
+    end
+    return page
+end
+
+function Window:BuildExpanded(frame)
+    local expanded = self:CreateFrame("Frame", frame)
+    expanded:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -EdcWindow.HEADER_HEIGHT)
+    expanded:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    self.expanded = expanded
+
+    local sidebar = self:CreateFrame("Frame", expanded)
+    sidebar:SetPoint("TOPLEFT", expanded, "TOPLEFT", 0, 0)
+    sidebar:SetPoint("BOTTOMLEFT", expanded, "BOTTOMLEFT", 0, 0)
+    sidebar:SetWidth(EdcWindow.SIDEBAR_WIDTH)
+    local edge = Theme.Texture(sidebar, "BORDER", nil, "divider")
+    edge:SetWidth(1)
+    edge:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", 0, 0)
+    edge:SetPoint("BOTTOMRIGHT", sidebar, "BOTTOMRIGHT", 0, 0)
+
+    self.versionText = Theme.Text(sidebar, addon.Identity.shortName .. " v" .. self.version, "regular", 11, "faint")
+    self.versionText:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 20, 14)
+
+    local content = self:CreateFrame("Frame", expanded)
+    content:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", 0, 0)
+    content:SetPoint("BOTTOMRIGHT", expanded, "BOTTOMRIGHT", 0, 0)
+
+    self.navButtons, self.pages = {}, {}
+    local top = -12
+    local index
+    for index = 1, #WindowModel.PAGES do
+        local page = WindowModel.PAGES[index]
+        local button = self:NavButton(sidebar, page)
+        if page.bottom then
+            button:SetPoint("BOTTOMLEFT", self.versionText, "TOPLEFT", -10, 6)
+        else
+            button:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 10, top)
+            top = top - 38
+        end
+        self.navButtons[page.id] = button
+        if page.id == "settings" then
+            self.pages[page.id] = self:BuildSettingsPage(content)
+        else
+            self.pages[page.id] = self:PlaceholderPage(content, page.label, EdcWindow.PLACEHOLDERS[page.id])
+        end
+    end
+end
+
+-- Builds the frame once. Returns it, or nil when the client can't make frames.
+function Window:Build()
+    if self.frame ~= nil then
+        return self.frame
+    end
+    local environment = self.environment
+    if type(environment.CreateFrame) ~= "function" then
+        return nil
+    end
+    local frame = self:CreateFrame("Frame", environment.UIParent, self.frameName)
+    frame:Hide()
+    frame:SetFrameStrata("HIGH")
+    frame:SetClampedToScreen(true)
+    frame:EnableMouse(true)
+    frame:SetMovable(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", function()
+        self:StartDrag()
+    end)
+    frame:SetScript("OnDragStop", function()
+        self:StopDrag()
+    end)
+    -- Closing mid-drag (Escape) skips OnDragStop; end the drag here so the
+    -- frame stops moving and the spot is saved.
+    frame:SetScript("OnHide", function()
+        self:StopDrag()
+        self:StopResize()
+        self:SyncEscape()
+    end)
+    -- The fill and the sweep share the BACKGROUND layer, where the game
+    -- doesn't promise which draws on top: the sublevels put the sweep over
+    -- the fill.
+    local fill = Theme.Fill(frame, "background")
+    fill:SetDrawLayer("BACKGROUND", -8)
+    local sweep = Theme.Texture(frame, "BACKGROUND", Theme.TEXTURES.sweep, "sweep")
+    sweep:SetDrawLayer("BACKGROUND", 1)
+    sweep:SetAllPoints(frame)
+    self.fill, self.sweep = fill, sweep
+    Theme.Border(frame, "border")
+    self.frame = frame
+    self:BuildEscape()
+
+    self:BuildHeader(frame)
+    self:BuildCompact(frame)
+    self:BuildExpanded(frame)
+    self:BuildResizeGrip(frame)
+    self:ApplyScale()
+    return frame
+end
+
+-- The bottom-right corner grip: dragging it scales the whole window. The
+-- round icon stays put, so the scale comes straight from how far the
+-- cursor is from it (no feedback from the frame moving under the cursor).
+function Window:BuildResizeGrip(frame)
+    local grip = self:CreateFrame("Button", frame)
+    grip:SetSize(18, 18)
+    grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -2, 2)
+    grip.texture = Theme.Texture(grip, "OVERLAY", Theme.TEXTURES.grip, "faint")
+    grip.texture:SetAllPoints(grip)
+    grip:SetScript("OnEnter", function()
+        grip.texture:SetVertexColor(Theme.Color("soft"))
+    end)
+    grip:SetScript("OnLeave", function()
+        if not self.resizing then
+            grip.texture:SetVertexColor(Theme.Color("faint"))
+        end
+    end)
+    grip:SetScript("OnMouseDown", function()
+        self:StartResize()
+    end)
+    grip:SetScript("OnMouseUp", function()
+        self:StopResize()
+    end)
+    self.resizeGrip = grip
+end
+
+-- The cursor in UIParent units, or nil.
+function Window:CursorPosition()
+    local environment = self.environment
+    if type(environment.GetCursorPosition) ~= "function" then
+        return nil
+    end
+    local x, y = environment.GetCursorPosition()
+    local parent = environment.UIParent
+    local scale = type(parent.GetEffectiveScale) == "function" and parent:GetEffectiveScale() or 1
+    if type(x) ~= "number" or type(y) ~= "number" or type(scale) ~= "number" or scale <= 0 then
+        return nil
+    end
+    return x / scale, y / scale
+end
+
+-- The frame's size in its own units.
+function Window:FrameSize()
+    local frame = self.frame
+    local width = type(frame.GetWidth) == "function" and frame:GetWidth() or nil
+    local height = type(frame.GetHeight) == "function" and frame:GetHeight() or nil
+    return tonumber(width) or frame.width or EdcWindow.COMPACT.width,
+        tonumber(height) or frame.height or EdcWindow.COMPACT.height
+end
+
+function Window:StartResize()
+    if self.settings:Get("locked") or self.frame == nil then
+        return
+    end
+    local scale = self.frame:GetScale()
+    local left, top = self.frame:GetLeft(), self.frame:GetTop()
+    if type(left) ~= "number" or type(top) ~= "number" then
+        return
+    end
+    -- Pin the icon's spot, so every new scale re-anchors around it.
+    local spot = WindowModel.IconPosition(left, top, scale)
+    self.settings:Set("windowPosition", spot)
+    self.resizeSpot = spot
+    self.resizing = true
+    self.resizeGrip:SetScript("OnUpdate", function()
+        self:UpdateResize()
+    end)
+end
+
+function Window:UpdateResize()
+    if not self.resizing then
+        return
+    end
+    local x, y = self:CursorPosition()
+    if x == nil then
+        return
+    end
+    local width, height = self:FrameSize()
+    local scale = WindowModel.ScaleForCorner(self.resizeSpot, x, y, width, height)
+    if scale == scale and scale ~= self.settings:Get("windowScale") then
+        self.settings:Set("windowScale", scale)
+    end
+end
+
+function Window:StopResize()
+    if not self.resizing then
+        return
+    end
+    self:UpdateResize()
+    self.resizing = false
+    self.resizeGrip:SetScript("OnUpdate", nil)
+    self.resizeGrip.texture:SetVertexColor(Theme.Color("faint"))
+end
+
+-- Anchors the frame so the icon sits on the saved spot. With none saved, the
+-- window opens a little above the middle of the screen.
+function Window:ApplyPosition()
+    local frame = self.frame
+    frame:ClearAllPoints()
+    local x, y = WindowModel.FrameOffset(self.settings:Get("windowPosition"), self.settings:Get("windowScale"))
+    if x ~= nil then
+        frame:SetPoint("TOPLEFT", self.environment.UIParent, "BOTTOMLEFT", x, y)
+    else
+        frame:SetPoint("TOPLEFT", self.environment.UIParent, "CENTER", -EdcWindow.COMPACT.width / 2, 220)
+    end
+end
+
+function Window:ApplyScale()
+    self.frame:SetScale(self.settings:Get("windowScale"))
+    self:ApplyPosition()
+end
+
+function Window:StartDrag()
+    if self.settings:Get("locked") then
+        return
+    end
+    self.dragging = true
+    self.frame:StartMoving()
+end
+
+function Window:StopDrag()
+    if not self.dragging then
+        return
+    end
+    self.dragging = false
+    local frame = self.frame
+    frame:StopMovingOrSizing()
+    local left, top = frame:GetLeft(), frame:GetTop()
+    if type(left) == "number" and type(top) == "number" then
+        self.settings:Set("windowPosition", WindowModel.IconPosition(left, top, frame:GetScale()))
+    end
+    self:ApplyPosition()
+end
+
+-- Draws the current view, page and settings.
+function Window:Refresh()
+    local frame = self.frame
+    if frame == nil then
+        return
+    end
+    local model = self.model
+    self.title:SetText(formatTitle(model:Title()))
+    self.subtitle:SetText(self.subtitleText or "")
+    local size = model:IsExpanded() and EdcWindow.EXPANDED or EdcWindow.COMPACT
+    frame:SetSize(size.width, size.height)
+    setPressed(self.editButton, model:IsExpanded())
+    self.closeButton.tooltip = model:IsExpanded() and "Back to Kit check" or "Close"
+    if model:IsExpanded() then
+        self.compactHost:Hide()
+        self.expanded:Show()
+    else
+        self.expanded:Hide()
+        self.compactHost:Show()
+    end
+    local id, button
+    for id, button in pairs(self.navButtons) do
+        local selected = id == model.page
+        if selected then
+            button.fill:Show()
+            Theme.Font(button.label, "semibold", 12, "text")
+            self.pages[id]:Show()
+        else
+            button.fill:Hide()
+            Theme.Font(button.label, "regular", 12, "soft")
+            self.pages[id]:Hide()
+        end
+    end
+    self:RefreshSettings()
+end
+
+function Window:RefreshSettings()
+    local key, switch
+    for key, switch in pairs(self.switches) do
+        showSwitch(switch, self.settings:Get(key) == true)
+    end
+end
+
+function Window:OnSettingChanged(key)
+    if self.frame == nil then
+        return
+    end
+    if key == "windowScale" then
+        self:ApplyScale()
+    end
+    self:RefreshSettings()
+end
+
+function Window:IsShown()
+    return self.frame ~= nil and self.frame:IsShown() == true
+end
+
+function Window:Show()
+    if self:Build() == nil then
+        return false
+    end
+    local ok, text = pcall(self.subtitleOf)
+    self.subtitleText = ok and type(text) == "string" and text or ""
+    self:Refresh()
+    self.frame:Show()
+    self:SyncEscape()
+    return true
+end
+
+-- Escape steps down like ✕ and the icon: the expanded window back to the
+-- Kit check, the Kit check closed. The game's Escape hides every shown
+-- frame named in UISpecialFrames, so the window itself isn't listed. An
+-- invisible stand-in is, shown while the window is; when Escape hides it,
+-- EDC steps the window down (and shows the stand-in again if the window
+-- stays open). Escape still counts as handled, so it doesn't also open the
+-- game menu.
+function Window:BuildEscape()
+    local environment = self.environment
+    if type(environment.UISpecialFrames) ~= "table" then
+        return
+    end
+    local name = self.frameName .. "Escape"
+    local escape = self:CreateFrame("Frame", environment.UIParent, name)
+    escape:Hide()
+    escape:SetScript("OnHide", function()
+        -- Hidden by EDC itself, or only by its parent (the whole UI hidden
+        -- with Alt-Z): not an Escape.
+        if self.syncingEscape or escape:IsShown() then
+            return
+        end
+        self:Close()
+        self:SyncEscape()
+    end)
+    table.insert(environment.UISpecialFrames, name)
+    self.escape = escape
+end
+
+-- The stand-in is shown exactly while the window is.
+function Window:SyncEscape()
+    local escape = self.escape
+    if escape == nil then
+        return
+    end
+    local shown = self:IsShown()
+    if shown == (escape:IsShown() == true) then
+        return
+    end
+    self.syncingEscape = true
+    if shown then
+        escape:Show()
+    else
+        escape:Hide()
+    end
+    self.syncingEscape = false
+end
+
+function Window:Hide()
+    if self.frame ~= nil then
+        self.frame:Hide()
+        self:SyncEscape()
+    end
+end
+
+-- /edc and the minimap button: closes the window, or opens it on the Kit
+-- check whatever view it was closed on.
+function Window:Toggle()
+    if self:IsShown() then
+        self:Hide()
+        return false
+    end
+    self.model:ShowCompact()
+    return self:Show()
+end
+
+-- ✕: from the expanded window back to the Kit check; from the Kit check,
+-- closed.
+function Window:Close()
+    if self.model:IsExpanded() then
+        self.model:ShowCompact()
+        self:Refresh()
+    else
+        self:Hide()
+    end
+end
+
+-- The round crosshair icon steps down: an expanded page goes back to the
+-- Kit check, and the Kit check folds away. Until the launcher button (#32)
+-- exists, folding just closes the window.
+function Window:StepDown()
+    if self.model:IsExpanded() then
+        self.model:ShowCompact()
+        self:Refresh()
+    else
+        self:Hide()
+    end
+end
+
+-- ✎: compact and expanded switch in place.
+function Window:ToggleView()
+    self.model:ToggleView()
+    self:Refresh()
+end
+
+function Window:ShowPage(id)
+    self.model:ShowPage(id)
+    self:Refresh()
+end
+
+-- Opens the window on its Settings page.
+function Window:OpenSettings()
+    self.model:ShowPage("settings")
+    return self:Show()
+end

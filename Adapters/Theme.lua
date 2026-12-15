@@ -1,0 +1,122 @@
+local addonName, addon = ...
+
+-- EDC's look in one place, taken from the design canvas: gunmetal surfaces,
+-- an oxide-red accent used only for the main action and the crosshair, the
+-- bundled Inter font, and the white textures in Media/ (tinted in game).
+local MEDIA = "Interface\\AddOns\\" .. addonName .. "\\Media\\"
+
+local function hex(value, alpha)
+    return {
+        tonumber(string.sub(value, 1, 2), 16) / 255,
+        tonumber(string.sub(value, 3, 4), 16) / 255,
+        tonumber(string.sub(value, 5, 6), 16) / 255,
+        alpha or 1,
+    }
+end
+
+local Theme = {
+    COLORS = {
+        background = hex("15181b", 0.97),
+        surface = hex("1c2024"),
+        raised = hex("262b30"),
+        -- A selected side-panel page, and the lines between areas.
+        selected = hex("2a3036"),
+        divider = hex("2a3036"),
+        border = hex("343b42"),
+        iconEdge = hex("3a424a"),
+        switchOn = hex("4a535c"),
+        switchOnEdge = hex("6b7480"),
+        text = hex("e8eaec"),
+        soft = hex("b9c0c6"),
+        muted = hex("9aa2aa"),
+        label = hex("8a939b"),
+        faint = hex("6b7480"),
+        dash = hex("4a535c"),
+        accent = hex("b8402f"),
+        -- The sweep: the accent, faint.
+        sweep = hex("b8402f", 0.20),
+    },
+    FONTS = {
+        regular = MEDIA .. "Fonts\\Inter-Regular.ttf",
+        semibold = MEDIA .. "Fonts\\Inter-SemiBold.ttf",
+    },
+    TEXTURES = {
+        white = "Interface\\Buttons\\WHITE8X8",
+        circle = MEDIA .. "Textures\\Circle",
+        ring = MEDIA .. "Textures\\Ring",
+        pill = MEDIA .. "Textures\\Pill",
+        sweep = MEDIA .. "Textures\\Sweep",
+        crosshair = MEDIA .. "Textures\\Crosshair",
+        pencil = MEDIA .. "Textures\\Pencil",
+        gear = MEDIA .. "Textures\\Gear",
+        close = MEDIA .. "Textures\\Close",
+        grip = MEDIA .. "Textures\\Grip",
+    },
+    -- The minimap button's icon: one the game ships on every client.
+    MINIMAP_ICON = "Interface\\Icons\\INV_Misc_Bag_10",
+}
+addon.Theme = Theme
+
+function Theme.Color(name)
+    local color = Theme.COLORS[name] or Theme.COLORS.text
+    return color[1], color[2], color[3], color[4]
+end
+
+-- A texture on `frame` showing `path` (default: a flat white square), tinted
+-- the color `name`.
+function Theme.Texture(frame, layer, path, name)
+    local texture = frame:CreateTexture(nil, layer or "BACKGROUND")
+    texture:SetTexture(path or Theme.TEXTURES.white)
+    texture:SetVertexColor(Theme.Color(name or "text"))
+    return texture
+end
+
+-- Fills `frame` with the color `name`.
+function Theme.Fill(frame, name, layer)
+    local texture = Theme.Texture(frame, layer or "BACKGROUND", nil, name)
+    texture:SetAllPoints(frame)
+    return texture
+end
+
+-- A 1px edge around `frame` in the color `name`.
+function Theme.Border(frame, name)
+    local edges = {}
+    local function edge(pointA, pointB, horizontal)
+        local texture = Theme.Texture(frame, "BORDER", nil, name)
+        texture:SetPoint(pointA, frame, pointA, 0, 0)
+        texture:SetPoint(pointB, frame, pointB, 0, 0)
+        if horizontal then
+            texture:SetHeight(1)
+        else
+            texture:SetWidth(1)
+        end
+        table.insert(edges, texture)
+    end
+    edge("TOPLEFT", "TOPRIGHT", true)
+    edge("BOTTOMLEFT", "BOTTOMRIGHT", true)
+    edge("TOPLEFT", "BOTTOMLEFT", false)
+    edge("TOPRIGHT", "BOTTOMRIGHT", false)
+    return edges
+end
+
+-- Sets font string `text` in Inter (`style` "regular" or "semibold") at
+-- `size` px, colored `color`. A client that can't load the font keeps the
+-- game's own.
+function Theme.Font(text, style, size, color)
+    local ok, set = pcall(text.SetFont, text, Theme.FONTS[style] or Theme.FONTS.regular, size or 12, "")
+    if not ok or set == false then
+        pcall(text.SetFontObject, text, "GameFontHighlight")
+    end
+    if color ~= nil then
+        text:SetTextColor(Theme.Color(color))
+    end
+    return text
+end
+
+-- A font string on `frame`.
+function Theme.Text(frame, text, style, size, color)
+    local fontString = frame:CreateFontString(nil, "OVERLAY")
+    Theme.Font(fontString, style, size, color)
+    fontString:SetText(text or "")
+    return fontString
+end
