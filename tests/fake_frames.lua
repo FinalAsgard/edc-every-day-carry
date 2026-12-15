@@ -114,6 +114,10 @@ function methods:SetVertexColor(r, g, b, a)
     self.color = { r, g, b, a }
 end
 
+function methods:SetDrawLayer(layer, sublevel)
+    self.layer, self.sublevel = layer, sublevel
+end
+
 function methods:SetTexture(texture)
     self.texture = texture
 end

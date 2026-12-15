@@ -7,9 +7,10 @@ local addonName, addon = ...
 --             the version at the bottom) and the selected page
 -- The header starts with the round crosshair icon. The window's saved
 -- position is that icon's spot, so the launcher button (#32) can sit exactly
--- on it, and switching views grows the window out from it. ✕ and Escape
--- close the window; the icon steps down (an expanded page to the Kit check,
--- the Kit check folded away). The frame is built the first time it's shown.
+-- on it, and switching views grows the window out from it. ✕ and the icon
+-- step down (the expanded window back to the Kit check, the Kit check
+-- closed or folded away); Escape closes it. The frame is built the first
+-- time it's shown.
 local Theme = addon.Theme
 local WindowModel = addon.WindowModel
 local SettingsModel = addon.SettingsModel
@@ -87,14 +88,35 @@ function Window:IconButton(parent, icon, iconSize, onClick)
     button.icon = texture
     button:SetScript("OnEnter", function()
         texture:SetVertexColor(Theme.Color("text"))
+        self:ShowTooltip(button)
     end)
     button:SetScript("OnLeave", function()
         if not button.isPressed then
             texture:SetVertexColor(Theme.Color("muted"))
         end
+        self:HideTooltip()
     end)
     button:SetScript("OnClick", onClick)
     return button
+end
+
+-- A one-line tooltip under a header button (button.tooltip), where the
+-- client has GameTooltip.
+function Window:ShowTooltip(button)
+    local tooltip = self.environment.GameTooltip
+    if type(tooltip) ~= "table" or button.tooltip == nil then
+        return
+    end
+    pcall(tooltip.SetOwner, tooltip, button, "ANCHOR_BOTTOM")
+    pcall(tooltip.SetText, tooltip, button.tooltip)
+    pcall(tooltip.Show, tooltip)
+end
+
+function Window:HideTooltip()
+    local tooltip = self.environment.GameTooltip
+    if type(tooltip) == "table" and type(tooltip.Hide) == "function" then
+        pcall(tooltip.Hide, tooltip)
+    end
 end
 
 local function setPressed(button, pressed)
@@ -138,17 +160,21 @@ function Window:BuildHeader(frame)
     self.subtitle = Theme.Text(frame, "", "regular", 11, "muted")
     self.subtitle:SetPoint("TOPLEFT", self.title, "BOTTOMLEFT", 0, -3)
 
+    -- ✕ on the expanded window goes back to the Kit check; on the Kit check
+    -- it closes.
     self.closeButton = self:IconButton(frame, Theme.TEXTURES.close, 14, function()
-        self:Hide()
+        self:Close()
     end)
     self.closeButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, -16)
     self.settingsButton = self:IconButton(frame, Theme.TEXTURES.gear, 15, function()
         self:OpenSettings()
     end)
+    self.settingsButton.tooltip = "Settings"
     self.settingsButton:SetPoint("RIGHT", self.closeButton, "LEFT", -2, 0)
     self.editButton = self:IconButton(frame, Theme.TEXTURES.pencil, 15, function()
         self:ToggleView()
     end)
+    self.editButton.tooltip = "Edit loadouts"
     self.editButton:SetPoint("RIGHT", self.settingsButton, "LEFT", -2, 0)
 
     local divider = Theme.Texture(frame, "BORDER", nil, "divider")
@@ -357,9 +383,15 @@ function Window:Build()
         self:StopDrag()
         self:StopResize()
     end)
-    Theme.Fill(frame, "background")
+    -- The fill and the sweep share the BACKGROUND layer, where the game
+    -- doesn't promise which draws on top: the sublevels put the sweep over
+    -- the fill.
+    local fill = Theme.Fill(frame, "background")
+    fill:SetDrawLayer("BACKGROUND", -8)
     local sweep = Theme.Texture(frame, "BACKGROUND", Theme.TEXTURES.sweep, "sweep")
+    sweep:SetDrawLayer("BACKGROUND", 1)
     sweep:SetAllPoints(frame)
+    self.fill, self.sweep = fill, sweep
     Theme.Border(frame, "border")
     -- Escape closes it, like other WoW windows.
     if type(environment.UISpecialFrames) == "table" then
@@ -540,6 +572,7 @@ function Window:Refresh()
         frame:SetSize(EdcWindow.COMPACT.width, self:CompactHeight())
     end
     setPressed(self.editButton, model:IsExpanded())
+    self.closeButton.tooltip = model:IsExpanded() and "Back to Kit check" or "Close"
     if model:IsExpanded() then
         self.compactHost:Hide()
         self.expanded:Show()
@@ -610,6 +643,17 @@ function Window:Toggle()
     end
     self.model:ShowCompact()
     return self:Show()
+end
+
+-- ✕: from the expanded window back to the Kit check; from the Kit check,
+-- closed.
+function Window:Close()
+    if self.model:IsExpanded() then
+        self.model:ShowCompact()
+        self:Refresh()
+    else
+        self:Hide()
+    end
 end
 
 -- The round crosshair icon steps down: an expanded page goes back to the
