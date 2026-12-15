@@ -53,6 +53,7 @@ Some days need more than the base list: a dungeon as a healer, a raid, an herb r
   - **Make a copy**: a list of your own on My lists, starting from the same items. Edits to the copy change only the copy.
 - **Edit it** from **My lists**: click a list to open it in the same editor as the base list, with the same rows, right-click menu and Undo. ‹ goes back.
 - **Switch lists on and off** with the switches on My lists, or the checkboxes in the Kit check's Lists dropdown. Each character has its own switches, and a list stays on until you switch it off. The Lists chip counts the lists that are on (gold once one is) and names them beside it.
+- **Change a list's category** with the small pencil after its category in the editor, or the right-click menu on My lists.
 - **Rename, move or stop using a list**: right-click it on My lists. Rename and Change category apply on every character using it; Stop using takes it off this character only, and the library keeps it ("Not used" if nobody has it).
 - **Delete a list everywhere** from the ⋯ menu beside its name in the editor, or the bin on its Library row: it asks first, naming every character that uses it.
 - **Categories** are shared by every character. Add, rename or delete them in the List categories card in Settings, or make one with **+ New category** in the New list dialog. Names must be unique (case doesn't matter). Deleting a category that holds lists asks first and moves them to Uncategorized, which shows last and only while it has lists.

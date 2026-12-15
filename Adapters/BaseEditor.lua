@@ -48,6 +48,8 @@ View.__index = View
 --   banner     function -> lead, note: a line under the heading, the lead
 --              in gold and the note in gray (a shared list), or nil for none
 --   bannerLink { label, onClick }: a text link after the banner
+--   subtitleMenu function -> { label, action, checked } for a small pencil
+--              after the subtitle (a list's category), or nil for none
 --   moreActions function -> more { label, action } for the ⋯ menu, after
 --              the clear action (a list's Delete)
 function BaseEditor.Create(options)
@@ -72,6 +74,7 @@ function BaseEditor.Create(options)
         banner = options.banner,
         bannerLink = options.bannerLink,
         moreActions = options.moreActions,
+        subtitleMenu = options.subtitleMenu,
         rows = {},
     }, View)
     view.state:OnChange(function()
@@ -297,6 +300,28 @@ function View:Build(parent)
     end
     self.subheading = Theme.Text(page, "", "regular", 12, "label")
     self.subheading:SetPoint("BOTTOMLEFT", self.heading, "BOTTOMRIGHT", 10, 1)
+    if self.subtitleMenu ~= nil then
+        -- A small pencil after the subtitle opens its menu.
+        local pencil = self:CreateFrame("Button", page)
+        pencil:SetSize(18, 18)
+        pencil:SetPoint("LEFT", self.subheading, "RIGHT", 4, 0)
+        pencil.icon = Theme.Texture(pencil, "ARTWORK", Theme.TEXTURES.pencil, "faint")
+        pencil.icon:SetSize(11, 11)
+        pencil.icon:SetPoint("CENTER", pencil, "CENTER", 0, 0)
+        pencil:SetScript("OnEnter", function()
+            pencil.icon:SetVertexColor(Theme.Color("text"))
+        end)
+        pencil:SetScript("OnLeave", function()
+            pencil.icon:SetVertexColor(Theme.Color("faint"))
+        end)
+        pencil:SetScript("OnClick", function()
+            local actions = self.subtitleMenu()
+            if actions ~= nil and #actions > 0 then
+                self:ShowMenu(actions, pencil)
+            end
+        end)
+        self.subtitleButton = pencil
+    end
     self.bannerText = Theme.Text(page, "", "semibold", 11, "badgeText")
     self.bannerText:SetPoint("TOPLEFT", self.heading, "BOTTOMLEFT", 0, -5)
     self.bannerText:SetWordWrap(false)
