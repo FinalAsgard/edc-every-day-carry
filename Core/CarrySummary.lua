@@ -9,19 +9,31 @@ addon.CarrySummary = CarrySummary
 
 local STATUS_ORDER = { missing = 1, short = 2 }
 
+-- By name, then by item ID so the order is stable.
+local function byName(a, b)
+    local nameA, nameB = string.lower(a.name), string.lower(b.name)
+    if nameA ~= nameB then
+        return nameA < nameB
+    end
+    return a.itemID < b.itemID
+end
+
 -- options:
 --   requirements  from Requirement.Build
 --   carried       itemID -> count in the bags
 --   nameOf        function(itemID) -> the item's name (for sorting)
 --   activeLists   the names of the active lists, Base first
 -- Returns { stillNeed = { { itemID, have, need, status, source } },
+--           leaveBehind = { { itemID, have, limit, source } },
 --           allSet, activeLists }.
+-- Leave behind holds items over a maximum that a Limit decided. A Carry
+-- item that's over stays out of both (PRD #5 outlines it in the bags).
 function CarrySummary.Build(options)
     local carried = options.carried or {}
     local nameOf = options.nameOf or function(itemID)
         return tostring(itemID)
     end
-    local stillNeed = {}
+    local stillNeed, leaveBehind = {}, {}
     for itemID, requirement in pairs(options.requirements or {}) do
         local have = carried[itemID] or 0
         local status = Requirement.Status(requirement, have)
@@ -34,6 +46,14 @@ function CarrySummary.Build(options)
                 source = requirement.minSource,
                 name = nameOf(itemID) or "",
             })
+        elseif status == "over" and requirement.maxMode == "limit" then
+            table.insert(leaveBehind, {
+                itemID = itemID,
+                have = have,
+                limit = requirement.max,
+                source = requirement.maxSource,
+                name = nameOf(itemID) or "",
+            })
         end
     end
     -- Missing first, then by name, then by item ID so the order is stable.
@@ -41,15 +61,13 @@ function CarrySummary.Build(options)
         if a.status ~= b.status then
             return STATUS_ORDER[a.status] < STATUS_ORDER[b.status]
         end
-        local nameA, nameB = string.lower(a.name), string.lower(b.name)
-        if nameA ~= nameB then
-            return nameA < nameB
-        end
-        return a.itemID < b.itemID
+        return byName(a, b)
     end)
+    table.sort(leaveBehind, byName)
     return {
         stillNeed = stillNeed,
-        allSet = #stillNeed == 0,
+        leaveBehind = leaveBehind,
+        allSet = #stillNeed == 0 and #leaveBehind == 0,
         activeLists = options.activeLists or {},
     }
 end

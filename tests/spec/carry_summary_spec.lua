@@ -83,3 +83,70 @@ test.test("an item the game hasn't named yet still sorts", function()
     test.assertEqual(2, #result.stillNeed)
     test.assertEqual(2, result.stillNeed[1].itemID)
 end)
+
+local function limit(itemID, count)
+    return { itemID = itemID, mode = "limit", count = count, allowExtras = false }
+end
+
+local function names(items)
+    local out = {}
+    local index
+    for index = 1, #items do
+        table.insert(out, items[index].name .. " " .. items[index].have)
+    end
+    return table.concat(out, "; ")
+end
+
+test.test("Limit-only: never in still need; over the limit means leave behind", function()
+    local result = summary({ limit(1, 0), limit(2, 5), limit(3, 5) }, { [1] = 12, [2] = 5, [3] = 6 })
+
+    test.assertEqual(0, #result.stillNeed)
+    test.assertEqual("Elixir of the Mongoose 6; Morning Glory Dew 12", names(result.leaveBehind))
+    test.assertEqual(0, result.leaveBehind[2].limit)
+    test.assertEqual(5, result.leaveBehind[1].limit)
+    test.assertEqual("Base", result.leaveBehind[1].source)
+    test.assertFalse(result.allSet)
+end)
+
+test.test("Limit-only and under every limit is squared away", function()
+    local result = summary({ limit(1, 0), limit(2, 5) }, { [2] = 3 })
+
+    test.assertTrue(result.allSet)
+    test.assertEqual(0, #result.leaveBehind)
+end)
+
+test.test("Carry-only: an over Carry item is in neither section", function()
+    local result = summary({ carry(1, 20) }, { [1] = 40 })
+
+    test.assertEqual(0, #result.stillNeed)
+    test.assertEqual(0, #result.leaveBehind)
+    test.assertTrue(result.allSet)
+end)
+
+test.test("mixed: still need and leave behind side by side", function()
+    local result = summary({ carry(1, 20), limit(4, 0), carry(2, 5) }, { [1] = 3, [4] = 2, [2] = 9 })
+
+    test.assertEqual("Morning Glory Dew 3", names(result.stillNeed))
+    test.assertEqual("Fire Protection Potion 2", names(result.leaveBehind))
+    test.assertFalse(result.allSet)
+end)
+
+test.test("leave behind only takes items whose deciding maximum is a Limit", function()
+    local requirements = Requirement.Build({
+        { name = "Base", entries = { limit(1, 5), carry(2, 3), limit(3, 2) } },
+        { name = "Raid", entries = { carry(1, 5), limit(2, 4), carry(3, 1) } },
+    })
+    local result = CarrySummary.Build({
+        requirements = requirements,
+        carried = { [1] = 9, [2] = 9, [3] = 9 },
+        nameOf = function(itemID)
+            return NAMES[itemID]
+        end,
+    })
+
+    -- 1: tie at 5 goes to the Carry, so it's an over Carry item: hidden.
+    -- 2: the Limit of 4 decides: leave behind. 3: the Limit of 2 decides.
+    test.assertEqual("Elixir of the Mongoose 9; Major Healing Potion 9", names(result.leaveBehind))
+    test.assertEqual(4, result.leaveBehind[2].limit)
+    test.assertEqual("Raid", result.leaveBehind[2].source)
+end)

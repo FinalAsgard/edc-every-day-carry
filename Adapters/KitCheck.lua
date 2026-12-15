@@ -10,8 +10,6 @@ local KitCheck = {
     CHIPS_HEIGHT = 38,
     ROW_HEIGHT = 44,
     ROW_GAP = 6,
-    -- The tallest the list gets before it scrolls.
-    MAX_ROWS = 8,
     SQUARED_HEIGHT = 230,
 }
 addon.KitCheck = KitCheck
@@ -79,19 +77,16 @@ function View:BuildSquaredAway(page)
     self.squared = squared
 end
 
+-- Still need and Leave behind share one list, which scrolls once it's
+-- taller than MAX_HEIGHT.
 function View:BuildNeed(page)
     local need = self:CreateFrame("Frame", page)
-    need:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -KitCheck.CHIPS_HEIGHT - 14)
-    need:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
-    local heading = Theme.Text(need, "", "semibold", 12, "label")
-    heading:SetPoint("TOPLEFT", need, "TOPLEFT", 16, 0)
-    need.heading = heading
-
-    -- The rows scroll once there are more than MAX_ROWS.
+    need:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 12)
+    need:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -16, 0)
     local scroll = self:CreateFrame("ScrollFrame", need)
-    scroll:SetPoint("TOPLEFT", heading, "BOTTOMLEFT", 0, -8)
-    scroll:SetPoint("RIGHT", need, "RIGHT", -16, 0)
-    scroll:SetHeight(KitCheck.MAX_ROWS * (KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP))
+    scroll:SetPoint("TOPLEFT", need, "TOPLEFT", 0, 0)
+    scroll:SetPoint("RIGHT", need, "RIGHT", 0, 0)
+    scroll:SetHeight(1)
     local list = self:CreateFrame("Frame", scroll)
     list:SetSize(348, 1)
     scroll:SetScrollChild(list)
@@ -103,6 +98,8 @@ function View:BuildNeed(page)
         scroll:SetVerticalScroll(offset)
     end)
     need.scroll, need.list = scroll, list
+    need.needHeading = Theme.Text(list, "", "semibold", 12, "label")
+    need.leaveHeading = Theme.Text(list, "", "semibold", 12, "label")
     self.need = need
 end
 
@@ -117,7 +114,7 @@ function View:Build(parent)
     return page
 end
 
--- One Still need row: icon tile, name, the list that needs it, have / need.
+-- One row: icon tile, name, the list that set it, and the numbers.
 function View:Row(index)
     local row = self.rows[index]
     if row ~= nil then
@@ -126,8 +123,6 @@ function View:Row(index)
     local list = self.need.list
     row = self:CreateFrame("Button", list)
     row:SetHeight(KitCheck.ROW_HEIGHT)
-    row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -(index - 1) * (KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP))
-    row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
     Theme.Fill(row, "surface")
     Theme.Border(row, "divider")
     row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -135,7 +130,7 @@ function View:Row(index)
     row.icon:SetPoint("LEFT", row, "LEFT", 8, 0)
     row.name = Theme.Text(row, "", "semibold", 12, "text")
     row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -1)
-    row.name:SetPoint("RIGHT", row, "RIGHT", -80, 0)
+    row.name:SetPoint("RIGHT", row, "RIGHT", -96, 0)
     row.name:SetJustifyH("LEFT")
     row.source = Theme.Text(row, "", "regular", 11, "label")
     row.source:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
@@ -156,45 +151,86 @@ function KitCheck.CountText(have, need)
     return "|cff5aa9f2" .. tostring(have) .. "|r|cff8a939b / " .. tostring(need) .. "|r"
 end
 
+-- "12 (limit 0)": the count carried in the over color, the limit muted.
+function KitCheck.LimitText(have, limit)
+    return "|cffef5a5f" .. tostring(have) .. "|r|cff8a939b (limit " .. tostring(limit) .. ")|r"
+end
+
+KitCheck.SECTION_HEADING = 20
+KitCheck.SECTION_GAP = 14
+KitCheck.MAX_HEIGHT = 8 * (KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP)
+
+-- Lays out one section from y (going down). Returns the next y and row index.
+function View:Section(heading, title, items, countText, y, rowIndex)
+    local list = self.need.list
+    if #items == 0 then
+        heading:Hide()
+        return y, rowIndex
+    end
+    if y > 0 then
+        y = y + KitCheck.SECTION_GAP
+    end
+    heading:SetText(title .. " · " .. #items)
+    heading:ClearAllPoints()
+    heading:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+    heading:Show()
+    y = y + KitCheck.SECTION_HEADING
+    local index
+    for index = 1, #items do
+        local item = items[index]
+        local row = self:Row(rowIndex)
+        local name, icon = self.itemInfo:Get(item.itemID)
+        row.itemID = item.itemID
+        row.icon:SetTexture(icon)
+        row.name:SetText(name)
+        row.source:SetText(item.source or "")
+        row.count:SetText(countText(item))
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+        row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
+        row:Show()
+        y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
+        rowIndex = rowIndex + 1
+    end
+    return y, rowIndex
+end
+
 function View:Refresh()
     if self.page == nil then
         return
     end
     local summary = self.state:Summary()
     self.summary = summary
+    local need = self.need
     if summary.allSet then
-        self.need:Hide()
+        need:Hide()
         self.squared:Show()
         if #self.state.base == 0 then
             self.squared.body:SetText("Your Base loadout is empty.\n✎ opens the editor to add what you always carry.")
         else
             self.squared.body:SetText("Every item on your Base loadout is on target.")
         end
+        self.contentHeight = 0
     else
         self.squared:Hide()
-        self.need:Show()
-        self.need.heading:SetText("STILL NEED · " .. #summary.stillNeed)
+        need:Show()
+        local y, rowIndex = self:Section(need.needHeading, "STILL NEED", summary.stillNeed, function(item)
+            return KitCheck.CountText(item.have, item.need)
+        end, 0, 1)
+        y, rowIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", summary.leaveBehind, function(item)
+            return KitCheck.LimitText(item.have, item.limit)
+        end, y, rowIndex)
         local index
-        for index = 1, #summary.stillNeed do
-            local item = summary.stillNeed[index]
-            local row = self:Row(index)
-            local name, icon = self.itemInfo:Get(item.itemID)
-            row.itemID = item.itemID
-            row.icon:SetTexture(icon)
-            row.name:SetText(name)
-            row.source:SetText(item.source or "")
-            row.count:SetText(KitCheck.CountText(item.have, item.need))
-            row:Show()
-        end
-        for index = #summary.stillNeed + 1, #self.rows do
+        for index = rowIndex, #self.rows do
+            self.rows[index].itemID = nil
             self.rows[index]:Hide()
         end
-        local shown = math.min(#summary.stillNeed, KitCheck.MAX_ROWS)
-        local step = KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
-        self.need.list.contentHeight = #summary.stillNeed * step
-        self.need.list:SetHeight(math.max(1, #summary.stillNeed * step))
-        self.need.scroll.viewHeight = shown * step
-        self.need.scroll:SetHeight(math.max(1, shown * step))
+        local view = math.min(y, KitCheck.MAX_HEIGHT)
+        need.list.contentHeight = y
+        need.list:SetHeight(math.max(1, y))
+        need.scroll.viewHeight = view
+        need.scroll:SetHeight(math.max(1, view))
+        self.contentHeight = view
     end
     if self.onLayout ~= nil then
         self.onLayout()
@@ -203,10 +239,11 @@ end
 
 -- The view's height under the window header.
 function View:Height()
-    local summary = self.summary or self.state:Summary()
-    if summary.allSet then
+    if self.summary == nil then
+        self:Refresh()
+    end
+    if self.summary == nil or self.summary.allSet then
         return KitCheck.CHIPS_HEIGHT + KitCheck.SQUARED_HEIGHT
     end
-    local shown = math.min(#summary.stillNeed, KitCheck.MAX_ROWS)
-    return KitCheck.CHIPS_HEIGHT + 14 + 20 + shown * (KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP) + 10
+    return KitCheck.CHIPS_HEIGHT + 12 + self.contentHeight + 6
 end

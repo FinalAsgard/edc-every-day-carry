@@ -42,6 +42,7 @@ local Theme = {
         dashed = hex("4a535c"),
         highlight = hex("5a646e"),
         input = hex("15181b"),
+        menu = hex("22272c"),
         inputEdge = hex("3a424a"),
         -- The sweep: the accent, faint.
         sweep = hex("b8402f", 0.20),

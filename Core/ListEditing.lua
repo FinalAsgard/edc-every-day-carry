@@ -83,3 +83,20 @@ function ListEditing.SetCount(entries, itemID, count)
     entries[index].count = parsed
     return true
 end
+
+-- Moves itemID's row to "carry" or "limit", keeping its count. Extras only
+-- mean something on a Carry row, so moving to Limit turns them off.
+function ListEditing.SetMode(entries, itemID, mode)
+    local index = ListEditing.Find(entries, itemID)
+    if index == nil then
+        return nil, "not on the list"
+    end
+    if mode ~= "carry" and mode ~= "limit" then
+        return nil, "invalid mode"
+    end
+    entries[index].mode = mode
+    if mode == "limit" then
+        entries[index].allowExtras = false
+    end
+    return true
+end

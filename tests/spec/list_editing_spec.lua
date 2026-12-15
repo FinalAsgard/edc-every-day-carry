@@ -81,3 +81,28 @@ test.test("set count refuses anything else and leaves the count alone", function
     test.assertEqual(20, entries[1].count)
     test.assertEqual("not on the list", select(2, ListEditing.SetCount(entries, 999, 5)))
 end)
+
+test.test("set mode moves a row between Carry and Limit and keeps its count", function()
+    local entries = {}
+    ListEditing.Add(entries, 100)
+    ListEditing.SetCount(entries, 100, 12)
+    entries[1].allowExtras = true
+
+    test.assertTrue(ListEditing.SetMode(entries, 100, "limit"))
+    test.assertEqual("limit", entries[1].mode)
+    test.assertEqual(12, entries[1].count)
+    test.assertFalse(entries[1].allowExtras, "extras only belong to Carry rows")
+
+    test.assertTrue(ListEditing.SetMode(entries, 100, "carry"))
+    test.assertEqual("carry", entries[1].mode)
+    test.assertEqual(12, entries[1].count)
+end)
+
+test.test("set mode refuses an unknown mode or item", function()
+    local entries = {}
+    ListEditing.Add(entries, 100)
+
+    test.assertEqual("invalid mode", select(2, ListEditing.SetMode(entries, 100, "never")))
+    test.assertEqual("carry", entries[1].mode)
+    test.assertEqual("not on the list", select(2, ListEditing.SetMode(entries, 999, "limit")))
+end)

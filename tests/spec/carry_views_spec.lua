@@ -325,3 +325,176 @@ test.test("hovering a row's icon in the editor shows the item's tooltip", functi
     iconButton.scripts.OnEnter(iconButton)
     test.assertEqual(300, world.environment.GameTooltip.itemID)
 end)
+
+local function limit(itemID, count)
+    return { itemID = itemID, mode = "limit", count = count, allowExtras = false, anyRank = false }
+end
+
+local function rightClick(world, row)
+    row.scripts.OnMouseUp(row, "RightButton")
+    return world.editor.menu
+end
+
+local function menuLabels(world)
+    local labels = {}
+    local index
+    for index = 1, #world.editor.menu.items do
+        local item = world.editor.menu.items[index]
+        if item:IsVisible() then
+            table.insert(labels, item.label.text)
+        end
+    end
+    return table.concat(labels, ",")
+end
+
+local function choose(world, label)
+    local index
+    for index = 1, #world.editor.menu.items do
+        local item = world.editor.menu.items[index]
+        if item:IsVisible() and item.label.text == label then
+            item.scripts.OnClick(item, "LeftButton")
+            return
+        end
+    end
+    error("no menu item " .. label)
+end
+
+test.test("the editor shows Carry and Limit rows in separate sections, with the hint", function()
+    local world = newWorld({ carry(100, 20), limit(200, 0), carry(300, 2) })
+    openEditor(world)
+
+    local shown = texts(world)
+    test.assertContains(shown, "CARRY · 2")
+    test.assertContains(shown, "LIMIT · 1")
+    test.assertContains(shown, "carry at most this many")
+    test.assertContains(shown, addon.BaseEditor.HINT)
+    test.assertEqual("Morning Glory Dew", world.editor.rows[1].name.text)
+    test.assertEqual("Elixir of the Mongoose", world.editor.rows[2].name.text)
+    test.assertEqual("Major Healing Potion", world.editor.rows[3].name.text)
+    local limitTop = world.editor.rows[3].points[1][5]
+    test.assertTrue(limitTop < world.editor.rows[2].points[1][5], "Limit rows come after Carry rows")
+end)
+
+test.test("a Limit of 0 reads Never, and only then", function()
+    local base = { limit(200, 0), limit(300, 3), carry(100, 0) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    local function tagOf(itemID)
+        local index
+        for index = 1, #world.editor.rows do
+            local row = world.editor.rows[index]
+            if row.itemID == itemID then
+                return row.tag:IsShown() and row.tag.label.text or ""
+            end
+        end
+    end
+    test.assertEqual("Never", tagOf(200))
+    test.assertEqual("", tagOf(300))
+    test.assertEqual("", tagOf(100), "a Carry of 0 isn't Never")
+
+    world.state:SetCount(300, 0)
+    test.assertEqual("Never", tagOf(300))
+end)
+
+test.test("the Limit heading appears only with Limit rows", function()
+    local world = newWorld({ carry(100, 20) })
+    openEditor(world)
+
+    test.assertEqual(nil, string.find(texts(world), "LIMIT", 1, true))
+end)
+
+test.test("right-click moves a row to Limit and back, keeping its count", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    rightClick(world, world.editor.rows[2])
+    test.assertTrue(world.editor.menuCatcher:IsShown())
+    test.assertEqual("Move to Limit,Remove", menuLabels(world))
+    choose(world, "Move to Limit")
+
+    test.assertFalse(world.editor.menuCatcher:IsShown())
+    test.assertEqual("limit", base[2].mode)
+    test.assertEqual(5, base[2].count)
+    test.assertContains(texts(world), "CARRY · 1")
+    test.assertContains(texts(world), "LIMIT · 1")
+
+    rightClick(world, world.editor.rows[2])
+    test.assertEqual("Move to Carry,Remove", menuLabels(world))
+    choose(world, "Move to Carry")
+    test.assertEqual("carry", base[2].mode)
+    test.assertEqual(5, base[2].count)
+end)
+
+test.test("right-clicking the icon opens the menu too; clicking elsewhere closes it", function()
+    local world = newWorld({ carry(100, 20) })
+    openEditor(world)
+    local iconButton = world.editor.rows[1].iconButton
+
+    iconButton.scripts.OnClick(iconButton, "RightButton")
+    test.assertTrue(world.editor.menuCatcher:IsShown())
+    world.editor.menuCatcher.scripts.OnClick(world.editor.menuCatcher, "LeftButton")
+    test.assertFalse(world.editor.menuCatcher:IsShown())
+
+    iconButton.scripts.OnClick(iconButton, "RightButton")
+    world.editor.menu.scripts.OnKeyDown(world.editor.menu, "ESCAPE")
+    test.assertFalse(world.editor.menuCatcher:IsShown())
+end)
+
+test.test("Remove from the menu deletes the row", function()
+    local base = { carry(100, 20), limit(200, 0) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    rightClick(world, world.editor.rows[2])
+    choose(world, "Remove")
+
+    test.assertEqual(1, #base)
+    test.assertEqual(100, base[1].itemID)
+end)
+
+test.test("the Kit check lists Limit items over their limit under Leave behind", function()
+    local world = newWorld({ carry(100, 20), limit(200, 0), limit(300, 5) })
+    world.state:SetCounts({ [100] = 12, [200] = 12, [300] = 5 })
+    world.window:Show()
+
+    local shown = texts(world)
+    test.assertContains(shown, "STILL NEED · 1")
+    test.assertContains(shown, "LEAVE BEHIND · 1")
+    test.assertEqual("Morning Glory Dew", world.kitCheck.rows[1].name.text)
+    test.assertEqual("Major Healing Potion", world.kitCheck.rows[2].name.text)
+    test.assertEqual("|cffef5a5f12|r|cff8a939b (limit 0)|r", world.kitCheck.rows[2].count.text)
+    test.assertFalse(world.kitCheck.rows[3] ~= nil and world.kitCheck.rows[3]:IsShown())
+end)
+
+test.test("Leave behind alone shows without a Still need heading", function()
+    local world = newWorld({ limit(200, 0) })
+    world.state:SetCounts({ [200] = 3 })
+    world.window:Show()
+
+    local shown = texts(world)
+    test.assertContains(shown, "LEAVE BEHIND · 1")
+    test.assertEqual(nil, string.find(shown, "STILL NEED", 1, true))
+    test.assertEqual(nil, string.find(shown, "SQUARED AWAY", 1, true))
+end)
+
+test.test("an over Carry item stays out of the Kit check", function()
+    local world = newWorld({ carry(100, 20) })
+    world.state:SetCounts({ [100] = 40 })
+    world.window:Show()
+
+    local shown = texts(world)
+    test.assertContains(shown, "SQUARED AWAY")
+    test.assertEqual(nil, string.find(shown, "LEAVE BEHIND", 1, true))
+end)
+
+test.test("squared away only when both sections are empty", function()
+    local world = newWorld({ carry(100, 2), limit(200, 0) })
+    world.state:SetCounts({ [100] = 2, [200] = 1 })
+    world.window:Show()
+    test.assertEqual(nil, string.find(texts(world), "SQUARED AWAY", 1, true))
+
+    world.state:SetCounts({ [100] = 2 })
+    test.assertContains(texts(world), "SQUARED AWAY")
+end)

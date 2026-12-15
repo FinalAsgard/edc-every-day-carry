@@ -19,6 +19,12 @@ local BaseEditor = {
     HIGHLIGHT_SECONDS = 2,
     MESSAGE_SECONDS = 4,
     PLACEHOLDER = "Shift-click an item link, or type an item ID and press Enter",
+    HINT = "Right-click an item for more: move between Carry and Limit, remove.",
+    SECTION_HEADING = 22,
+    -- The widest a row's name gets (the row is 660; the count, remove and
+    -- tag need the rest).
+    NAME_WIDTH = 430,
+    SECTION_GAP = 18,
 }
 addon.BaseEditor = BaseEditor
 
@@ -202,16 +208,13 @@ function View:Build(parent)
 
     self:BuildAddBox(page)
 
-    self.carryHeading = Theme.Text(page, "", "semibold", 12, "label")
-    self.carryHeading:SetPoint("TOPLEFT", self.addHolder, "BOTTOMLEFT", 0, -28)
-    self.carryHint = Theme.Text(page, "bring exactly this many", "regular", 11, "label")
-    self.carryHint:SetPoint("LEFT", self.carryHeading, "RIGHT", 8, 0)
-    self.empty = Theme.Text(page, "Nothing yet. Add the things you always want to carry.", "regular", 12, "muted")
-    self.empty:SetPoint("TOPLEFT", self.carryHeading, "BOTTOMLEFT", 0, -12)
+    -- One line at the bottom: what right-click offers.
+    self.hint = Theme.Text(page, BaseEditor.HINT, "regular", 11, "label")
+    self.hint:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 20, 14)
 
     local scroll = self:CreateFrame("ScrollFrame", page)
-    scroll:SetPoint("TOPLEFT", self.carryHeading, "BOTTOMLEFT", 0, -8)
-    scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -20, 16)
+    scroll:SetPoint("TOPLEFT", self.addHolder, "BOTTOMLEFT", 0, -28)
+    scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -20, 36)
     local list = self:CreateFrame("Frame", scroll)
     list:SetSize(660, 1)
     scroll:SetScrollChild(list)
@@ -224,6 +227,16 @@ function View:Build(parent)
         scroll:SetVerticalScroll(offset)
     end)
     self.scroll, self.list = scroll, list
+
+    -- The Carry and Limit section headings live in the list, above their
+    -- rows.
+    self.carryHeading = Theme.Text(list, "", "semibold", 12, "label")
+    self.carryHint = Theme.Text(list, "bring exactly this many", "regular", 11, "label")
+    self.carryHint:SetPoint("LEFT", self.carryHeading, "RIGHT", 8, 0)
+    self.limitHeading = Theme.Text(list, "", "semibold", 12, "label")
+    self.limitHint = Theme.Text(list, "carry at most this many", "regular", 11, "label")
+    self.limitHint:SetPoint("LEFT", self.limitHeading, "RIGHT", 8, 0)
+    self.empty = Theme.Text(list, "Nothing yet. Add the things you always want to carry.", "regular", 12, "muted")
 
     self:HookLinks()
     self:Refresh()
@@ -254,9 +267,13 @@ function View:Row(index)
     local list = self.list
     row = self:CreateFrame("Frame", list)
     row:SetHeight(BaseEditor.ROW_HEIGHT)
-    row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -(index - 1) * (BaseEditor.ROW_HEIGHT + BaseEditor.ROW_GAP))
-    row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
     Theme.Fill(row, "surface")
+    row:EnableMouse(true)
+    row:SetScript("OnMouseUp", function(_, mouseButton)
+        if mouseButton == "RightButton" then
+            self:OpenMenu(row)
+        end
+    end)
     row.edges = Theme.Border(row, "divider")
 
     local iconButton = self:CreateFrame("Button", row)
@@ -270,12 +287,29 @@ function View:Row(index)
     iconButton:SetScript("OnLeave", function()
         addon.ItemTooltip.Hide(self.environment)
     end)
+    iconButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    iconButton:SetScript("OnClick", function(_, mouseButton)
+        if mouseButton == "RightButton" then
+            self:OpenMenu(row)
+        end
+    end)
     row.iconButton = iconButton
 
     row.name = Theme.Text(row, "", "semibold", 12, "text")
     row.name:SetPoint("LEFT", iconButton, "RIGHT", 10, 0)
-    row.name:SetPoint("RIGHT", row, "RIGHT", -110, 0)
     row.name:SetJustifyH("LEFT")
+    row.name:SetWordWrap(false)
+
+    -- A small tag after the name: "Never" for a Limit of 0.
+    local tag = self:CreateFrame("Frame", row)
+    tag:SetHeight(18)
+    tag:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
+    Theme.Fill(tag, "raised")
+    Theme.Border(tag, "border")
+    tag.label = Theme.Text(tag, "", "semibold", 10, "soft")
+    tag.label:SetPoint("CENTER", tag, "CENTER", 0, 0)
+    tag:Hide()
+    row.tag = tag
 
     row.removeButton = self:CreateFrame("Button", row)
     row.removeButton:SetSize(28, 28)
@@ -324,43 +358,212 @@ function View:Row(index)
     return row
 end
 
-function View:Refresh()
-    if self.page == nil then
-        return
-    end
-    local name = self.characterName()
-    self.subheading:SetText((name ~= nil and name ~= "" and (name .. " only · ") or "") .. "always on")
-    local entries = self.state.base
-    self.carryHeading:SetText("CARRY · " .. #entries)
+-- Lays out one section's rows from y. Returns the next y and row index.
+function View:Section(heading, hint, title, entries, y, rowIndex)
+    local list = self.list
     if #entries == 0 then
-        self.empty:Show()
-    else
-        self.empty:Hide()
+        heading:Hide()
+        hint:Hide()
+        return y, rowIndex
     end
+    if y > 0 then
+        y = y + BaseEditor.SECTION_GAP
+    end
+    heading:SetText(title .. " · " .. #entries)
+    heading:ClearAllPoints()
+    heading:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+    heading:Show()
+    hint:Show()
+    y = y + BaseEditor.SECTION_HEADING
     local index
     for index = 1, #entries do
         local entry = entries[index]
-        local row = self:Row(index)
+        local row = self:Row(rowIndex)
         local itemName, icon = self.itemInfo:Get(entry.itemID)
         row.itemID = entry.itemID
+        row.mode = entry.mode
         row.icon:SetTexture(icon)
         row.name:SetText(itemName)
+        -- The name is as wide as its text, so the tag sits right after it,
+        -- but never runs under the count box.
+        local width = row.name:GetStringWidth()
+        row.name:SetWidth(math.min(type(width) == "number" and width + 2 or BaseEditor.NAME_WIDTH, BaseEditor.NAME_WIDTH))
         -- Never overwrite what the player is typing.
         if not row.countBox:HasFocus() then
             row.countBox:SetText(tostring(entry.count))
+        end
+        if entry.mode == "limit" and entry.count == 0 then
+            row.tag.label:SetText("Never")
+            row.tag:SetWidth(46)
+            row.tag:Show()
+        else
+            row.tag.label:SetText("")
+            row.tag:Hide()
         end
         local edge = entry.itemID == self.highlighted and "highlight" or "divider"
         local side
         for side = 1, #row.edges do
             row.edges[side]:SetVertexColor(Theme.Color(edge))
         end
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+        row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
         row:Show()
+        y = y + BaseEditor.ROW_HEIGHT + BaseEditor.ROW_GAP
+        rowIndex = rowIndex + 1
     end
-    for index = #entries + 1, #self.rows do
+    return y, rowIndex
+end
+
+function View:Refresh()
+    if self.page == nil then
+        return
+    end
+    local name = self.characterName()
+    self.subheading:SetText((name ~= nil and name ~= "" and (name .. " only · ") or "") .. "always on")
+    local carry, limit = {}, {}
+    local index
+    for index = 1, #self.state.base do
+        local entry = self.state.base[index]
+        table.insert(entry.mode == "limit" and limit or carry, entry)
+    end
+    if #self.state.base == 0 then
+        self.empty:ClearAllPoints()
+        self.empty:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, 0)
+        self.empty:Show()
+    else
+        self.empty:Hide()
+    end
+    local y, rowIndex = self:Section(self.carryHeading, self.carryHint, "CARRY", carry, 0, 1)
+    y, rowIndex = self:Section(self.limitHeading, self.limitHint, "LIMIT", limit, y, rowIndex)
+    for index = rowIndex, #self.rows do
         self.rows[index].itemID = nil
         self.rows[index]:Hide()
     end
-    local height = #entries * (BaseEditor.ROW_HEIGHT + BaseEditor.ROW_GAP)
-    self.list.contentHeight = height
-    self.list:SetHeight(math.max(1, height))
+    self.list.contentHeight = y
+    self.list:SetHeight(math.max(1, y))
+end
+
+-- The right-click menu: a small panel by the cursor with the row's actions,
+-- closed by choosing, clicking anywhere else, or Escape.
+function View:BuildMenu()
+    local environment = self.environment
+    local catcher = self:CreateFrame("Button", environment.UIParent)
+    catcher:SetAllPoints(environment.UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:CloseMenu()
+    end)
+    catcher:Hide()
+
+    local menu = self:CreateFrame("Frame", catcher)
+    menu:SetSize(160, 1)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:EnableMouse(true)
+    menu:EnableKeyboard(true)
+    menu:SetScript("OnKeyDown", function(_, key)
+        if key == "ESCAPE" then
+            self:CloseMenu()
+        end
+    end)
+    Theme.Fill(menu, "menu")
+    Theme.Border(menu, "border")
+    menu.items = {}
+    self.menu, self.menuCatcher = menu, catcher
+end
+
+function View:MenuItem(index)
+    local menu = self.menu
+    local item = menu.items[index]
+    if item == nil then
+        item = self:CreateFrame("Button", menu)
+        item:SetHeight(26)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (index - 1) * 26)
+        item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
+        item.fill = Theme.Fill(item, "selected")
+        item.fill:Hide()
+        item.label = Theme.Text(item, "", "regular", 12, "text")
+        item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
+        item:SetScript("OnEnter", function()
+            item.fill:Show()
+        end)
+        item:SetScript("OnLeave", function()
+            item.fill:Hide()
+        end)
+        item:SetScript("OnClick", function()
+            local action = item.action
+            self:CloseMenu()
+            if action ~= nil then
+                action()
+            end
+        end)
+        menu.items[index] = item
+    end
+    return item
+end
+
+-- The actions for a row, in menu order: { label, action }.
+function View:MenuActions(row)
+    local itemID = row.itemID
+    local actions = {}
+    if row.mode == "limit" then
+        table.insert(actions, { "Move to Carry", function()
+            self.state:SetMode(itemID, "carry")
+        end })
+    else
+        table.insert(actions, { "Move to Limit", function()
+            self.state:SetMode(itemID, "limit")
+        end })
+    end
+    table.insert(actions, { "Remove", function()
+        self.state:Remove(itemID)
+    end })
+    return actions
+end
+
+function View:OpenMenu(row)
+    if row.itemID == nil then
+        return
+    end
+    if self.menu == nil then
+        self:BuildMenu()
+    end
+    local actions = self:MenuActions(row)
+    local index
+    for index = 1, #actions do
+        local item = self:MenuItem(index)
+        item.label:SetText(actions[index][1])
+        item.action = actions[index][2]
+        item:Show()
+    end
+    for index = #actions + 1, #self.menu.items do
+        self.menu.items[index].action = nil
+        self.menu.items[index]:Hide()
+    end
+    self.menu:SetHeight(#actions * 26 + 8)
+    local menu = self.menu
+    menu:ClearAllPoints()
+    local getCursor = self.environment.GetCursorPosition
+    local scale = type(self.environment.UIParent.GetEffectiveScale) == "function"
+        and self.environment.UIParent:GetEffectiveScale() or 1
+    local x, y
+    if type(getCursor) == "function" then
+        x, y = getCursor()
+    end
+    if type(x) == "number" and type(y) == "number" and scale and scale > 0 then
+        menu:SetPoint("TOPLEFT", self.environment.UIParent, "BOTTOMLEFT", x / scale, y / scale)
+    else
+        menu:SetPoint("TOPLEFT", row, "BOTTOMRIGHT", -160, 0)
+    end
+    self.menuRow = row
+    self.menuCatcher:Show()
+    menu:Show()
+end
+
+function View:CloseMenu()
+    if self.menuCatcher ~= nil then
+        self.menuCatcher:Hide()
+    end
+    self.menuRow = nil
 end

@@ -86,3 +86,7 @@ end
 function State:SetCount(itemID, count)
     return edited(self, ListEditing.SetCount(self.base, itemID, count))
 end
+
+function State:SetMode(itemID, mode)
+    return edited(self, ListEditing.SetMode(self.base, itemID, mode))
+end
