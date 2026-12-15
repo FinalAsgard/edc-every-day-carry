@@ -1,6 +1,7 @@
 local _, addon = ...
 
--- The moving-out quote card: a small card where the launcher button sits,
+-- The moving-out quote card: a small card where the launcher button sits
+-- (or just beside it, without its own icon, when the button stays),
 -- with the crosshair icon, the quote, "— attribution" (hidden when there's
 -- none) and a 2 px line counting down along its bottom edge. It stays for
 -- QuoteTiming.Duration, then fades over QuoteTiming.FADE. Hovering holds
@@ -82,8 +83,9 @@ function Card:Build()
     self.frame = frame
 end
 
--- Shows `quote` ({ text, by }) on the launcher's spot.
-function Card:Show(quote)
+-- Shows `quote` ({ text, by }) on the launcher's spot, or beside the button
+-- when `besideButton` (the button stays: no icon of its own).
+function Card:Show(quote, besideButton)
     if quote == nil then
         return
     end
@@ -91,6 +93,16 @@ function Card:Show(quote)
         self:Build()
     end
     local frame = self.frame
+    self.besideButton = besideButton == true
+    local left = self.besideButton and QuoteCard.PADDING or QuoteCard.TEXT_LEFT
+    if self.besideButton then
+        frame.icon:Hide()
+    else
+        frame.icon:Show()
+    end
+    frame.quote:ClearAllPoints()
+    frame.quote:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -QuoteCard.PADDING)
+    frame.quote:SetPoint("RIGHT", frame, "RIGHT", -QuoteCard.PADDING, 0)
     frame.quote:SetText("“" .. quote.text .. "”")
     if quote.by ~= nil and quote.by ~= "" then
         frame.by:SetText("— " .. quote.by)
@@ -119,7 +131,11 @@ function Card:Place()
     frame:SetScale(scale)
     frame:ClearAllPoints()
     local offset = QuoteCard.PADDING + QuoteCard.ICON / 2
-    if spot ~= nil then
+    if spot ~= nil and self.besideButton then
+        -- Just right of the button, centered on it.
+        frame:SetPoint("LEFT", self.environment.UIParent, "BOTTOMLEFT", spot.x / scale + QuoteCard.ICON / 2 + 8,
+            spot.y / scale)
+    elseif spot ~= nil then
         frame:SetPoint("TOPLEFT", self.environment.UIParent, "BOTTOMLEFT", spot.x / scale - offset,
             spot.y / scale + offset)
     else

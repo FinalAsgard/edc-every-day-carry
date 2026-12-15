@@ -38,7 +38,7 @@ local SettingsModel = {
         },
         {
             key = "bagOutlines", kind = "boolean", default = true, section = "bags",
-            label = "Bag outlines", hint = "Gold on target, blue short, red for extra stacks.",
+            label = "Bag outlines", hint = "Blue ready, gold not enough, red for extra stacks.",
         },
         {
             key = "cornerMarkers", kind = "boolean", default = true, section = "bags",

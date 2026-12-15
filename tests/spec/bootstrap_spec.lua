@@ -57,7 +57,7 @@ local BUILDS = {
     {
         addonName = "EveryDayCarry",
         chatTag = "[EDC]",
-        displayName = "EDC – Every Day Carry",
+        displayName = "EDC – Everyday Carry",
         savedVariables = "EveryDayCarryDB",
         slashAlias = "/everydaycarry",
         slashCommand = "/edc",
@@ -67,7 +67,7 @@ local BUILDS = {
     {
         addonName = "EveryDayCarryDev",
         chatTag = "[EDC Dev]",
-        displayName = "EDC – Every Day Carry (Dev)",
+        displayName = "EDC – Everyday Carry (Dev)",
         savedVariables = "EveryDayCarryDevDB",
         slashAlias = "/everydaycarrydev",
         slashCommand = "/edcdev",

@@ -22,35 +22,35 @@ local function colors(outlines, n)
     return table.concat(list, ",")
 end
 
-test.test("4 × 20 against Carry 20: one gold, three red", function()
+test.test("4 × 20 against Carry 20: one blue, three red", function()
     local outlines = OutlineAllocation.Allocate({ [1] = { min = 20, max = 20 } }, stacks(1, { 20, 20, 20, 20 }))
-    test.assertEqual("gold,red,red,red", colors(outlines, 4))
+    test.assertEqual("blue,red,red,red", colors(outlines, 4))
 end)
 
-test.test("20 and 5 against 20 marks the 5; 15 against 20 is blue", function()
-    test.assertEqual("gold,red", colors(OutlineAllocation.Allocate({ [1] = { min = 20, max = 20 } },
+test.test("20 and 5 against 20 marks the 5; 15 against 20 is gold", function()
+    test.assertEqual("blue,red", colors(OutlineAllocation.Allocate({ [1] = { min = 20, max = 20 } },
         stacks(1, { 20, 5 })), 2))
-    test.assertEqual("blue", colors(OutlineAllocation.Allocate({ [1] = { min = 20, max = 20 } },
+    test.assertEqual("gold", colors(OutlineAllocation.Allocate({ [1] = { min = 20, max = 20 } },
         stacks(1, { 15 })), 1))
 end)
 
 test.test("stacks are kept largest-first while they fit: Limit 5 with 15 and 5 keeps the 5", function()
-    test.assertEqual("red,gold", colors(OutlineAllocation.Allocate({ [1] = { min = 0, max = 5 } },
+    test.assertEqual("red,blue", colors(OutlineAllocation.Allocate({ [1] = { min = 0, max = 5 } },
         stacks(1, { 15, 5 })), 2))
 end)
 
 test.test("Limit 0 is all red; Allow extras is never red; untracked has no outline", function()
     test.assertEqual("red,red", colors(OutlineAllocation.Allocate({ [1] = { min = 0, max = 0 } },
         stacks(1, { 3, 9 })), 2))
-    test.assertEqual("gold,gold", colors(OutlineAllocation.Allocate({ [1] = { min = 20, max = UNBOUNDED } },
+    test.assertEqual("blue,blue", colors(OutlineAllocation.Allocate({ [1] = { min = 20, max = UNBOUNDED } },
         stacks(1, { 20, 20 })), 2))
     test.assertEqual("none", colors(OutlineAllocation.Allocate({}, stacks(1, { 20 })), 1))
 end)
 
 test.test("markers: − on short stacks, + on excess, none on kept", function()
-    test.assertEqual("−", OutlineAllocation.Marker("blue"))
+    test.assertEqual("−", OutlineAllocation.Marker("gold"))
     test.assertEqual("+", OutlineAllocation.Marker("red"))
-    test.assertEqual(nil, OutlineAllocation.Marker("gold"))
+    test.assertEqual(nil, OutlineAllocation.Marker("blue"))
 end)
 
 test.test("the tooltip line covers every format, naming the deciding source", function()

@@ -775,7 +775,8 @@ function Window:OpenFromLauncher(done)
 end
 
 -- The icon on the Kit check: back into the launcher button.
-function Window:Fold()
+-- `done` (optional) runs once the window is folded away.
+function Window:Fold(done)
     if not self:IsShown() then
         return
     end
@@ -785,6 +786,9 @@ function Window:Fold()
     end
     self:Animate(false, function()
         self:Hide("fold")
+        if done ~= nil then
+            done()
+        end
     end)
 end
 

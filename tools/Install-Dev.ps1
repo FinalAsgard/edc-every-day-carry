@@ -113,4 +113,4 @@ if ($alreadyLinked) {
 New-Item -ItemType Junction -Path $destination -Target $repoPath | Out-Null
 Write-Host "Development add-on linked for ${Client}:"
 Write-Host "  $destination -> $repoPath"
-Write-Host "Restart WoW so it discovers EDC - Every Day Carry (Dev)."
+Write-Host "Restart WoW so it discovers EDC - Everyday Carry (Dev)."

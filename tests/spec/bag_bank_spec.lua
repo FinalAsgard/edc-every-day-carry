@@ -213,3 +213,42 @@ test.test("BankWatcher records on opening and while open, never when closed", fu
     test.assertEqual(2, changes)
     test.assertContains(watcher:ProbeLines()[1], "containers -1, 6, -3")
 end)
+
+test.test("in the bank, stacks of items you need more of get the blue outline", function()
+    local bankSlots = { { itemID = 1, stackCount = 10 }, { itemID = 3, stackCount = 5 }, { itemID = 2, stackCount = 4 } }
+    local environment = FakeFrames.install({
+        BANK_CONTAINER = -1,
+        C_Container = {
+            GetContainerNumSlots = function()
+                return 0
+            end,
+            GetContainerItemInfo = function(bag, slot)
+                return bag == -1 and bankSlots[slot] or nil
+            end,
+        },
+    })
+    environment.BankFrame = environment.CreateFrame("Frame")
+    environment.BankFrame:Show()
+    local slot
+    for slot = 1, 3 do
+        local button = environment.CreateFrame("Button", nil, environment.BankFrame)
+        local id = slot
+        button.GetID = function()
+            return id
+        end
+        environment["BankFrameItem" .. slot] = button
+    end
+    local overlay = addon.BagOverlay.Create({
+        environment = environment,
+        settings = addon.SettingsModel.Create({}),
+        -- Item 1 short (5 of 20), item 2 on target, item 3 untracked.
+        state = stubState({ [1] = { min = 20, max = 20 }, [2] = { min = 2, max = 2 } }, { [1] = 5, [2] = 2 }),
+        scanner = addon.BagScanner.Create(environment),
+    })
+    overlay:Start()
+    test.assertTrue(shownOverlay(environment.BankFrameItem1), "needed: outlined")
+    test.assertFalse(environment.BankFrameItem1.edcOverlay.marker:IsShown(), "no marker in the bank")
+    test.assertFalse(shownOverlay(environment.BankFrameItem2), "untracked")
+    test.assertFalse(shownOverlay(environment.BankFrameItem3), "already on target")
+    test.assertContains(overlay:ProbeLines()[1], "bank stacks outlined 1")
+end)

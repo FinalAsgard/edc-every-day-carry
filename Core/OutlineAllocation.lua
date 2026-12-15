@@ -2,14 +2,15 @@ local _, addon = ...
 
 -- Which bag stacks get which outline. Pure.
 --
+-- Colors: blue is ready, gold is not enough, red is over.
 -- For each tracked item:
---   short (fewer than the Carry count)  every stack is blue
---   otherwise, with no maximum (extras allowed)  every stack is gold
+--   short (fewer than the Carry count)  every stack is gold
+--   otherwise, with no maximum (extras allowed)  every stack is blue
 --   otherwise stacks are kept largest-first while they still fit under the
---   maximum: kept stacks are gold, the rest red (the excess to leave).
+--   maximum: kept stacks are blue, the rest red (the excess to leave).
 -- Untracked items get nothing. Examples: 4 × 20 against Carry 20 gives one
--- gold and three red; 20 and 5 against 20 marks the 5; 15 against 20 is
--- blue; Limit 5 with 15 and 5 keeps the 5 and marks the 15; Limit 0 is all
+-- blue and three red; 20 and 5 against 20 marks the 5; 15 against 20 is
+-- gold; Limit 5 with 15 and 5 keeps the 5 and marks the 15; Limit 0 is all
 -- red.
 local OutlineAllocation = {
     GOLD = "gold",
@@ -45,7 +46,7 @@ function OutlineAllocation.Allocate(requirements, slots)
         end
         if total < requirement.min then
             for index = 1, #stacks do
-                outlines[OutlineAllocation.Key(stacks[index].bag, stacks[index].slot)] = OutlineAllocation.BLUE
+                outlines[OutlineAllocation.Key(stacks[index].bag, stacks[index].slot)] = OutlineAllocation.GOLD
             end
         else
             -- Fullest first; ties by bag and slot so the choice is stable.
@@ -64,7 +65,7 @@ function OutlineAllocation.Allocate(requirements, slots)
                 local color
                 if kept + stack.count <= requirement.max then
                     kept = kept + stack.count
-                    color = OutlineAllocation.GOLD
+                    color = OutlineAllocation.BLUE
                 else
                     color = OutlineAllocation.RED
                 end
@@ -77,7 +78,7 @@ end
 
 -- The corner marker for an outline: "−" short, "+" excess, nil otherwise.
 function OutlineAllocation.Marker(color)
-    if color == OutlineAllocation.BLUE then
+    if color == OutlineAllocation.GOLD then
         return "−"
     elseif color == OutlineAllocation.RED then
         return "+"

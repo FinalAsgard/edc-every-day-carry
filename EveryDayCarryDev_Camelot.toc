@@ -1,6 +1,6 @@
 ## Interface: 16000, 16001
-## Title: EDC – Every Day Carry (Dev)
-## Notes: Development build of EDC – Every Day Carry.
+## Title: EDC – Everyday Carry (Dev)
+## Notes: Development build of EDC – Everyday Carry.
 ## Author: FinalAsgard
 ## Version: dev
 ## SavedVariables: EveryDayCarryDevDB

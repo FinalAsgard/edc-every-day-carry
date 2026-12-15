@@ -1,7 +1,7 @@
 local _, addon = ...
 
--- Outlines on the default bag item buttons: gold on target and kept, blue
--- short, red for the excess stacks (OutlineAllocation decides), with "−" and
+-- Outlines on the default bag item buttons: blue ready (on target and
+-- kept), gold not enough, red for the excess stacks (OutlineAllocation decides), with "−" and
 -- "+" corner markers. Covers Forever's ContainerFrame1-13 and Retail's
 -- separate and combined bags, the reagent bag included.
 --
@@ -13,6 +13,15 @@ local _, addon = ...
 --            is button:GetID()
 -- Refreshes when a bag frame shows or updates, on rescans, list edits,
 -- toggles and the two settings, coalesced to once a frame.
+--
+-- The bank: stacks of anything you still need more of get the blue
+-- outline, so they're easy to grab. Best guesses for its buttons:
+--   Forever  BankFrame with BankFrameItem1..28 (bag BANK_CONTAINER, -1),
+--            ReagentBankFrame (REAGENTBANK_CONTAINER), and bank bags in
+--            ContainerFrameN (their GetID is the bag)
+--   Retail   BankPanel:EnumerateValidItems(), with each button's
+--            GetBankTabID() and GetContainerSlotID()
+-- Any bag that isn't a carried bag counts as the bank.
 local Theme = addon.Theme
 local OutlineAllocation = addon.OutlineAllocation
 
@@ -20,6 +29,9 @@ local BagOverlay = {
     FRAMES = 13,
     EDGE = 2,
     COLORS = { gold = "outlineGold", blue = "outlineBlue", red = "outlineRed" },
+    BANK_BUTTONS = 28,
+    BANK_EVENTS = { "BANKFRAME_OPENED", "PLAYERBANKSLOTS_CHANGED", "PLAYERBANKBAGSLOTS_CHANGED",
+        "PLAYERREAGENTBANKSLOTS_CHANGED", "BAG_UPDATE_DELAYED" },
 }
 addon.BagOverlay = BagOverlay
 
@@ -75,11 +87,37 @@ function View:Frames()
     return frames
 end
 
+-- The bank's own windows (not the bank bags, which are ContainerFrames).
+function View:BankFrames()
+    local environment = self.environment
+    local frames = {}
+    local name
+    for _, name in ipairs({ "BankPanel", "BankFrame", "ReagentBankFrame" }) do
+        if type(environment[name]) == "table" then
+            table.insert(frames, environment[name])
+        end
+    end
+    return frames
+end
+
 -- Hooks each bag frame's OnShow and its update, so outlines follow.
 function View:Start()
+    local events = self.environment.CreateFrame("Frame")
+    local eventIndex
+    for eventIndex = 1, #BagOverlay.BANK_EVENTS do
+        pcall(events.RegisterEvent, events, BagOverlay.BANK_EVENTS[eventIndex])
+    end
+    events:SetScript("OnEvent", function()
+        self:Schedule()
+    end)
+    self.eventFrame = events
     local hooksecurefunc = self.environment.hooksecurefunc
     local frames = self:Frames()
+    local bankFrames = self:BankFrames()
     local index
+    for index = 1, #bankFrames do
+        table.insert(frames, bankFrames[index])
+    end
     for index = 1, #frames do
         local frame = frames[index]
         if not self.hooked[frame] then
@@ -141,6 +179,16 @@ function View:Buttons(frame)
         return buttons, "Items"
     end
     local name = method(frame, "GetName")
+    if frame == self.environment.BankFrame then
+        local index
+        for index = 1, BagOverlay.BANK_BUTTONS do
+            local button = self.environment["BankFrameItem" .. index]
+            if type(button) == "table" then
+                table.insert(buttons, button)
+            end
+        end
+        return buttons, "BankFrameItemN"
+    end
     if type(name) == "string" then
         local index = 1
         while type(self.environment[name .. "Item" .. index]) == "table" do
@@ -153,11 +201,59 @@ function View:Buttons(frame)
 end
 
 function View:Slot(frame, button)
+    local environment = self.environment
+    local tab = method(button, "GetBankTabID")
+    if tab ~= nil then
+        return tab, method(button, "GetContainerSlotID") or method(button, "GetID")
+    end
     local bag = method(button, "GetBagID")
+    if bag == nil and frame == environment.BankFrame then
+        bag = environment.BANK_CONTAINER or -1
+    elseif bag == nil and frame == environment.ReagentBankFrame then
+        bag = environment.REAGENTBANK_CONTAINER or -3
+    end
     if bag == nil then
         bag = method(frame, "GetID")
     end
     return bag, method(button, "GetID")
+end
+
+-- Items you have fewer of than a Carry count asks for.
+function View:Needed()
+    local needed = {}
+    local counts = self.state.counts or {}
+    local itemID, requirement
+    for itemID, requirement in pairs(self.state:Requirements()) do
+        if requirement.min > 0 and (counts[itemID] or 0) < requirement.min then
+            needed[itemID] = true
+        end
+    end
+    return needed
+end
+
+-- Whether `bag` is one of the carried bags (anything else is the bank).
+function View:Carried(bag)
+    if self.carriedBags == nil then
+        self.carriedBags = {}
+        local bags = type(self.scanner.Bags) == "function" and self.scanner:Bags() or { 0, 1, 2, 3, 4, 5 }
+        local index
+        for index = 1, #bags do
+            self.carriedBags[bags[index]] = true
+        end
+    end
+    return self.carriedBags[bag] == true
+end
+
+-- The item in a bank slot, read the way the scanner reads bags.
+function View:BankItem(bag, slot)
+    if self.readSlot == nil and type(self.scanner.Api) == "function" then
+        local _, readSlot = self.scanner:Api()
+        self.readSlot = readSlot or false
+    end
+    if not self.readSlot then
+        return nil
+    end
+    return (self.readSlot(bag, slot))
 end
 
 -- The overlay on one button: four edges and a corner marker.
@@ -232,8 +328,14 @@ function View:Refresh()
         outlines = OutlineAllocation.Allocate(self.state:Requirements(), self.scanner.slots or {})
     end
     self.outlines = outlines
+    local needed = self.settings:Get("bagOutlines") and self:Needed() or {}
+    self.bankOutlined = 0
     local frames = self:Frames()
+    local bankFrames = self:BankFrames()
     local index
+    for index = 1, #bankFrames do
+        table.insert(frames, bankFrames[index])
+    end
     for index = 1, #frames do
         local frame = frames[index]
         if method(frame, "IsShown") then
@@ -242,7 +344,18 @@ function View:Refresh()
             for buttonIndex = 1, #buttons do
                 local button = buttons[buttonIndex]
                 local bag, slot = self:Slot(frame, button)
-                local color = (bag ~= nil and slot ~= nil) and outlines[OutlineAllocation.Key(bag, slot)] or nil
+                local color
+                if bag ~= nil and slot ~= nil then
+                    if self:Carried(bag) then
+                        color = outlines[OutlineAllocation.Key(bag, slot)]
+                    else
+                        local itemID = self:BankItem(bag, slot)
+                        if itemID ~= nil and needed[itemID] then
+                            color = OutlineAllocation.BLUE
+                            self.bankOutlined = self.bankOutlined + 1
+                        end
+                    end
+                end
                 self:Decorate(button, color)
             end
         end
@@ -262,6 +375,6 @@ function View:ProbeLines()
     return {
         "EDC outlines: setting " .. tostring(self.settings:Get("bagOutlines")) .. ", markers "
             .. tostring(self.settings:Get("cornerMarkers")) .. ", frames hooked " .. hooked
-            .. ", stacks outlined " .. outlined,
+            .. ", stacks outlined " .. outlined .. ", bank stacks outlined " .. tostring(self.bankOutlined or 0),
     }
 end

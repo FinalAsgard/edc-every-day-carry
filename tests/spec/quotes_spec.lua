@@ -154,3 +154,11 @@ test.test("no attribution hides that line; click and combat dismiss at once", fu
     card.frame.scripts.OnEvent(card.frame, "PLAYER_REGEN_DISABLED")
     test.assertFalse(card.frame:IsShown())
 end)
+
+test.test("beside the button the card has no icon of its own and sits to its right", function()
+    local card = newCard()
+    card:Show({ text = "Again." }, true)
+    test.assertFalse(card.frame.icon:IsShown())
+    card:Show({ text = "Again." })
+    test.assertTrue(card.frame.icon:IsShown(), "at the spot, it has the icon")
+end)

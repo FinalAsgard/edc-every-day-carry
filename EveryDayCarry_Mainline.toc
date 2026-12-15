@@ -1,5 +1,5 @@
 ## Interface: 120107
-## Title: EDC – Every Day Carry
+## Title: EDC – Everyday Carry
 ## Notes: Carry what you always need: food, drink, potions and today's kit.
 ## Author: FinalAsgard
 ## Version: @project-version@

@@ -182,11 +182,22 @@ local function startInterface(database, characterKey, character)
             return window:IconSpot()
         end,
     })
+    -- Squared away in a rested area, the button stays: the window folds
+    -- into it and the quote sits beside it. Otherwise the button goes away
+    -- until the next rested area, as with ✕.
     local function movingOut()
-        if settings:Get("quotes") then
-            window:ShrinkAway(function()
-                addon.quoteCard:Show(quoteDeck:Next())
-            end)
+        local launcher = addon.launcher
+        local stays = carry:Summary().allSet and launcher ~= nil and launcher:CanFold()
+        local quote = settings:Get("quotes") and quoteDeck:Next() or nil
+        local function showQuote()
+            if quote ~= nil then
+                addon.quoteCard:Show(quote, stays)
+            end
+        end
+        if stays then
+            window:Fold(showQuote)
+        elseif quote ~= nil then
+            window:ShrinkAway(showQuote)
         else
             window:Hide("close")
         end
