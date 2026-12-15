@@ -225,3 +225,37 @@ test.test("two lists may share a name and are told apart by their users", functi
     test.assertEqual("Aria", table.concat(library:UsedBy(first), ","))
     test.assertEqual("Bryn", table.concat(library:UsedBy(second), ","))
 end)
+
+test.test("usedBy can leave out one character, to name the others sharing a list", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    database.characters.bryn.displayName = "Brin Hollowmere"
+    local id = library:CreateList("Molten Core", "aria", "cat3")
+    library:Link("bryn", id)
+
+    test.assertEqual("Brin Hollowmere", table.concat(library:UsedBy(id, "aria"), ","))
+    test.assertEqual("aria", table.concat(library:UsedBy(id, "bryn"), ","), "only Aria besides Bryn")
+end)
+
+test.test("make a copy: same name, category and items, linked here only, never shared", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    local original = library:CreateList("Molten Core", "bryn", "cat3")
+    table.insert(database.lists[original].items, { itemID = 100, mode = "carry", count = 5, allowExtras = true })
+
+    local copy = library:CopyList(original, "aria")
+
+    test.assertTrue(copy ~= original)
+    local list = database.lists[copy]
+    test.assertEqual("Molten Core", list.name)
+    test.assertEqual("cat3", list.categoryId)
+    test.assertEqual(5, list.items[1].count)
+    test.assertTrue(list.items[1].allowExtras)
+    test.assertTrue(library:IsLinked("aria", copy))
+    test.assertFalse(library:IsLinked("aria", original), "the original isn't linked")
+    test.assertFalse(library:IsLinked("bryn", copy))
+    list.items[1].count = 9
+    test.assertEqual(5, database.lists[original].items[1].count, "editing the copy leaves the original alone")
+    test.assertEqual("Molten Core (copy)", database.lists[library:CopyList(original, "aria")].name,
+        "a second copy gets a different name here")
+    test.assertEqual("unknown list", select(2, library:CopyList("list99", "aria")))
+    test.assertEqual("unknown character", select(2, library:CopyList(original, "nobody")))
+end)

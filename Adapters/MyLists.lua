@@ -21,6 +21,16 @@ addon.MyLists = MyLists
 local View = {}
 View.__index = View
 
+-- "Shared with Brin Hollowmere. Edits change it for them too.", or nil
+-- when no other character uses the list.
+function MyLists.SharedText(others)
+    if #others == 0 then
+        return nil
+    end
+    return "Shared with " .. table.concat(others, ", ") .. ". Edits change it for "
+        .. (#others == 1 and "them" or "all of them") .. " too."
+end
+
 -- options: environment, state (CarryState), itemInfo (ItemInfo),
 -- onNewList (function: open the New list dialog), onAddExisting (function:
 -- open the library browser)
@@ -56,6 +66,13 @@ function MyLists.Create(options)
         label = function()
             local list = view.editing and view.state:List(view.editing)
             return list and list.name or "this list"
+        end,
+        -- A shared list says so, and who else it changes for.
+        banner = function()
+            if view.editing == nil then
+                return nil
+            end
+            return MyLists.SharedText(view.state:SharedWith(view.editing))
         end,
         clearLabel = "Clear list…",
         emptyText = MyLists.EDITOR_EMPTY,
@@ -256,7 +273,8 @@ function View:Refresh()
             local row = self:Row(rowIndex)
             row.listId = entry.id
             row.name:SetText(entry.list.name)
-            row.items:SetText(itemsText(#entry.list.items))
+            local shared = #self.state:SharedWith(entry.id) > 0
+            row.items:SetText(itemsText(#entry.list.items) .. (shared and " · shared" or ""))
             drawSwitch(row.switch, entry.active)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -y)

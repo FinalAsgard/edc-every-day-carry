@@ -158,7 +158,14 @@ local function startInterface(database, characterKey, character)
                     window:ShowPage("library")
                 end,
             }),
-            library = addon.LibraryBrowser.Create({ environment = environment, state = carry }),
+            library = addon.LibraryBrowser.Create({
+                environment = environment,
+                state = carry,
+                -- A copy opens in the editor, ready to change.
+                onCopied = function(id)
+                    window:EditList(id)
+                end,
+            }),
         },
     })
     addon.window = window

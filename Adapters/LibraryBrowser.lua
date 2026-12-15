@@ -4,9 +4,10 @@ local _, addon = ...
 -- every modifier list on the account, by name, with category filter tabs
 -- (All, then the player's categories). Each row shows the list's name,
 -- category and item count, the characters that use it (or "Not used"),
--- and "Add to My lists", or Linked when this character already has it.
--- Adding links the list, never copies it. My lists' "Add existing" opens
--- this page.
+-- and two actions: "Use list" (a link: one shared list, edited for every
+-- character using it; "Using" once this character does) and "Make a copy"
+-- (a list of its own on My lists, unlinked). A short tooltip says which is
+-- which. My lists' "Add existing" opens this page.
 local Theme = addon.Theme
 
 local LibraryBrowser = {
@@ -19,17 +20,21 @@ local LibraryBrowser = {
     INTRO = "Every modifier on your account. Linked, not copied: edit once, every character gets it.",
     EMPTY = "No lists in the library yet. New list on My lists makes one.",
     EMPTY_FILTER = "No lists in this category.",
+    USE_TIP = "Share this list. Edits change it for every character using it.",
+    COPY_TIP = "Copy it to My lists. Edits change only your copy.",
 }
 addon.LibraryBrowser = LibraryBrowser
 
 local View = {}
 View.__index = View
 
--- options: environment, state (CarryState)
+-- options: environment, state (CarryState), onCopied (function(id): a copy
+-- was made)
 function LibraryBrowser.Create(options)
     local view = setmetatable({
         environment = options.environment,
         state = options.state,
+        onCopied = options.onCopied or function() end,
         rows = {},
         tabs = {},
         filter = nil,
@@ -178,36 +183,39 @@ function View:Row(index)
     Theme.Border(row, "divider")
     row.title = Theme.Text(row, "", "semibold", 12, "text")
     row.title:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -8)
-    row.title:SetPoint("RIGHT", row, "RIGHT", -150, 0)
+    row.title:SetPoint("RIGHT", row, "RIGHT", -200, 0)
     row.title:SetJustifyH("LEFT")
     row.title:SetWordWrap(false)
     row.used = Theme.Text(row, "", "regular", 11, "muted")
     row.used:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -4)
-    row.used:SetPoint("RIGHT", row, "RIGHT", -150, 0)
+    row.used:SetPoint("RIGHT", row, "RIGHT", -200, 0)
     row.used:SetJustifyH("LEFT")
     row.used:SetWordWrap(false)
 
-    local link = self:CreateFrame("Button", row)
-    link:SetSize(128, 28)
-    link:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-    Theme.Fill(link, "raised")
-    Theme.Border(link, "dash")
-    link.label = Theme.Text(link, "Add to My lists", "semibold", 12, "text")
-    link.label:SetPoint("CENTER", link, "CENTER", 0, 0)
-    link:SetScript("OnClick", function()
+    row.copyButton = self:ActionButton(row, "Make a copy", 96, LibraryBrowser.COPY_TIP, function()
+        if row.listId ~= nil then
+            local copyId = self.state:CopyList(row.listId)
+            if copyId ~= nil then
+                self.onCopied(copyId)
+            end
+        end
+    end)
+    row.copyButton:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    row.linkButton = self:ActionButton(row, "Use list", 76, LibraryBrowser.USE_TIP, function()
         if row.listId ~= nil then
             self.state:Link(row.listId)
         end
     end)
-    row.linkButton = link
+    row.linkButton:SetPoint("RIGHT", row.copyButton, "LEFT", -6, 0)
 
+    -- "✓ Using": this character already uses the list.
     local linked = self:CreateFrame("Frame", row)
-    linked:SetSize(72, 28)
-    linked:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    linked:SetSize(76, 28)
+    linked:SetPoint("RIGHT", row.copyButton, "LEFT", -6, 0)
     local check = Theme.Texture(linked, "ARTWORK", Theme.TEXTURES.check, "gold")
     check:SetSize(13, 13)
-    check:SetPoint("LEFT", linked, "LEFT", 6, 0)
-    linked.label = Theme.Text(linked, "Linked", "regular", 12, "muted")
+    check:SetPoint("LEFT", linked, "LEFT", 10, 0)
+    linked.label = Theme.Text(linked, "Using", "regular", 12, "muted")
     linked.label:SetPoint("LEFT", check, "RIGHT", 5, 0)
     row.linkedMark = linked
 
@@ -217,6 +225,35 @@ end
 
 local function itemsText(count)
     return count .. (count == 1 and " item" or " items")
+end
+
+-- A small neutral button with a one-line tooltip.
+function View:ActionButton(parent, label, width, tip, onClick)
+    local button = self:CreateFrame("Button", parent)
+    button:SetSize(width, 28)
+    button.fill = Theme.Fill(button, "raised")
+    Theme.Border(button, "dash")
+    button.label = Theme.Text(button, label, "semibold", 12, "text")
+    button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
+    button.tip = tip
+    button:SetScript("OnEnter", function()
+        button.fill:SetVertexColor(Theme.Color("border"))
+        local tooltip = self.environment.GameTooltip
+        if type(tooltip) == "table" then
+            pcall(tooltip.SetOwner, tooltip, button, "ANCHOR_TOP")
+            pcall(tooltip.SetText, tooltip, tip, 1, 1, 1, 1, true)
+            pcall(tooltip.Show, tooltip)
+        end
+    end)
+    button:SetScript("OnLeave", function()
+        button.fill:SetVertexColor(Theme.Color("raised"))
+        local tooltip = self.environment.GameTooltip
+        if type(tooltip) == "table" and type(tooltip.Hide) == "function" then
+            pcall(tooltip.Hide, tooltip)
+        end
+    end)
+    button:SetScript("OnClick", onClick)
+    return button
 end
 
 function View:Refresh()

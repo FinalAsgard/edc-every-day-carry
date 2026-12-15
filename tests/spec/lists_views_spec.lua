@@ -96,7 +96,10 @@ local function newWorld(base)
         onNewList = openNewList, onAddExisting = function()
             window:ShowPage("library")
         end })
-    world.browser = addon.LibraryBrowser.Create({ environment = environment, state = state })
+    world.browser = addon.LibraryBrowser.Create({ environment = environment, state = state,
+        onCopied = function(id)
+            window:EditList(id)
+        end })
     window = addon.EdcWindow.Create({
         environment = environment,
         settings = addon.SettingsModel.Create({}),
@@ -496,10 +499,12 @@ test.test("the browser lists every list by name with category, item count and us
     test.assertEqual("Not used", browserRow(world, "Ahn'Qiraj").used.text)
     test.assertTrue(browserRow(world, "Molten Core").linkedMark:IsShown(), "already linked here")
     test.assertTrue(browserRow(world, "Fishing").linkButton:IsShown())
-    test.assertEqual("Add to My lists", browserRow(world, "Fishing").linkButton.label.text)
+    test.assertEqual("Use list", browserRow(world, "Fishing").linkButton.label.text)
+    test.assertTrue(browserRow(world, "Fishing").copyButton:IsShown())
+    test.assertTrue(browserRow(world, "Molten Core").copyButton:IsShown(), "a list in use can be copied too")
 end)
 
-test.test("Link adds the list to this character, then shows Linked", function()
+test.test("Use list links the list to this character, then shows Using", function()
     local world = newWorld()
     local id = otherCharacter(world, "Fishing", "cat4", { carry(300, 1) })
     openLibrary(world)
@@ -575,4 +580,72 @@ test.test("an empty library says how to start", function()
     openLibrary(world)
 
     test.assertContains(texts(world), "No lists in the library yet.")
+end)
+
+test.test("each library button explains itself in a short tooltip", function()
+    local world = newWorld()
+    local tooltip = {}
+    world.environment.GameTooltip = {
+        SetOwner = function() end,
+        SetText = function(_, text)
+            tooltip.text = text
+        end,
+        Show = function()
+            tooltip.shown = true
+        end,
+        Hide = function()
+            tooltip.shown = false
+        end,
+    }
+    otherCharacter(world, "Fishing", "cat4")
+    openLibrary(world)
+    local row = browserRow(world, "Fishing")
+
+    row.linkButton.scripts.OnEnter(row.linkButton)
+    test.assertEqual("Share this list. Edits change it for every character using it.", tooltip.text)
+    row.copyButton.scripts.OnEnter(row.copyButton)
+    test.assertEqual("Copy it to My lists. Edits change only your copy.", tooltip.text)
+    row.copyButton.scripts.OnLeave(row.copyButton)
+    test.assertFalse(tooltip.shown)
+end)
+
+test.test("Make a copy puts an unlinked copy on My lists and opens it", function()
+    local world = newWorld()
+    local original = otherCharacter(world, "Molten Core", "cat3", { carry(300, 2) })
+    openLibrary(world)
+
+    click(browserRow(world, "Molten Core").copyButton)
+
+    local linked = world.library:Linked("aria")
+    test.assertEqual(1, #linked)
+    test.assertTrue(linked[1].id ~= original)
+    test.assertEqual("Molten Core", linked[1].list.name)
+    test.assertEqual(2, linked[1].list.items[1].count)
+    test.assertFalse(world.library:IsLinked("aria", original), "the original stays someone else's")
+    test.assertEqual(linked[1].id, world.lists.editing, "the copy opens in the editor")
+    test.assertFalse(world.lists.editor.bannerText:IsShown(), "a copy isn't shared")
+    typeIn(world.lists.editor, "100")
+    test.assertEqual(1, #world.database.lists[original].items, "editing the copy leaves the original alone")
+end)
+
+test.test("editing a shared list says so and names the other characters", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    world.state:Link(id)
+    world.window:EditList(id)
+
+    test.assertTrue(world.lists.editor.bannerText:IsShown())
+    test.assertEqual("Shared with Brin Hollowmere. Edits change it for them too.", world.lists.editor.bannerText.text)
+    click(world.lists.editor.backButton)
+    test.assertContains(texts(world), "0 items · shared")
+
+    local own = makeList(world, "Healer", "cat1")
+    world.lists:Edit(own)
+    test.assertFalse(world.lists.editor.bannerText:IsShown(), "a list only this character uses has no banner")
+end)
+
+test.test("the shared line names every other user", function()
+    test.assertEqual("Shared with Brin, Cole. Edits change it for all of them too.",
+        addon.MyLists.SharedText({ "Brin", "Cole" }))
+    test.assertEqual(nil, addon.MyLists.SharedText({}))
 end)

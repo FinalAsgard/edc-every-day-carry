@@ -190,12 +190,13 @@ function Store:Groups(characterKey)
     return groups
 end
 
--- The display names of the characters that link list `id`, by name.
-function Store:UsedBy(id)
+-- The display names of the characters that link list `id`, by name,
+-- leaving out `exceptKey` when given (to name the others sharing it).
+function Store:UsedBy(id, exceptKey)
     local names = {}
     local key, character
     for key, character in pairs(self.database.characters) do
-        if character.linkedLists[id] == true then
+        if character.linkedLists[id] == true and key ~= exceptKey then
             table.insert(names, character.displayName or key)
         end
     end
@@ -236,4 +237,38 @@ function Store:Filters()
         table.insert(filters, { id = Library.UNCATEGORIZED_ID, name = Library.UNCATEGORIZED })
     end
     return filters
+end
+
+-- Make a copy: a new list with list `id`'s name, category and items, linked
+-- to this character only. Edits to either never reach the other. When this
+-- character already has a list by that name, the copy is "<name> (copy)".
+-- Returns the new id, or nil and "unknown list" or "unknown character".
+function Store:CopyList(id, characterKey)
+    local source = self:Get(id)
+    if source == nil then
+        return nil, "unknown list"
+    end
+    if self:Character(characterKey) == nil then
+        return nil, "unknown character"
+    end
+    local name = source.name
+    local linked = self:Linked(characterKey)
+    local index
+    for index = 1, #linked do
+        if linked[index].list.name == name then
+            name = name .. " (copy)"
+            break
+        end
+    end
+    local copyId = self:CreateList(name, characterKey, source.categoryId)
+    local items = self:Get(copyId).items
+    for index = 1, #source.items do
+        local entry = {}
+        local field, value
+        for field, value in pairs(source.items[index]) do
+            entry[field] = value
+        end
+        items[index] = entry
+    end
+    return copyId
 end

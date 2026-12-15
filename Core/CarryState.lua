@@ -180,3 +180,25 @@ end
 function State:IsLinked(id)
     return self.library ~= nil and self.library:IsLinked(self.characterKey, id)
 end
+
+-- Makes a copy of a library list for this character only (not linked to
+-- the original). Returns the copy's id, or nil and why.
+function State:CopyList(id)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local copyId, reason = self.library:CopyList(id, self.characterKey)
+    if copyId ~= nil then
+        self:Changed()
+    end
+    return copyId, reason
+end
+
+-- The other characters using list `id`, by name: a shared list's editor
+-- names them.
+function State:SharedWith(id)
+    if self.library == nil then
+        return {}
+    end
+    return self.library:UsedBy(id, self.characterKey)
+end

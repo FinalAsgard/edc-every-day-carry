@@ -45,6 +45,8 @@ View.__index = View
 --   clearLabel the ⋯ menu's clear action (default "Clear base list…")
 --   emptyText  what an empty list says
 --   onBack     when given, a ‹ button before the heading calls it
+--   banner     function -> a line under the heading in gold (a shared
+--              list's other users), or nil for none
 function BaseEditor.Create(options)
     local view = setmetatable({
         environment = options.environment,
@@ -64,6 +66,7 @@ function BaseEditor.Create(options)
         clearLabel = options.clearLabel or "Clear base list…",
         emptyText = options.emptyText or BaseEditor.EMPTY,
         onBack = options.onBack,
+        banner = options.banner,
         rows = {},
     }, View)
     view.state:OnChange(function()
@@ -289,6 +292,12 @@ function View:Build(parent)
     end
     self.subheading = Theme.Text(page, "", "regular", 12, "label")
     self.subheading:SetPoint("BOTTOMLEFT", self.heading, "BOTTOMRIGHT", 10, 1)
+    self.bannerText = Theme.Text(page, "", "semibold", 11, "badgeText")
+    self.bannerText:SetPoint("TOPLEFT", self.heading, "BOTTOMLEFT", 0, -5)
+    self.bannerText:SetPoint("RIGHT", page, "RIGHT", -60, 0)
+    self.bannerText:SetJustifyH("LEFT")
+    self.bannerText:SetWordWrap(false)
+    self.bannerText:Hide()
 
     local more = self:CreateFrame("Button", page)
     more:SetSize(28, 28)
@@ -575,6 +584,14 @@ function View:Refresh()
         return
     end
     self.heading:SetText(self.title() or "")
+    local banner = self.banner ~= nil and self.banner() or nil
+    if banner ~= nil and banner ~= "" then
+        self.bannerText:SetText(banner)
+        self.bannerText:Show()
+    else
+        self.bannerText:SetText("")
+        self.bannerText:Hide()
+    end
     if self.subtitle ~= nil then
         self.subheading:SetText(self.subtitle() or "")
     else
