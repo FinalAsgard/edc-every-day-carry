@@ -44,10 +44,12 @@ local BUILDS = {
 
 -- Confirm the interface numbers in game with
 -- `/dump (select(4, GetBuildInfo()))`.
+-- tools/set-interface.sh edits these lines; keep their shape.
 local CLIENTS = {
-    { name = "Forever", suffix = "_Camelot", label = "WoW Forever", interface = "16000, 16001" },
-    { name = "Retail", suffix = "_Mainline", label = "WoW Retail", interface = "120100" },
+    { name = "Forever", label = "WoW Forever", interface = "16000, 16001" },
+    { name = "Retail", label = "WoW Retail", interface = "120100" },
 }
+local SUFFIXES = { Forever = "_Camelot", Retail = "_Mainline" }
 
 local VARIANTS = {}
 local buildIndex, clientIndex
@@ -62,7 +64,7 @@ for buildIndex = 1, #BUILDS do
         variant.clientId = string.lower(CLIENTS[clientIndex].name)
         variant.clientLabel = CLIENTS[clientIndex].label
         variant.interface = CLIENTS[clientIndex].interface
-        variant.toc = variant.addonName .. CLIENTS[clientIndex].suffix .. ".toc"
+        variant.toc = variant.addonName .. SUFFIXES[variant.client] .. ".toc"
         table.insert(VARIANTS, variant)
     end
 end
