@@ -92,19 +92,16 @@ if (Test-Path -LiteralPath $destination) {
     $alreadyLinked = $true
 }
 
-# The dev add-on must never load without its libraries. The fetch script
-# arrives with the pinned libraries; until then the add-on uses none.
+# The dev add-on must never load without its libraries.
 $fetchScript = Join-Path $PSScriptRoot "Fetch-Libraries.ps1"
-if (Test-Path -LiteralPath $fetchScript -PathType Leaf) {
-    $global:LASTEXITCODE = 0
-    try {
-        & $fetchScript
-    } catch {
-        throw "Fetching libraries failed, so the add-on was not linked: $($_.Exception.Message)"
-    }
-    if ($LASTEXITCODE -ne 0) {
-        throw "Fetching libraries failed (exit code $LASTEXITCODE), so the add-on was not linked. Fix the error above and run the installer again."
-    }
+$global:LASTEXITCODE = 0
+try {
+    & $fetchScript
+} catch {
+    throw "Fetching libraries failed, so the add-on was not linked: $($_.Exception.Message)"
+}
+if ($LASTEXITCODE -ne 0) {
+    throw "Fetching libraries failed (exit code $LASTEXITCODE), so the add-on was not linked. Fix the error above and run the installer again."
 }
 
 if ($alreadyLinked) {

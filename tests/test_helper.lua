@@ -95,8 +95,8 @@ function Harness.manifestMetadata(path)
     return metadata
 end
 
--- Every file line in the manifest, in order.
-function Harness.manifestFiles(path)
+-- Every file line in the manifest, libraries included, in order.
+function Harness.manifestLines(path)
     local files = {}
     local line
     for line in io.lines(path) do
@@ -107,6 +107,39 @@ function Harness.manifestFiles(path)
     end
     return files
 end
+
+-- The add-on's own files in manifest order. Library files are skipped: the
+-- specs fake them, so CI never needs the fetched libraries.
+function Harness.manifestFiles(path)
+    local files = {}
+    local lines = Harness.manifestLines(path)
+    local index
+    for index = 1, #lines do
+        if string.sub(lines[index], 1, 5) ~= "Libs/" then
+            table.insert(files, lines[index])
+        end
+    end
+    return files
+end
+
+-- A stand-in for LibStub with these majors registered.
+function Harness.fakeLibStub(majors)
+    local libraries = {}
+    local index
+    for index = 1, #majors do
+        libraries[majors[index]] = { major = majors[index] }
+    end
+    local libStub = {}
+    function libStub:GetLibrary(major, silent)
+        if libraries[major] == nil and not silent then
+            error("Cannot find a library instance of " .. tostring(major))
+        end
+        return libraries[major]
+    end
+    return libStub
+end
+
+Harness.LIBRARY_MAJORS = { "CallbackHandler-1.0", "LibDataBroker-1.1", "LibDBIcon-1.0" }
 
 function Harness.run()
     local index

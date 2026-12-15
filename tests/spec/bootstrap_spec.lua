@@ -7,6 +7,7 @@ local MANIFEST_FILES = {
     "Core/CharacterKey.lua",
     "Core/Persistence.lua",
     "Core/Lifecycle.lua",
+    "Core/LibraryCheck.lua",
     "EveryDayCarry.lua",
 }
 
@@ -83,6 +84,7 @@ local function newWorld(toc, addonName, projectId)
             table.insert(world.frames, frame)
             return frame
         end,
+        LibStub = test.fakeLibStub(test.LIBRARY_MAJORS),
         IsLoggedIn = function()
             return world.loggedIn
         end,
@@ -227,6 +229,34 @@ test.test("a Retail manifest on a non-Retail client prints one message and stops
     test.assertEqual(nil, world.environment.EveryDayCarryDB)
 end)
 
+test.test("a missing library is reported once and saved data still starts", function()
+    local world = newWorld("EveryDayCarry_Camelot.toc", "EveryDayCarry", 1)
+    world.environment.LibStub = test.fakeLibStub({ "CallbackHandler-1.0" })
+    world.playerName = "Aria Stormwind"
+
+    loadManifest(world, "EveryDayCarry_Camelot.toc", "EveryDayCarry")
+    world.loggedIn = true
+    fire(world, "PLAYER_LOGIN")
+    fire(world, "PLAYER_ENTERING_WORLD")
+
+    test.assertEqual(1, #world.messages)
+    test.assertContains(world.messages[1], "[EDC]")
+    test.assertContains(world.messages[1], "Missing libraries: LibDataBroker-1.1, LibDBIcon-1.0.")
+    test.assertContains(world.messages[1], "tools/Fetch-Libraries.ps1")
+    test.assertEqual(1, world.environment.EveryDayCarryDB.schemaVersion)
+end)
+
+test.test("without LibStub every library is reported missing, without errors", function()
+    local world = newWorld("EveryDayCarry_Mainline.toc", "EveryDayCarry", 1)
+    world.environment.LibStub = nil
+
+    loadManifest(world, "EveryDayCarry_Mainline.toc", "EveryDayCarry")
+
+    test.assertEqual(1, #world.messages)
+    test.assertContains(world.messages[1],
+        "Missing libraries: LibStub, CallbackHandler-1.0, LibDataBroker-1.1, LibDBIcon-1.0.")
+end)
+
 test.test("every manifest loads the same files in the same order", function()
     local variantIndex, fileIndex
     for variantIndex = 1, #VARIANTS do
@@ -277,6 +307,13 @@ test.test("the dev installer links the dev folder for the dev manifests", functi
     test.assertContains(source, 'Directory = "_forever_"; Manifest = "EveryDayCarryDev_Camelot.toc"')
     test.assertContains(source, 'Directory = "_retail_"; Manifest = "EveryDayCarryDev_Mainline.toc"')
     test.assertContains(source, '[string]$Client = "Forever"')
+    test.assertContains(source, '"Fetch-Libraries.ps1"')
+    -- The libraries are fetched before the junction is created.
+    local fetchAt = string.find(source, "& $fetchScript", 1, true)
+    local linkAt = string.find(source, "New-Item -ItemType Junction", 1, true)
+    test.assertTrue(fetchAt ~= nil, "installer runs the fetch script")
+    test.assertTrue(linkAt ~= nil, "installer creates a junction")
+    test.assertTrue(fetchAt < linkAt, "fetch runs before linking")
 end)
 
 test.test("an unknown add-on folder name is refused", function()

@@ -6,6 +6,7 @@ require("tests.spec.client_profile_spec")
 require("tests.spec.character_key_spec")
 require("tests.spec.persistence_spec")
 require("tests.spec.lifecycle_spec")
+require("tests.spec.libraries_spec")
 require("tests.spec.bootstrap_spec")
 
 if not test.run() then

@@ -16,6 +16,14 @@ if not clientProfile.supported then
 end
 
 local client = addon.Client.Create(environment)
+
+-- Libraries load before this file, so they're checked now. Saved data still
+-- starts without them.
+local missingLibraries = addon.LibraryCheck.MissingMessage(client)
+if missingLibraries ~= nil then
+    client:Print(missingLibraries)
+end
+
 local persistence = addon.Persistence.Create(client)
 addon.persistence = persistence
 

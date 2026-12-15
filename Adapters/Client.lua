@@ -19,6 +19,24 @@ function Adapter:Print(message)
     end
 end
 
+function Adapter:HasLibStub()
+    return self.environment.LibStub ~= nil
+end
+
+-- A library registered with LibStub, or nil when it's missing or LibStub
+-- itself is missing or broken.
+function Adapter:GetLibrary(major)
+    local libStub = self.environment.LibStub
+    if libStub == nil or type(libStub.GetLibrary) ~= "function" then
+        return nil
+    end
+    local ok, library = pcall(libStub.GetLibrary, libStub, major, true)
+    if not ok then
+        return nil
+    end
+    return library
+end
+
 function Adapter:GetAccountDatabase()
     return self.environment[addon.Identity.databaseName]
 end
