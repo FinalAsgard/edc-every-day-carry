@@ -74,6 +74,10 @@ function methods:SetWidth(width)
     self.width = width
 end
 
+function methods:GetHeight()
+    return self.height
+end
+
 function methods:SetHeight(height)
     self.height = height
 end

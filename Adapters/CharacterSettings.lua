@@ -36,10 +36,11 @@ function View:CreateFrame(frameType, parent)
     return self.environment.CreateFrame(frameType, nil, parent)
 end
 
--- Builds the card (width `width`) on `page`; the Settings page places it.
-function View:Build(page, width)
-    self.page = page
-    local card = self:CreateFrame("Frame", page)
+-- Builds the card (width `width`) on `parent`, the Settings page's scrolled
+-- content; dialogs go over `overlay` (the page). The page places the card.
+function View:Build(parent, width, overlay)
+    self.page = overlay or parent
+    local card = self:CreateFrame("Frame", parent)
     card:SetWidth(width)
     Theme.Fill(card, "surface")
     Theme.Border(card, "divider")
@@ -117,7 +118,14 @@ function View:Refresh()
         self.rows[index].characterKey = nil
         self.rows[index]:Hide()
     end
-    self.card:SetHeight(y + 10)
+    local height = y + 10
+    if height ~= self.card.height then
+        self.card.height = height
+        self.card:SetHeight(height)
+        if self.onLayout ~= nil then
+            self.onLayout()
+        end
+    end
 end
 
 -- "Forget Brin?", asked over the Settings page.

@@ -23,6 +23,8 @@ local EdcWindow = {
     CARD_WIDTH = 340,
     ROW_HEIGHT = 40,
     FONT_REFRESH_SECONDS = 0.5,
+    SETTINGS_GAP = 16,
+    SETTINGS_STEP = 40,
     PLACEHOLDERS = {
         compact = "Nothing to check yet. Your base list and modifier lists arrive in a later update; ✎ opens the editor.",
         base = "This character's base list arrives in a later update.",
@@ -47,7 +49,10 @@ Window.__index = Window
 --                onLayout when that changes; a page view with Reset() has it
 --                called when its side-panel button is clicked
 --   settingsCards optional cards after the switches on the Settings page,
---                each with Build(page, width) -> frame (the Characters card)
+--                each with Build(parent, width, overlay) -> frame (the
+--                Characters card); overlay is the page, for its dialogs. A
+--                card calls its onLayout when its height changes. The page
+--                scrolls when the cards don't fit.
 function EdcWindow.Create(options)
     local window = setmetatable({
         environment = options.environment,
@@ -301,28 +306,60 @@ end
 function Window:BuildSettingsPage(parent)
     local page = self:CreateFrame("Frame", parent)
     page:SetAllPoints(parent)
+    local scroll = self:CreateFrame("ScrollFrame", page)
+    scroll:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
+    scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
+    local content = self:CreateFrame("Frame", scroll)
+    content:SetSize(EdcWindow.CARD_WIDTH + 40, 1)
+    scroll:SetScrollChild(content)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(_, delta)
+        local range = math.max(0, (content.contentHeight or 0) - self:SettingsViewHeight())
+        local offset = math.max(0, math.min(range, (scroll.offset or 0) - delta * EdcWindow.SETTINGS_STEP))
+        scroll.offset = offset
+        scroll:SetVerticalScroll(offset)
+    end)
+    self.settingsScroll, self.settingsContent = scroll, content
+    self.settingsFrames = {}
     local sections = SettingsModel.Sections()
-    local previous
     local index
     for index = 1, #sections do
-        local card = self:SettingsCard(page, sections[index])
-        if previous == nil then
-            card:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -16)
-        else
-            card:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -16)
-        end
-        previous = card
+        table.insert(self.settingsFrames, self:SettingsCard(content, sections[index]))
     end
     for index = 1, #self.settingsCards do
-        local card = self.settingsCards[index]:Build(page, EdcWindow.CARD_WIDTH)
-        if previous == nil then
-            card:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -16)
-        else
-            card:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -16)
+        local view = self.settingsCards[index]
+        view.onLayout = function()
+            self:LayoutSettings()
         end
-        previous = card
+        table.insert(self.settingsFrames, view:Build(content, EdcWindow.CARD_WIDTH, page))
     end
+    self:LayoutSettings()
     return page
+end
+
+function Window:SettingsViewHeight()
+    local scroll = self.settingsScroll
+    local height = type(scroll.GetHeight) == "function" and scroll:GetHeight() or nil
+    return tonumber(height) or 0
+end
+
+-- Stacks the Settings cards and sizes the scrolled content to them.
+function Window:LayoutSettings()
+    if self.settingsContent == nil then
+        return
+    end
+    local content = self.settingsContent
+    local y = EdcWindow.SETTINGS_GAP
+    local index
+    for index = 1, #self.settingsFrames do
+        local card = self.settingsFrames[index]
+        card:ClearAllPoints()
+        card:SetPoint("TOPLEFT", content, "TOPLEFT", 20, -y)
+        y = y + (tonumber(card:GetHeight()) or 0) + EdcWindow.SETTINGS_GAP
+    end
+    content.contentHeight = y
+    content:SetHeight(math.max(1, y))
+    Theme.ClampScroll(self.settingsScroll, y, self:SettingsViewHeight())
 end
 
 function Window:BuildExpanded(frame)

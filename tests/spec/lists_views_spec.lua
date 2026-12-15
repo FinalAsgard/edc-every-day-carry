@@ -849,3 +849,27 @@ test.test("Settings lists characters with Forget, never for the one playing now;
     openLibrary(world)
     test.assertEqual("Not used", browserRow(world, "Molten Core").used.text)
 end)
+
+test.test("Settings scrolls, and grows with the Characters card, for ten characters", function()
+    local world = newWorld()
+    world.window:OpenSettings()
+    local content = world.window.settingsContent
+    local before = content.contentHeight
+    local index
+    for index = 1, 9 do
+        world.database.characters["alt" .. index] = addon.Persistence.NewCharacter("Alt " .. index)
+    end
+    world.state:Changed()
+
+    test.assertEqual(10, #world.state:Characters())
+    test.assertEqual(before + 9 * addon.CharacterSettings.ROW_HEIGHT, content.contentHeight,
+        "the content grows with the card")
+    local scroll = world.window.settingsScroll
+    scroll.height = 300
+    scroll.scripts.OnMouseWheel(scroll, -1)
+    test.assertEqual(addon.EdcWindow.SETTINGS_STEP, scroll.offset)
+    scroll.scripts.OnMouseWheel(scroll, -100)
+    test.assertEqual(content.contentHeight - 300, scroll.offset, "stops at the bottom")
+    scroll.scripts.OnMouseWheel(scroll, 100)
+    test.assertEqual(0, scroll.offset)
+end)
