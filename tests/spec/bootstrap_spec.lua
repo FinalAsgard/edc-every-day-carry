@@ -28,6 +28,7 @@ local MANIFEST_FILES = {
     "Adapters/BaseEditor.lua",
     "Adapters/MyLists.lua",
     "Adapters/NewListDialog.lua",
+    "Adapters/LibraryBrowser.lua",
     "Adapters/EdcWindow.lua",
     "Adapters/MinimapButton.lua",
     "Adapters/AddonOptions.lua",

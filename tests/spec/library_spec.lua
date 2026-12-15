@@ -156,3 +156,49 @@ test.test("persistence keeps a list's category name and drops a damaged one", fu
     test.assertEqual(nil, database.lists.list2.category)
     test.assertEqual(nil, database.lists.list3.category)
 end)
+
+test.test("usedBy names every character that links a list, by name", function()
+    local library, database = newLibrary({ "aria", "bryn", "cole" })
+    database.characters.aria.displayName = "Torvald Ashgrove"
+    database.characters.bryn.displayName = "Brin Hollowmere"
+    local id = library:CreateList("Molten Core", "aria", "Raid")
+    library:Link("bryn", id)
+    library:Link("bryn", id)
+
+    test.assertEqual("Brin Hollowmere,Torvald Ashgrove", table.concat(library:UsedBy(id), ","))
+    local unused = library:CreateList("Fishing", "aria", "Professions")
+    database.characters.aria.linkedLists[unused] = nil
+    test.assertEqual(0, #library:UsedBy(unused), "a list nobody links is kept, used by no one")
+    test.assertTrue(database.lists[unused] ~= nil)
+end)
+
+test.test("All lists every library list by name, filtered by category", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    library:CreateList("Molten Core", "aria", "Raid")
+    library:CreateList("blackrock Depths", "bryn", "Dungeon")
+    library:CreateList("Ahn'Qiraj", "bryn", "Raid")
+    library:CreateList("Odds", "aria", nil)
+
+    local all = library:All()
+    test.assertEqual(4, #all)
+    test.assertEqual("Ahn'Qiraj,blackrock Depths,Molten Core,Odds",
+        all[1].list.name .. "," .. all[2].list.name .. "," .. all[3].list.name .. "," .. all[4].list.name)
+    test.assertEqual(2, #library:All("Raid"))
+    test.assertEqual("Odds", library:All("Uncategorized")[1].list.name)
+    test.assertEqual("Role,Dungeon,Raid,Professions,Other,Uncategorized", table.concat(library:Filters(), ","))
+    database.lists[all[4].id].category = "Other"
+    test.assertEqual("Role,Dungeon,Raid,Professions,Other", table.concat(library:Filters(), ","),
+        "Uncategorized is a filter only while a list is in it")
+end)
+
+test.test("two lists may share a name and are told apart by their users", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    database.characters.aria.displayName = "Aria"
+    database.characters.bryn.displayName = "Bryn"
+    local first = library:CreateList("Raid night", "aria", "Raid")
+    local second = library:CreateList("Raid night", "bryn", "Raid")
+
+    test.assertTrue(first ~= second)
+    test.assertEqual("Aria", table.concat(library:UsedBy(first), ","))
+    test.assertEqual("Bryn", table.concat(library:UsedBy(second), ","))
+end)

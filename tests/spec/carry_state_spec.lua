@@ -147,3 +147,34 @@ test.test("without a library there are no lists, and creating one is refused", f
     test.assertEqual(0, #state:ActiveNames())
     test.assertEqual("no library", select(2, state:CreateList("Healer", "Role")))
 end)
+
+test.test("an edit on one character shows on every character linked to the list", function()
+    local aria, database = newLibraryState()
+    database.characters.bryn = addon.Persistence.NewCharacter("Bryn")
+    local bryn = addon.CarryState.Create({ base = {}, library = aria.library, characterKey = "bryn" })
+    local id = aria:CreateList("Molten Core", "Raid")
+
+    test.assertTrue(bryn:Link(id))
+    test.assertTrue(bryn:IsLinked(id))
+    aria:ListEditor(id):Add(300)
+    aria:ListEditor(id):SetCount(300, 2)
+
+    test.assertEqual(1, #bryn:ListEditor(id).entries)
+    test.assertEqual(2, bryn:ListEditor(id).entries[1].count)
+    bryn:ListEditor(id):SetCount(300, 4)
+    test.assertEqual(4, database.lists[id].items[1].count)
+    test.assertEqual(4, aria:ListEditor(id).entries[1].count)
+end)
+
+test.test("linking announces a change once; linking again changes nothing", function()
+    local state, database, changes = newLibraryState()
+    database.characters.bryn = addon.Persistence.NewCharacter("Bryn")
+    local id = addon.Library.Create(database):CreateList("Fishing", "bryn", "Professions")
+    local before = changes()
+
+    test.assertTrue(state:Link(id))
+    test.assertTrue(state:Link(id))
+
+    test.assertEqual(before + 1, changes())
+    test.assertEqual(1, #state:Groups())
+end)

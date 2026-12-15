@@ -162,3 +162,21 @@ function State:ListEditor(id)
     end
     return editor
 end
+
+-- Links a library list to this character (Add existing). Linking twice
+-- changes nothing.
+function State:Link(id)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    local wasLinked = self.library:IsLinked(self.characterKey, id)
+    local ok, reason = self.library:Link(self.characterKey, id)
+    if ok and not wasLinked then
+        self:Changed()
+    end
+    return ok, reason
+end
+
+function State:IsLinked(id)
+    return self.library ~= nil and self.library:IsLinked(self.characterKey, id)
+end

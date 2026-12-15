@@ -41,7 +41,7 @@ Window.__index = Window
 --   version      the add-on's version text
 --   subtitle     function() -> the line under the title (the character)
 --   views        optional { compact = KitCheck, base = BaseEditor,
---                lists = MyLists }: each has Build(parent) -> frame and
+--                lists = MyLists, library = LibraryBrowser }: each has Build(parent) -> frame and
 --                Refresh(); the compact view also has Height() and calls its
 --                onLayout when that changes; a page view with Reset() has it
 --                called when its side-panel button is clicked

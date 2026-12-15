@@ -4,7 +4,7 @@ local _, addon = ...
 -- 4b): this character's lists grouped by category, each row with its item
 -- count, an on/off switch and a chevron. Clicking a row opens the list in
 -- the same editor as the base list, with ‹ back to the overview. "New list"
--- opens the New list dialog.
+-- opens the New list dialog; "Add existing" opens the library browser.
 local Theme = addon.Theme
 
 local MyLists = {
@@ -13,7 +13,7 @@ local MyLists = {
     GROUP_HEADING = 24,
     GROUP_GAP = 10,
     HINT = "Click a list to edit its items.",
-    EMPTY = "No lists yet. New list makes one for a situation, like healing a dungeon or a raid.",
+    EMPTY = "No lists yet. New list makes one for a situation, like healing a dungeon or a raid; Add existing links one from another character.",
     EDITOR_EMPTY = "Nothing yet. Add what this list needs on top of your Base loadout.",
 }
 addon.MyLists = MyLists
@@ -22,12 +22,14 @@ local View = {}
 View.__index = View
 
 -- options: environment, state (CarryState), itemInfo (ItemInfo),
--- onNewList (function: open the New list dialog)
+-- onNewList (function: open the New list dialog), onAddExisting (function:
+-- open the library browser)
 function MyLists.Create(options)
     local view = setmetatable({
         environment = options.environment,
         state = options.state,
         onNewList = options.onNewList or function() end,
+        onAddExisting = options.onAddExisting or function() end,
         rows = {},
         headings = {},
         -- Stands in when the list being edited is gone.
@@ -110,6 +112,22 @@ function View:BuildOverview(page)
     self.count:SetPoint("BOTTOMLEFT", self.heading, "BOTTOMRIGHT", 10, 1)
     self.newButton = self:NewListButton(overview)
     self.newButton:SetPoint("TOPRIGHT", overview, "TOPRIGHT", -20, -12)
+    -- "Add existing": a quiet text button beside New list.
+    local add = self:CreateFrame("Button", overview)
+    add:SetSize(100, 30)
+    add:SetPoint("RIGHT", self.newButton, "LEFT", -6, 0)
+    add.label = Theme.Text(add, "Add existing", "regular", 12, "soft")
+    add.label:SetPoint("CENTER", add, "CENTER", 0, 0)
+    add:SetScript("OnEnter", function()
+        add.label:SetTextColor(Theme.Color("text"))
+    end)
+    add:SetScript("OnLeave", function()
+        add.label:SetTextColor(Theme.Color("soft"))
+    end)
+    add:SetScript("OnClick", function()
+        self.onAddExisting()
+    end)
+    self.addExistingButton = add
 
     self.hint = Theme.Text(overview, MyLists.HINT, "regular", 11, "label")
     self.hint:SetPoint("BOTTOMLEFT", overview, "BOTTOMLEFT", 20, 14)

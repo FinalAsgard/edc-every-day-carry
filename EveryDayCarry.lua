@@ -154,7 +154,11 @@ local function startInterface(database, characterKey, character)
                 state = carry,
                 itemInfo = itemInfo,
                 onNewList = openNewList,
+                onAddExisting = function()
+                    window:ShowPage("library")
+                end,
             }),
+            library = addon.LibraryBrowser.Create({ environment = environment, state = carry }),
         },
     })
     addon.window = window

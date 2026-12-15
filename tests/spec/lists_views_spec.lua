@@ -19,6 +19,7 @@ local addon = test.newAddon(
     "Adapters/BaseEditor.lua",
     "Adapters/MyLists.lua",
     "Adapters/NewListDialog.lua",
+    "Adapters/LibraryBrowser.lua",
     "Adapters/EdcWindow.lua"
 )
 
@@ -92,7 +93,10 @@ local function newWorld(base)
     world.kitCheck = addon.KitCheck.Create({ environment = environment, state = state, itemInfo = itemInfo,
         onNewList = openNewList })
     world.lists = addon.MyLists.Create({ environment = environment, state = state, itemInfo = itemInfo,
-        onNewList = openNewList })
+        onNewList = openNewList, onAddExisting = function()
+            window:ShowPage("library")
+        end })
+    world.browser = addon.LibraryBrowser.Create({ environment = environment, state = state })
     window = addon.EdcWindow.Create({
         environment = environment,
         settings = addon.SettingsModel.Create({}),
@@ -102,6 +106,7 @@ local function newWorld(base)
             compact = world.kitCheck,
             base = addon.BaseEditor.Create({ environment = environment, state = state, itemInfo = itemInfo }),
             lists = world.lists,
+            library = world.browser,
         },
     })
     world.window = window
@@ -434,4 +439,139 @@ test.test("the side panel's My lists button goes back to the overview", function
 
     test.assertEqual(nil, world.lists.editing)
     test.assertTrue(world.lists.overview:IsShown())
+end)
+
+-- Another character, "bryn" (Brin Hollowmere), with a list of its own.
+local function otherCharacter(world, listName, category, items)
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    local id = world.library:CreateList(listName, "bryn", category)
+    local index
+    for index = 1, #(items or {}) do
+        table.insert(world.database.lists[id].items, items[index])
+    end
+    return id
+end
+
+local function browserRow(world, name)
+    local index
+    for index = 1, #world.browser.rows do
+        local row = world.browser.rows[index]
+        if row:IsVisible() and string.find(row.title.text, name, 1, true) == 1 then
+            return row
+        end
+    end
+    error("no library row " .. name)
+end
+
+local function openLibrary(world)
+    world.window:Show()
+    world.window:ShowPage("library")
+end
+
+test.test("Add existing on My lists opens the library browser", function()
+    local world = newWorld()
+    openMyLists(world)
+
+    click(world.lists.addExistingButton)
+
+    test.assertEqual("library", world.window.model.page)
+    test.assertContains(texts(world), "Every modifier on your account.")
+end)
+
+test.test("the browser lists every list by name with category, item count and users", function()
+    local world = newWorld()
+    world.database.characters.aria.displayName = "Torvald Ashgrove"
+    makeList(world, "Molten Core", "Raid", { carry(100, 1), carry(200, 1) })
+    otherCharacter(world, "Fishing", "Professions", { carry(300, 1) })
+    local orphan = makeList(world, "Ahn'Qiraj", "Raid")
+    world.database.characters.aria.linkedLists[orphan] = nil
+    openLibrary(world)
+
+    test.assertEqual("Ahn'Qiraj", string.match(world.browser.rows[1].title.text, "^[^|]+"))
+    test.assertEqual("Fishing", string.match(world.browser.rows[2].title.text, "^[^|]+"))
+    test.assertEqual("Molten Core", string.match(world.browser.rows[3].title.text, "^[^|]+"))
+    test.assertContains(browserRow(world, "Molten Core").title.text, " · Raid · 2 items")
+    test.assertEqual("Used by Torvald Ashgrove", browserRow(world, "Molten Core").used.text)
+    test.assertEqual("Used by Brin Hollowmere", browserRow(world, "Fishing").used.text)
+    test.assertEqual("Not used", browserRow(world, "Ahn'Qiraj").used.text)
+    test.assertTrue(browserRow(world, "Molten Core").linkedMark:IsShown(), "already linked here")
+    test.assertTrue(browserRow(world, "Fishing").linkButton:IsShown())
+end)
+
+test.test("Link adds the list to this character, then shows Linked", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Fishing", "Professions", { carry(300, 1) })
+    openLibrary(world)
+    world.database.characters.aria.displayName = "Aria"
+
+    click(browserRow(world, "Fishing").linkButton)
+
+    test.assertTrue(world.library:IsLinked("aria", id))
+    test.assertFalse(world.library:IsActive("aria", id), "a linked list starts off here")
+    test.assertTrue(browserRow(world, "Fishing").linkedMark:IsShown())
+    test.assertFalse(browserRow(world, "Fishing").linkButton:IsShown())
+    test.assertEqual("Used by Aria, Brin Hollowmere", browserRow(world, "Fishing").used.text)
+    world.window:ShowPage("lists")
+    test.assertContains(texts(world), "Fishing", "it's on My lists now")
+end)
+
+test.test("an edit on one character's list shows for the other, live", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "Raid")
+    world.state:Link(id)
+    world.state:SetActive(id, true)
+    local bryn = addon.CarryState.Create({ base = {}, library = world.library, characterKey = "bryn" })
+
+    bryn:ListEditor(id):Add(300)
+    world.state:Changed()
+    world.window:Show()
+
+    test.assertContains(texts(world), "Elixir of the Mongoose")
+    test.assertContains(texts(world), "Molten Core")
+end)
+
+test.test("the category tabs filter the browser, and the side panel opens it on All", function()
+    local world = newWorld()
+    makeList(world, "Molten Core", "Raid")
+    makeList(world, "Healer", "Role")
+    openLibrary(world)
+
+    local tabs = {}
+    local index
+    for index = 1, #world.browser.tabs do
+        if world.browser.tabs[index]:IsVisible() then
+            table.insert(tabs, world.browser.tabs[index].label.text)
+        end
+    end
+    test.assertEqual("All,Role,Dungeon,Raid,Professions,Other", table.concat(tabs, ","))
+    test.assertTrue(world.browser.tabs[1].selected)
+
+    click(world.browser.tabs[4])
+    test.assertEqual("Raid", world.browser.filter)
+    test.assertEqual("Molten Core", string.match(world.browser.rows[1].title.text, "^[^|]+"))
+    test.assertFalse(world.browser.rows[2]:IsVisible())
+
+    click(world.browser.tabs[3])
+    test.assertContains(texts(world), "No lists in this category.")
+
+    click(world.window.navButtons.library)
+    test.assertEqual(nil, world.browser.filter)
+end)
+
+test.test("lists with the same name show side by side, told apart by their users", function()
+    local world = newWorld()
+    world.database.characters.aria.displayName = "Aria"
+    makeList(world, "Raid night", "Raid")
+    otherCharacter(world, "Raid night", "Raid")
+    openLibrary(world)
+
+    test.assertEqual("Used by Aria", world.browser.rows[1].used.text)
+    test.assertEqual("Used by Brin Hollowmere", world.browser.rows[2].used.text)
+end)
+
+test.test("an empty library says how to start", function()
+    local world = newWorld()
+    openLibrary(world)
+
+    test.assertContains(texts(world), "No lists in the library yet.")
 end)

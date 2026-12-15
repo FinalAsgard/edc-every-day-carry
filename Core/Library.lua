@@ -183,3 +183,51 @@ function Store:Groups(characterKey)
     end
     return groups
 end
+
+-- The display names of the characters that link list `id`, by name.
+function Store:UsedBy(id)
+    local names = {}
+    local key, character
+    for key, character in pairs(self.database.characters) do
+        if character.linkedLists[id] == true then
+            table.insert(names, character.displayName or key)
+        end
+    end
+    table.sort(names, function(a, b)
+        local lowerA, lowerB = string.lower(a), string.lower(b)
+        if lowerA ~= lowerB then
+            return lowerA < lowerB
+        end
+        return a < b
+    end)
+    return names
+end
+
+-- Every list in the library as { id, list }, by name. With `category`,
+-- only that category's lists (Library.UNCATEGORIZED for those without one).
+function Store:All(category)
+    local all = {}
+    local id, list
+    for id, list in pairs(self.database.lists) do
+        if category == nil or self:CategoryOf(list) == category then
+            table.insert(all, { id = id, list = list })
+        end
+    end
+    table.sort(all, byName)
+    return all
+end
+
+-- The category filters for the library: the player's categories, then
+-- Uncategorized while any list is in it.
+function Store:Filters()
+    local filters = {}
+    local categories = self.database.categories
+    local index
+    for index = 1, #categories do
+        table.insert(filters, categories[index])
+    end
+    if #self:All(Library.UNCATEGORIZED) > 0 then
+        table.insert(filters, Library.UNCATEGORIZED)
+    end
+    return filters
+end
