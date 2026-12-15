@@ -87,6 +87,7 @@ function Persistence.NewCharacter(displayName, class)
         linkedLists = {},
         activeLists = {},
         bank = {},
+        settings = {},
     }
 end
 
@@ -189,6 +190,7 @@ local function repairCharacters(characters)
             character.linkedLists = repairIdSet(character.linkedLists)
             character.activeLists = repairIdSet(character.activeLists)
             character.bank = tableOr(character.bank, {})
+            character.settings = tableOr(character.settings, {})
             if character.lastSeen ~= nil and type(character.lastSeen) ~= "number" then
                 character.lastSeen = nil
             end
@@ -267,6 +269,8 @@ function Persistence.Repair(database)
     database.characters = repairCharacters(database.characters)
     database.exclusions = repairExclusions(database.exclusions)
     database.categories = repairCategories(database.categories)
+    -- The moving-out quotes' shuffled order (QuoteDeck), account-wide.
+    database.quoteDeck = tableOr(database.quoteDeck, {})
     return database
 end
 

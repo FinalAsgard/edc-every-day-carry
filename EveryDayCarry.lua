@@ -95,7 +95,7 @@ end
 -- Builds what needs saved settings, once.
 local function startInterface(database, characterKey, character)
     local characterName = character.displayName
-    local settings = addon.SettingsModel.Create(database.settings)
+    local settings = addon.SettingsModel.Create(database.settings, character.settings)
     addon.settings = settings
 
     -- The carry check: this character's base list and active modifier lists
@@ -170,6 +170,28 @@ local function startInterface(database, characterKey, character)
             window:EditList(id)
         end,
     })
+    -- Moving out: a quote card where the button sits (when this character
+    -- has quotes on), then gone until the next rested area.
+    local quoteDeck = addon.QuoteDeck.Create(addon.QUOTES or {}, database.quoteDeck, function(n)
+        return math.random(n)
+    end)
+    addon.quoteCard = addon.QuoteCard.Create({
+        environment = environment,
+        settings = settings,
+        spot = function()
+            return window:IconSpot()
+        end,
+    })
+    local function movingOut()
+        if settings:Get("quotes") then
+            window:ShrinkAway(function()
+                addon.quoteCard:Show(quoteDeck:Next())
+            end)
+        else
+            window:Hide("close")
+        end
+    end
+
     local function openNewList()
         newListDialog:Show(window.frame)
     end
@@ -192,6 +214,7 @@ local function startInterface(database, characterKey, character)
                 exclusions = exclusions,
                 zone = currentZone,
                 bankHint = bankHint,
+                onMovingOut = movingOut,
             }),
             base = addon.BaseEditor.Create({
                 environment = environment,

@@ -35,6 +35,9 @@ Core/Exclusions.lua
 Core/OutlineAllocation.lua
 Core/TooltipLine.lua
 Core/BankSnapshot.lua
+Core/QuoteDeck.lua
+Core/QuoteTiming.lua
+Data/Quotes.lua
 Adapters/Theme.lua
 Adapters/BagScanner.lua
 Adapters/ItemInfo.lua
@@ -52,6 +55,7 @@ Adapters/LauncherButton.lua
 Adapters/BagOverlay.lua
 Adapters/TooltipHook.lua
 Adapters/BankWatcher.lua
+Adapters/QuoteCard.lua
 Adapters/MinimapButton.lua
 Adapters/AddonOptions.lua
 Adapters/Probes.lua

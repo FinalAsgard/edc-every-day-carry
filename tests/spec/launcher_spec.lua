@@ -492,3 +492,19 @@ test.test("/edc probe rest reports the auto-open state", function()
     test.assertContains(lines, "excluded true (Stormwind City / Trade District)")
     addon.launcher = nil
 end)
+
+test.test("Moving out shrinks the window into the button's spot, puts the button away, then hands over", function()
+    local world = newWorld({ resting = true })
+    world.launcher:Open()
+    animate(world, 1)
+    local handed = false
+    world.window:ShrinkAway(function()
+        handed = true
+    end)
+    test.assertFalse(world.button:IsShown(), "the button doesn't come back while it shrinks")
+    animate(world, 1)
+    test.assertFalse(world.window:IsShown())
+    test.assertTrue(handed, "then the quote card")
+    test.assertTrue(world.launcher.putAway, "away until the next rested area, as ✕")
+    test.assertFalse(world.button:IsShown())
+end)

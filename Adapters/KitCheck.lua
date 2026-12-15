@@ -22,6 +22,8 @@ local KitCheck = {
     MENU_ROW = 32,
     MENU_HEADING = 24,
     PLACE_HEADING = "DON'T OPEN HERE BY ITSELF",
+    FOOTER_HEIGHT = 48,
+    MOVING_OUT = "Moving out",
 }
 addon.KitCheck = KitCheck
 
@@ -43,6 +45,8 @@ function KitCheck.Create(options)
         -- bankHint(itemID, shortfall) -> "(8 in bank)" or nil, and the age
         -- text shown on hover ("Bank seen 3 h ago").
         bankHint = options.bankHint,
+        -- onMovingOut(): the Moving out button (quote card, then gone).
+        onMovingOut = options.onMovingOut,
         rows = {},
     }, View)
     view.state:OnChange(function()
@@ -476,8 +480,30 @@ function View:Build(parent)
     self:BuildChips(page)
     self:BuildSquaredAway(page)
     self:BuildNeed(page)
+    if self.onMovingOut ~= nil then
+        self:BuildFooter(page)
+    end
     self:Refresh()
     return page
+end
+
+-- Moving out: the one accent button, at the bottom right.
+function View:BuildFooter(page)
+    local button = self:CreateFrame("Button", page)
+    button:SetSize(116, 30)
+    button:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -16, 12)
+    local label = Theme.Text(button, KitCheck.MOVING_OUT, "semibold", 12, "text")
+    label:SetPoint("CENTER", button, "CENTER", 0, 0)
+    Theme.Primary(button, label)
+    button:SetScript("OnClick", function()
+        self.onMovingOut()
+    end)
+    button.label = label
+    self.movingOut = button
+end
+
+function View:FooterHeight()
+    return self.onMovingOut ~= nil and KitCheck.FOOTER_HEIGHT or 0
 end
 
 -- One row: icon tile, name, the list that set it, and the numbers.
@@ -649,7 +675,7 @@ function View:Height()
         self:Refresh()
     end
     if self.summary == nil or self.summary.allSet then
-        return KitCheck.CHIPS_HEIGHT + KitCheck.SQUARED_HEIGHT
+        return KitCheck.CHIPS_HEIGHT + KitCheck.SQUARED_HEIGHT + self:FooterHeight()
     end
-    return KitCheck.CHIPS_HEIGHT + 12 + self.contentHeight + 6
+    return KitCheck.CHIPS_HEIGHT + 12 + self.contentHeight + 6 + self:FooterHeight()
 end

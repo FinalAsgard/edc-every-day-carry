@@ -788,6 +788,20 @@ function Window:Fold()
     end)
 end
 
+-- Moving out: shrinks the window to the icon spot (the button stays away),
+-- closes it as ✕ does, then runs `done` (the quote card).
+function Window:ShrinkAway(done)
+    if not self:IsShown() then
+        return
+    end
+    self:Animate(false, function()
+        self:Hide("close")
+        if done ~= nil then
+            done()
+        end
+    end)
+end
+
 function Window:ApplyScale()
     self.frame:SetScale(self.settings:Get("windowScale"))
     self:ApplyPosition()
