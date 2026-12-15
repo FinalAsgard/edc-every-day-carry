@@ -351,3 +351,81 @@ test.test("forget character removes its data and its used-by entries, never the 
     test.assertEqual("unknown character", select(2, library:ForgetCharacter("bryn", "aria")))
     test.assertEqual(1, #library:Characters())
 end)
+
+local function categoryNames(library)
+    local names = {}
+    local index
+    for index = 1, #library:Categories() do
+        names[index] = library:Categories()[index].name
+    end
+    return table.concat(names, ",")
+end
+
+test.test("a fresh install has the five default categories, in order", function()
+    local library = newLibrary()
+    test.assertEqual("Role,Dungeon,Raid,Professions,Other", categoryNames(library))
+end)
+
+test.test("add puts a category at the end; names are unique ignoring case and end spaces", function()
+    local library = newLibrary()
+
+    local id = library:AddCategory("  PvP  ")
+
+    test.assertEqual("Role,Dungeon,Raid,Professions,Other,PvP", categoryNames(library))
+    test.assertEqual("PvP", library:Category(id).name)
+    test.assertEqual("taken", select(2, library:AddCategory("pvp ")))
+    test.assertEqual("taken", select(2, library:AddCategory(" RAID")))
+    test.assertEqual("taken", select(2, library:AddCategory("uncategorized")), "Uncategorized is reserved")
+    test.assertEqual("empty name", select(2, library:AddCategory("   ")))
+    test.assertEqual("too long", select(2, library:AddCategory(string.rep("x", 25))))
+    test.assertEqual(6, #library:Categories())
+end)
+
+test.test("rename keeps the id, so every list shows the new name; a clash is refused", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    local id = library:CreateList("Molten Core", "aria", "cat3")
+    library:Link("bryn", id)
+
+    test.assertTrue(library:RenameCategory("cat3", "Raids"))
+
+    test.assertEqual("Raids", library:Groups("bryn")[1].name)
+    test.assertEqual("cat3", database.lists[id].categoryId)
+    test.assertTrue(library:RenameCategory("cat3", "RAIDS"), "its own name in another case is fine")
+    test.assertEqual("taken", select(2, library:RenameCategory("cat3", "dungeon")))
+    test.assertEqual("unknown category", select(2, library:RenameCategory("cat99", "X")))
+end)
+
+test.test("delete moves a category's lists to Uncategorized, last, on every character", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    local raid = library:CreateList("Molten Core", "aria", "cat3")
+    library:CreateList("Healer", "aria", "cat1")
+    library:Link("bryn", raid)
+
+    test.assertEqual(1, library:CategoryCount("cat3"))
+    test.assertEqual(1, library:DeleteCategory("cat3"))
+
+    test.assertEqual("Role,Dungeon,Professions,Other", categoryNames(library))
+    test.assertEqual(nil, database.lists[raid].categoryId)
+    local groups = library:Groups("aria")
+    test.assertEqual("Uncategorized", groups[#groups].name, "Uncategorized comes last")
+    test.assertEqual("Uncategorized", library:Groups("bryn")[1].name)
+    local filters = library:Filters()
+    test.assertEqual("Uncategorized", filters[#filters].name)
+    test.assertEqual(0, library:DeleteCategory("cat2"), "an empty one moves nothing")
+    test.assertEqual("unknown category", select(2, library:DeleteCategory("cat3")))
+end)
+
+test.test("Uncategorized shows only while it holds lists", function()
+    local library = newLibrary()
+    local id = library:CreateList("Odds", "aria", "cat5")
+    library:DeleteCategory("cat5")
+    local filters = library:Filters()
+    test.assertEqual("Uncategorized", filters[#filters].name)
+
+    library:SetCategory(id, "cat1")
+
+    filters = library:Filters()
+    test.assertTrue(filters[#filters].name ~= "Uncategorized")
+    test.assertEqual("Role", library:Groups("aria")[1].name)
+    test.assertEqual(1, #library:Groups("aria"))
+end)

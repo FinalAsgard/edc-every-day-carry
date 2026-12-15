@@ -381,3 +381,95 @@ function Store:ForgetCharacter(characterKey, currentKey)
     self.database.characters[characterKey] = nil
     return true
 end
+
+Library.MAX_CATEGORY = 24
+
+-- A name with the ends trimmed, and its key for comparing: lower case.
+local function categoryKey(name)
+    return string.lower(trim(name))
+end
+
+-- Why `name` can't be a category (renaming `exceptId`), or nil when it can:
+-- "empty name", "too long", or "taken" (another category's name ignoring
+-- case and spaces at the ends, or Uncategorized).
+function Store:CategoryNameProblem(name, exceptId)
+    local key = categoryKey(name or "")
+    if key == "" then
+        return "empty name"
+    end
+    if string.len(trim(name)) > Library.MAX_CATEGORY then
+        return "too long"
+    end
+    if key == string.lower(Library.UNCATEGORIZED) then
+        return "taken"
+    end
+    local categories = self:Categories()
+    local index
+    for index = 1, #categories do
+        if categories[index].id ~= exceptId and categoryKey(categories[index].name) == key then
+            return "taken"
+        end
+    end
+    return nil
+end
+
+-- Adds a category at the end. Returns its id, or nil and the problem.
+function Store:AddCategory(name)
+    local problem = self:CategoryNameProblem(name)
+    if problem ~= nil then
+        return nil, problem
+    end
+    local categories = self:Categories()
+    local id = addon.Persistence.NewCategoryId(categories)
+    table.insert(categories, { id = id, name = trim(name) })
+    return id
+end
+
+-- Renames category `id`; every list in it shows the new name on every
+-- character. Returns true, or nil and "unknown category" or the problem.
+function Store:RenameCategory(id, name)
+    local category = self:Category(id)
+    if category == nil then
+        return nil, "unknown category"
+    end
+    local problem = self:CategoryNameProblem(name, id)
+    if problem ~= nil then
+        return nil, problem
+    end
+    category.name = trim(name)
+    return true
+end
+
+-- How many lists are in category `id`.
+function Store:CategoryCount(id)
+    local count = 0
+    local _, list
+    for _, list in pairs(self.database.lists) do
+        if list.categoryId == id then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+-- Deletes category `id`; its lists move to Uncategorized. Returns how many
+-- lists moved, or nil and "unknown category".
+function Store:DeleteCategory(id)
+    local categories = self:Categories()
+    local index
+    for index = 1, #categories do
+        if categories[index].id == id then
+            table.remove(categories, index)
+            local moved = 0
+            local _, list
+            for _, list in pairs(self.database.lists) do
+                if list.categoryId == id then
+                    list.categoryId = nil
+                    moved = moved + 1
+                end
+            end
+            return moved
+        end
+    end
+    return nil, "unknown category"
+end

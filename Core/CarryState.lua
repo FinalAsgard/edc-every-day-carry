@@ -305,3 +305,38 @@ function State:CopyInstead(id)
     self:Changed()
     return copyId
 end
+
+local function changedIf(state, ok, reason)
+    if ok ~= nil then
+        state:Changed()
+    end
+    return ok, reason
+end
+
+function State:AddCategory(name)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    return changedIf(self, self.library:AddCategory(name))
+end
+
+function State:RenameCategory(id, name)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    return changedIf(self, self.library:RenameCategory(id, name))
+end
+
+function State:DeleteCategory(id)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    return changedIf(self, self.library:DeleteCategory(id))
+end
+
+function State:CategoryCount(id)
+    if self.library == nil then
+        return 0
+    end
+    return self.library:CategoryCount(id)
+end
