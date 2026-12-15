@@ -8,4 +8,8 @@
 
 Core/Identity.lua
 Adapters/ClientProfile.lua
+Adapters/Client.lua
+Core/CharacterKey.lua
+Core/Persistence.lua
+Core/Lifecycle.lua
 EveryDayCarry.lua

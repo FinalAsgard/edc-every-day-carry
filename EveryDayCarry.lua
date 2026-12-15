@@ -15,4 +15,29 @@ if not clientProfile.supported then
     return
 end
 
+local client = addon.Client.Create(environment)
+local persistence = addon.Persistence.Create(client)
+addon.persistence = persistence
+
+-- At login: saved data is repaired and upgraded, then this character's record
+-- is created or updated.
+local lifecycle = addon.Lifecycle.Create(client, function()
+    local ready, reason = persistence:Initialize()
+    if not ready then
+        return false, reason
+    end
+
+    local key, displayName = addon.CharacterKey.Build(clientProfile.nameRules,
+        client:GetPlayerName(), client:GetRealmName())
+    if key == nil then
+        return false, "this character's name is not known yet"
+    end
+
+    persistence:RecordCharacter(key, displayName, client:GetPlayerClass(), client:GetTime())
+    addon.characterKey = key
+    return true
+end)
+addon.lifecycle = lifecycle
+lifecycle:Start()
+
 addon.initialized = true

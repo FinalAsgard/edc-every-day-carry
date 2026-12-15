@@ -3,6 +3,10 @@ local test = require("tests.test_helper")
 local MANIFEST_FILES = {
     "Core/Identity.lua",
     "Adapters/ClientProfile.lua",
+    "Adapters/Client.lua",
+    "Core/CharacterKey.lua",
+    "Core/Persistence.lua",
+    "Core/Lifecycle.lua",
     "EveryDayCarry.lua",
 }
 
@@ -54,11 +58,11 @@ for buildIndex = 1, #BUILDS do
 end
 
 -- A fake client that answers metadata from the manifest and records chat
--- output and every frame the add-on tries to create. `projectId` stands in
--- for WOW_PROJECT_ID; Retail is project 1.
+-- output and every frame the add-on creates. `projectId` stands in for
+-- WOW_PROJECT_ID; Retail is project 1.
 local function newWorld(toc, addonName, projectId)
     local metadata = test.manifestMetadata(toc)
-    local world = { frames = 0, messages = {} }
+    local world = { frames = {}, messages = {}, loggedIn = false, now = 1000 }
     local environment = {
         C_AddOns = {
             GetAddOnMetadata = function(name, field)
@@ -69,8 +73,31 @@ local function newWorld(toc, addonName, projectId)
             end,
         },
         CreateFrame = function()
-            world.frames = world.frames + 1
-            return {}
+            local frame = { events = {} }
+            function frame:RegisterEvent(eventName)
+                self.events[eventName] = true
+            end
+            function frame:SetScript(scriptName, handler)
+                self[scriptName] = handler
+            end
+            table.insert(world.frames, frame)
+            return frame
+        end,
+        IsLoggedIn = function()
+            return world.loggedIn
+        end,
+        UnitName = function(unit)
+            test.assertEqual("player", unit)
+            return world.playerName
+        end,
+        GetRealmName = function()
+            return world.realm
+        end,
+        UnitClass = function()
+            return "Mage", "MAGE", 8
+        end,
+        time = function()
+            return world.now
         end,
         print = function(message)
             table.insert(world.messages, message)
@@ -80,13 +107,24 @@ local function newWorld(toc, addonName, projectId)
     }
     -- The standard Lua globals WoW also provides.
     local name
-    for _, name in ipairs({ "error", "ipairs", "pairs", "pcall", "select", "setmetatable",
-        "string", "table", "tostring", "type" }) do
+    for _, name in ipairs({ "error", "ipairs", "math", "next", "pairs", "pcall", "select",
+        "setmetatable", "string", "table", "tostring", "type" }) do
         environment[name] = _G[name]
     end
     environment._G = environment
     world.environment = environment
     return world
+end
+
+-- Delivers an event to every frame registered for it.
+local function fire(world, eventName, ...)
+    local index
+    for index = 1, #world.frames do
+        local frame = world.frames[index]
+        if frame.events[eventName] and frame.OnEvent ~= nil then
+            frame.OnEvent(frame, eventName, ...)
+        end
+    end
 end
 
 local function loadManifest(world, toc, addonName)
@@ -128,6 +166,44 @@ local function registerBootstrapTest(variant)
         test.assertTrue(addon.initialized)
         test.assertEqual(0, #world.messages)
     end)
+
+    test.test(variant.displayName .. " records the character at login on " .. variant.client, function()
+        local world = newWorld(variant.toc, variant.addonName, 1)
+        local otherName = variant.savedVariables == "EveryDayCarryDB" and "EveryDayCarryDevDB" or "EveryDayCarryDB"
+        local other = { sentinel = "other build" }
+        world.environment[otherName] = other
+        if variant.client == "Forever" then
+            world.playerName, world.realm = "Aria Stormwind", nil
+        else
+            world.playerName, world.realm = "Thrall", "Area 52"
+        end
+        local expectedKey = variant.client == "Forever" and "aria stormwind" or "thrall-area52"
+
+        local addon = loadManifest(world, variant.toc, variant.addonName)
+        test.assertEqual(1, #world.frames)
+        fire(world, "ADDON_LOADED", variant.addonName)
+        test.assertEqual(nil, world.environment[variant.savedVariables], "saved data waits for login")
+
+        world.loggedIn = true
+        fire(world, "PLAYER_LOGIN")
+
+        local database = world.environment[variant.savedVariables]
+        test.assertEqual(1, database.schemaVersion)
+        test.assertEqual(expectedKey, addon.characterKey)
+        local character = database.characters[expectedKey]
+        test.assertEqual(variant.client == "Forever" and "Aria Stormwind" or "Thrall-Area52", character.displayName)
+        test.assertEqual("MAGE", character.class)
+        test.assertEqual(1000, character.lastSeen)
+        test.assertEqual(0, #character.baseList)
+        test.assertEqual(other, world.environment[otherName])
+        test.assertEqual(nil, other.characters, "the other build's saved data is untouched")
+        test.assertEqual(0, #world.messages)
+
+        -- Later loading screens this session don't start it again.
+        world.now = 2000
+        fire(world, "PLAYER_ENTERING_WORLD")
+        test.assertEqual(1000, character.lastSeen, "already started this session")
+    end)
 end
 
 local index
@@ -147,7 +223,7 @@ test.test("a Retail manifest on a non-Retail client prints one message and stops
     test.assertContains(world.messages[1], "Retail manifest loaded on a non-Retail client")
     test.assertFalse(addon.clientProfile.supported)
     test.assertEqual(nil, addon.initialized)
-    test.assertEqual(0, world.frames)
+    test.assertEqual(0, #world.frames)
     test.assertEqual(nil, world.environment.EveryDayCarryDB)
 end)
 

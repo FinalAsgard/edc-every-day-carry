@@ -103,6 +103,7 @@ for caseIndex = 1, #DETECTION_CASES do
         if case.label ~= nil then
             test.assertEqual(case.label, profile.label)
             test.assertEqual(nil, profile.reason)
+            test.assertEqual(case.id == "forever", profile.nameRules.twoPartNames)
         else
             test.assertEqual("Unsupported client", profile.label)
             test.assertContains(profile.reason, case.reason)
@@ -113,6 +114,9 @@ end
 test.test("core modules never inspect the client", function()
     local files = {
         "Core/Identity.lua",
+        "Core/CharacterKey.lua",
+        "Core/Persistence.lua",
+        "Core/Lifecycle.lua",
     }
     local forbidden = { "ClientProfile", "X-Client", "WOW_PROJECT", "clientProfile" }
     local index, termIndex
