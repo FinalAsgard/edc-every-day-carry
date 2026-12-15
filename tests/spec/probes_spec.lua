@@ -284,12 +284,59 @@ test.test("bank reports its containers and asks for the bank to be open", functi
     test.assertContains(lines, "Open the bank and run this again")
 end)
 
-test.test("RegisterAll adds the five topics in the issue's order", function()
+test.test("item reports the quality rank of items the character doesn't own", function()
+    local ranks = { [210930] = 1, [210931] = 2, [210932] = 3 }
+    local environment = readOnly({
+        C_Item = {
+            GetItemInfo = function(id)
+                return "Bismuth", nil, 1, 1, 1, "Tradeskill", "Metal & Stone", 1000, "", 1, 0, 7, 7
+            end,
+            GetItemCount = function()
+                return 0
+            end,
+        },
+        C_TradeSkillUI = {
+            GetItemReagentQualityByItemInfo = function(id)
+                return ranks[id]
+            end,
+        },
+    })
+
+    local lines = joined(Probes.Item(environment, " 210930, 210931 210932 "))
+
+    test.assertContains(lines, "Item 210930:\n  GetItemInfo (C_Item): name Bismuth")
+    test.assertContains(lines, "Item 210931:")
+    test.assertContains(lines, "Reagent quality: 3, crafted quality: nil")
+    test.assertContains(lines, "GetItemCount: bags 0")
+end)
+
+test.test("item takes shift-clicked links and explains itself with no arguments", function()
+    local seen
+    local environment = readOnly({
+        C_TradeSkillUI = {
+            GetItemReagentQualityByItemInfo = function(item)
+                seen = item
+                return 2
+            end,
+        },
+    })
+    local link = "|cff1eff00|Hitem:210931::::::::80|h[Bismuth]|h|r"
+
+    local lines = joined(Probes.Item(environment, link))
+
+    test.assertEqual("|Hitem:210931::::::::80|h[Bismuth]|h", seen)
+    test.assertContains(lines, "Reagent quality: 2")
+    test.assertContains(lines, "(The client may not have this item cached yet")
+    test.assertContains(joined(Probes.Item(environment, "")), "Give one or more item IDs")
+end)
+
+test.test("RegisterAll adds the issue's five topics, then item", function()
     local probe = addon.Probe.Create()
     Probes.RegisterAll(probe, readOnly({}))
 
-    test.assertEqual("bags,rest,bagframes,tooltip,bank", table.concat(probe.order, ","))
+    test.assertEqual("bags,rest,bagframes,tooltip,bank,item", table.concat(probe.order, ","))
     local lines = probe:Lines("rest")
     test.assertContains(lines[1], "Probe: rest")
     test.assertContains(joined(lines), "IsResting: missing")
+    test.assertContains(joined(probe:Lines("ITEM 210930")), "Item 210930:")
 end)

@@ -208,29 +208,75 @@ end
 
 -- Item details for the item on the cursor, the first one the probe can
 -- describe in full.
+-- GetItemInfo, GetItemCount and the quality rank for one item, by ID or
+-- link. The rank calls work from the ID alone, so an item the character
+-- doesn't own can be checked too.
+local function itemDetailLines(environment, item)
+    local lines = {}
+    local itemNamespace = namespace(environment, "C_Item")
+    local getInfo = (itemNamespace ~= nil and itemNamespace.GetItemInfo) or environment.GetItemInfo
+    local name, _, quality, _, _, itemType, subType, stackSize, _, icon, _, classID, subClassID = call(getInfo, item)
+    table.insert(lines, "  GetItemInfo (" .. ((itemNamespace ~= nil and itemNamespace.GetItemInfo) and "C_Item" or "global") ..
+        "): name " .. text(name) .. ", quality " .. text(quality) .. ", type " .. text(itemType) .. "/" .. text(subType) ..
+        ", classID " .. text(classID) .. "/" .. text(subClassID) .. ", max stack " .. text(stackSize) .. ", icon " .. text(icon))
+    if name == nil then
+        table.insert(lines, "  (The client may not have this item cached yet; run it again in a second.)")
+    end
+    local getCount = (itemNamespace ~= nil and itemNamespace.GetItemCount) or environment.GetItemCount
+    table.insert(lines, "  GetItemCount: bags " .. text(call(getCount, item)) ..
+        ", with bank " .. text(call(getCount, item, true)) ..
+        ", with bank and reagent bank " .. text(call(getCount, item, true, false, true)))
+    local tradeSkill = namespace(environment, "C_TradeSkillUI")
+    if tradeSkill ~= nil then
+        table.insert(lines, "  Reagent quality: " ..
+            text(call(tradeSkill.GetItemReagentQualityByItemInfo, item)) ..
+            ", crafted quality: " .. text(call(tradeSkill.GetItemCraftedQualityByItemInfo, item)))
+    else
+        table.insert(lines, "  C_TradeSkillUI: missing (no quality ranks)")
+    end
+    return lines
+end
+
+-- The item on the cursor, the first one the probe can describe in full.
 local function cursorItemLines(environment)
     local kind, itemID, link = call(environment.GetCursorInfo)
     if kind ~= "item" then
         return { "Cursor: " .. text(kind) .. " (pick up an item from a bag and run this again for item details)" }
     end
     local lines = { "Cursor: item " .. text(itemID) .. " " .. text(link) }
-    local itemNamespace = namespace(environment, "C_Item")
-    local getInfo = (itemNamespace ~= nil and itemNamespace.GetItemInfo) or environment.GetItemInfo
-    local name, _, quality, _, _, itemType, subType, stackSize, _, icon, _, classID, subClassID = call(getInfo, itemID)
-    table.insert(lines, "  GetItemInfo (" .. ((itemNamespace ~= nil and itemNamespace.GetItemInfo) and "C_Item" or "global") ..
-        "): name " .. text(name) .. ", quality " .. text(quality) .. ", type " .. text(itemType) .. "/" .. text(subType) ..
-        ", classID " .. text(classID) .. "/" .. text(subClassID) .. ", max stack " .. text(stackSize) .. ", icon " .. text(icon))
-    local getCount = (itemNamespace ~= nil and itemNamespace.GetItemCount) or environment.GetItemCount
-    table.insert(lines, "  GetItemCount: bags " .. text(call(getCount, itemID)) ..
-        ", with bank " .. text(call(getCount, itemID, true)) ..
-        ", with bank and reagent bank " .. text(call(getCount, itemID, true, false, true)))
-    local tradeSkill = namespace(environment, "C_TradeSkillUI")
-    if tradeSkill ~= nil then
-        table.insert(lines, "  Reagent quality: " ..
-            text(call(tradeSkill.GetItemReagentQualityByItemInfo, link or itemID)) ..
-            ", crafted quality: " .. text(call(tradeSkill.GetItemCraftedQualityByItemInfo, link or itemID)))
-    else
-        table.insert(lines, "  C_TradeSkillUI: missing (no quality ranks)")
+    local details = itemDetailLines(environment, link or itemID)
+    local index
+    for index = 1, #details do
+        table.insert(lines, details[index])
+    end
+    return lines
+end
+
+-- `probe item <id> [id...]`: the same details for items by ID or link.
+function Probes.Item(environment, arguments)
+    local items = {}
+    local link
+    for link in string.gmatch(arguments or "", "|H.-|h.-|h") do
+        table.insert(items, link)
+    end
+    if #items == 0 then
+        local id
+        for id in string.gmatch(arguments or "", "%d+") do
+            table.insert(items, tonumber(id))
+        end
+    end
+    if #items == 0 then
+        return { "Give one or more item IDs or shift-click item links, such as: probe item 210930 210931 210932" }
+    end
+    local lines = {}
+    local index
+    for index = 1, #items do
+        table.insert(lines, "Item " .. text(items[index]) .. ":")
+        local details = itemDetailLines(environment, items[index])
+        local detail
+        for detail = 1, #details do
+            table.insert(lines, details[detail])
+        end
     end
     return lines
 end
@@ -475,5 +521,8 @@ function Probes.RegisterAll(probe, environment)
     end)
     probe:Register("bank", "bank containers and events", function()
         return Probes.Bank(environment)
+    end)
+    probe:Register("item", "an item's details and quality rank by ID, owned or not", function(arguments)
+        return Probes.Item(environment, arguments)
     end)
 end

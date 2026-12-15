@@ -53,3 +53,17 @@ test.test("a failing topic is reported, not thrown", function()
 
     test.assertEqual("  The probe failed: no such API", lines[2])
 end)
+
+test.test("a topic gets what follows its name", function()
+    local probe = addon.Probe.Create()
+    local received
+    probe:Register("item", "an item", function(arguments)
+        received = arguments
+        return {}
+    end)
+
+    probe:Lines("  item  210930  210931 ")
+
+    test.assertEqual("210930  210931", received)
+end)
+

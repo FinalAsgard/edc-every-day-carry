@@ -29,7 +29,8 @@ end
 -- The lines `/edc probe <arguments>` prints.
 function Registry:Lines(arguments)
     local prefix = addon.Identity.chatPrefix
-    local topic = string.lower(string.match(arguments or "", "^%s*(%S*)") or "")
+    local topic, rest = string.match(arguments or "", "^%s*(%S*)%s*(.-)%s*$")
+    topic = string.lower(topic or "")
     local slash = addon.Identity.slashCommand
 
     if topic == "" or self.topics[topic] == nil then
@@ -47,7 +48,8 @@ function Registry:Lines(arguments)
     end
 
     local lines = { prefix .. " Probe: " .. topic }
-    local ok, result = pcall(self.topics[topic].run)
+    -- What follows the topic (an item ID, say) goes to the topic.
+    local ok, result = pcall(self.topics[topic].run, rest or "")
     if not ok then
         table.insert(lines, "  The probe failed: " .. tostring(result))
         return lines
