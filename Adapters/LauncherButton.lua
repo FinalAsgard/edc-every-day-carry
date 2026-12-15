@@ -10,8 +10,11 @@ local _, addon = ...
 -- also checked at login, on reload and after a loading screen) and hides
 -- when rest ends, unless the window is open. ✕ on the Kit check puts it away
 -- until the next rest entry. While something is short or over a limit and
--- the window is folded, it pulses red. LauncherState decides; this file
--- only gathers the facts and draws.
+-- the window is folded, a soft red halo pulses around it. It fades in and
+-- out rather than popping. It sits above the window, so the Kit check grows
+-- out from underneath it (the button fading away as it does) and folds back
+-- under it. LauncherState decides; this file only gathers the facts and
+-- draws.
 --
 -- Combat: the button and window are plain (not secure) frames, so the game
 -- doesn't restrict showing them in combat. Best guess: the button stays
@@ -23,8 +26,13 @@ local LauncherButton = {
     SIZE = 40,
     -- The red pulse: one slow breath every PULSE_SECONDS, never fully dark.
     PULSE_SECONDS = 2.4,
-    PULSE_MIN = 0.15,
-    PULSE_MAX = 0.75,
+    PULSE_MIN = 0.1,
+    PULSE_MAX = 0.55,
+    -- The halo texture's size: its brightest part is right at the button's
+    -- edge (see tools/make-textures.lua).
+    GLOW_SIZE = 64,
+    -- Fading in and out.
+    FADE_SECONDS = 0.2,
     EVENT_HISTORY = 6,
     EVENTS = { "PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" },
 }
@@ -48,11 +56,16 @@ function LauncherButton.Create(options)
         resting = false,
         events = {},
         elapsed = 0,
+        alpha = 0,
+        targetAlpha = 0,
     }, View)
     view.window:SetLauncher(view)
     view.window:OnVisibility(function(shown, reason)
-        if not shown and reason == "close" then
-            view.putAway = true
+        if not shown then
+            view.folding = false
+            if reason == "close" then
+                view.putAway = true
+            end
         end
         view:Refresh()
     end)
@@ -129,7 +142,8 @@ function View:Evaluate()
     return LauncherState.Evaluate({
         enabled = self.settings:Get("buttonInRestedAreas") == true,
         resting = self.resting,
-        windowOpen = self.window:IsShown(),
+        -- While the window folds, the button is already coming back.
+        windowOpen = self.window:IsShown() and not self.folding,
         putAway = self.putAway,
         short = short,
         over = over,
@@ -146,17 +160,18 @@ function View:Build()
     end
     local button = self:CreateFrame("Button", environment.UIParent, "EveryDayCarryLauncher")
     button:SetSize(LauncherButton.SIZE, LauncherButton.SIZE)
-    button:SetFrameStrata("HIGH")
+    -- Above the window (HIGH), so the window grows from underneath it.
+    button:SetFrameStrata("DIALOG")
     button:SetClampedToScreen(true)
     button:SetMovable(true)
     button:EnableMouse(true)
     button:RegisterForClicks("LeftButtonUp")
     button:RegisterForDrag("LeftButton")
     -- The glow sits behind the disc and spills past it.
-    local glow = Theme.Texture(button, "BACKGROUND", Theme.TEXTURES.circle, "glow")
+    local glow = Theme.Texture(button, "BACKGROUND", Theme.TEXTURES.glow, "glow")
     glow:SetDrawLayer("BACKGROUND", -1)
     glow:SetPoint("CENTER", button, "CENTER", 0, 0)
-    glow:SetSize(LauncherButton.SIZE + 18, LauncherButton.SIZE + 18)
+    glow:SetSize(LauncherButton.GLOW_SIZE, LauncherButton.GLOW_SIZE)
     glow:Hide()
     local disc = Theme.Texture(button, "BACKGROUND", Theme.TEXTURES.circle, "surface")
     disc:SetDrawLayer("BACKGROUND", 1)
@@ -186,8 +201,10 @@ function View:Build()
         self:HideTooltip()
     end)
     button:SetScript("OnUpdate", function(_, elapsed)
+        self:Fade(elapsed)
         self:Pulse(elapsed)
     end)
+    button:SetAlpha(0)
     button:Hide()
     self.button = button
 
@@ -254,11 +271,7 @@ function View:Refresh()
     end
     local verdict = self:Evaluate()
     self.verdict = verdict
-    if verdict.shown then
-        button:Show()
-    else
-        button:Hide()
-    end
+    self:SetVisible(verdict.shown)
     if verdict.glow then
         button.glow:Show()
     else
@@ -268,6 +281,47 @@ function View:Refresh()
     if self.tooltipShown then
         self:ShowTooltip()
     end
+end
+
+-- Fades the button in (shown) or out, then hides it once it's clear.
+function View:SetVisible(shown)
+    local button = self.button
+    if shown then
+        if not button:IsShown() then
+            self.alpha = 0
+            button:SetAlpha(0)
+            button:Show()
+        end
+        self.targetAlpha = 1
+    else
+        self.targetAlpha = 0
+        if self.alpha <= 0 then
+            button:Hide()
+        end
+    end
+end
+
+-- One frame of the fade toward targetAlpha.
+function View:Fade(elapsed)
+    if self.alpha == self.targetAlpha then
+        return
+    end
+    local step = (elapsed or 0) / LauncherButton.FADE_SECONDS
+    if self.targetAlpha > self.alpha then
+        self.alpha = math.min(self.targetAlpha, self.alpha + step)
+    else
+        self.alpha = math.max(self.targetAlpha, self.alpha - step)
+    end
+    self.button:SetAlpha(self.alpha)
+    if self.alpha <= 0 and self.targetAlpha <= 0 then
+        self.button:Hide()
+    end
+end
+
+-- The window is about to fold back: the button fades in on top of it.
+function View:BeginFold()
+    self.folding = true
+    self:Refresh()
 end
 
 -- The red pulse: a slow sine between PULSE_MIN and PULSE_MAX alpha.

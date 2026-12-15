@@ -732,6 +732,10 @@ function Window:Fold()
     if not self:IsShown() then
         return
     end
+    -- The button comes back on top while the window shrinks under it.
+    if self.launcher ~= nil and type(self.launcher.BeginFold) == "function" then
+        self.launcher:BeginFold()
+    end
     self:Animate(false, function()
         self:Hide("fold")
     end)

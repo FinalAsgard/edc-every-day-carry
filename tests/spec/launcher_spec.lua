@@ -272,3 +272,56 @@ test.test("the window grows out of the button and only hides once the fold anima
     click(world.button)
     test.assertEqual(1, played[2], "grows back to full size")
 end)
+
+-- Runs the button's frame updates for `seconds`.
+local function advance(world, seconds)
+    world.button.scripts.OnUpdate(world.button, seconds)
+end
+
+test.test("the button fades in on entering rest and fades out on leaving", function()
+    local world = newWorld({ resting = false })
+    setResting(world, true)
+    test.assertTrue(world.button:IsShown())
+    test.assertEqual(0, world.button.alpha, "starts clear")
+    advance(world, addon.LauncherButton.FADE_SECONDS / 2)
+    test.assertEqual(0.5, world.button.alpha)
+    advance(world, 1)
+    test.assertEqual(1, world.button.alpha)
+
+    setResting(world, false)
+    test.assertTrue(world.button:IsShown(), "still fading out")
+    advance(world, addon.LauncherButton.FADE_SECONDS / 2)
+    test.assertEqual(0.5, world.button.alpha)
+    advance(world, 1)
+    test.assertFalse(world.button:IsShown(), "hidden once clear")
+end)
+
+test.test("the window grows from under the button, which fades away; folding brings it back first", function()
+    local world = newWorld({ resting = true })
+    advance(world, 1)
+    test.assertEqual("DIALOG", world.button.strata, "above the window")
+
+    click(world.button)
+    test.assertTrue(world.window:IsShown())
+    test.assertTrue(world.button:IsShown(), "on top while the window grows")
+    advance(world, 1)
+    test.assertFalse(world.button:IsShown(), "then gone")
+
+    local finish
+    world.window.Animate = function(_, grow, done)
+        finish = done
+    end
+    click(world.window.icon)
+    test.assertTrue(world.window:IsShown(), "still folding")
+    test.assertTrue(world.button:IsShown(), "the button is already coming back on top")
+    finish()
+    test.assertFalse(world.window:IsShown())
+    advance(world, 1)
+    test.assertEqual(1, world.button.alpha)
+end)
+
+test.test("the glow is the soft halo texture, sized around the button", function()
+    local world = newWorld({ resting = true })
+    test.assertEqual(addon.Theme.TEXTURES.glow, world.button.glow.texture)
+    test.assertEqual(addon.LauncherButton.GLOW_SIZE, world.button.glow.width)
+end)

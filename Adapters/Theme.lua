@@ -69,6 +69,7 @@ local Theme = {
         ring = MEDIA .. "Textures\\Ring",
         pill = MEDIA .. "Textures\\Pill",
         sweep = MEDIA .. "Textures\\Sweep",
+        glow = MEDIA .. "Textures\\Glow",
         crosshair = MEDIA .. "Textures\\Crosshair",
         pencil = MEDIA .. "Textures\\Pencil",
         gear = MEDIA .. "Textures\\Gear",
