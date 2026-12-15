@@ -1,0 +1,11 @@
+## Interface: 120100
+## Title: EDC – Every Day Carry
+## Notes: Carry what you always need: food, drink, potions and today's kit.
+## Author: FinalAsgard
+## Version: @project-version@
+## SavedVariables: EveryDayCarryDB
+## X-Client: Retail
+
+Core/Identity.lua
+Adapters/ClientProfile.lua
+EveryDayCarry.lua

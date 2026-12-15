@@ -1,0 +1,11 @@
+## Interface: 120100
+## Title: EDC – Every Day Carry (Dev)
+## Notes: Development build of EDC – Every Day Carry.
+## Author: FinalAsgard
+## Version: dev
+## SavedVariables: EveryDayCarryDevDB
+## X-Client: Retail
+
+Core/Identity.lua
+Adapters/ClientProfile.lua
+EveryDayCarry.lua

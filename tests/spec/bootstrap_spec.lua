@@ -1,0 +1,211 @@
+local test = require("tests.test_helper")
+
+local MANIFEST_FILES = {
+    "Core/Identity.lua",
+    "Adapters/ClientProfile.lua",
+    "EveryDayCarry.lua",
+}
+
+local BUILDS = {
+    {
+        addonName = "EveryDayCarry",
+        chatTag = "[EDC]",
+        displayName = "EDC – Every Day Carry",
+        savedVariables = "EveryDayCarryDB",
+        slashAlias = "/everydaycarry",
+        slashCommand = "/edc",
+        -- The packager writes the release tag here when it builds a release.
+        version = "@project-version@",
+    },
+    {
+        addonName = "EveryDayCarryDev",
+        chatTag = "[EDC Dev]",
+        displayName = "EDC – Every Day Carry (Dev)",
+        savedVariables = "EveryDayCarryDevDB",
+        slashAlias = "/everydaycarrydev",
+        slashCommand = "/edcdev",
+        version = "dev",
+    },
+}
+
+-- Confirm the interface numbers in game with
+-- `/dump (select(4, GetBuildInfo()))`.
+local CLIENTS = {
+    { name = "Forever", suffix = "_Camelot", label = "WoW Forever", interface = "16000, 16001" },
+    { name = "Retail", suffix = "_Mainline", label = "WoW Retail", interface = "120100" },
+}
+
+local VARIANTS = {}
+local buildIndex, clientIndex
+for buildIndex = 1, #BUILDS do
+    for clientIndex = 1, #CLIENTS do
+        local variant = {}
+        local key, value
+        for key, value in pairs(BUILDS[buildIndex]) do
+            variant[key] = value
+        end
+        variant.client = CLIENTS[clientIndex].name
+        variant.clientId = string.lower(CLIENTS[clientIndex].name)
+        variant.clientLabel = CLIENTS[clientIndex].label
+        variant.interface = CLIENTS[clientIndex].interface
+        variant.toc = variant.addonName .. CLIENTS[clientIndex].suffix .. ".toc"
+        table.insert(VARIANTS, variant)
+    end
+end
+
+-- A fake client that answers metadata from the manifest and records chat
+-- output and every frame the add-on tries to create. `projectId` stands in
+-- for WOW_PROJECT_ID; Retail is project 1.
+local function newWorld(toc, addonName, projectId)
+    local metadata = test.manifestMetadata(toc)
+    local world = { frames = 0, messages = {} }
+    local environment = {
+        C_AddOns = {
+            GetAddOnMetadata = function(name, field)
+                if name ~= addonName then
+                    return nil
+                end
+                return metadata[field]
+            end,
+        },
+        CreateFrame = function()
+            world.frames = world.frames + 1
+            return {}
+        end,
+        print = function(message)
+            table.insert(world.messages, message)
+        end,
+        WOW_PROJECT_ID = projectId,
+        WOW_PROJECT_MAINLINE = 1,
+    }
+    -- The standard Lua globals WoW also provides.
+    local name
+    for _, name in ipairs({ "error", "ipairs", "pairs", "pcall", "select", "setmetatable",
+        "string", "table", "tostring", "type" }) do
+        environment[name] = _G[name]
+    end
+    environment._G = environment
+    world.environment = environment
+    return world
+end
+
+local function loadManifest(world, toc, addonName)
+    local addon = {}
+    local files = test.manifestFiles(toc)
+    local index
+    for index = 1, #files do
+        test.loadAddonFileInEnvironment(files[index], addon, world.environment, addonName)
+    end
+    return addon
+end
+
+local function registerManifestTest(variant)
+    test.test(variant.toc .. " declares its client, identity and SavedVariables", function()
+        local metadata = test.manifestMetadata(variant.toc)
+
+        test.assertEqual(variant.interface, metadata.Interface)
+        test.assertEqual(variant.displayName, metadata.Title)
+        test.assertEqual("FinalAsgard", metadata.Author)
+        test.assertEqual(variant.version, metadata.Version)
+        test.assertEqual(variant.savedVariables, metadata.SavedVariables)
+        test.assertEqual(variant.client, metadata["X-Client"])
+    end)
+end
+
+local function registerBootstrapTest(variant)
+    test.test(variant.displayName .. " bootstraps quietly from " .. variant.toc, function()
+        local world = newWorld(variant.toc, variant.addonName, 1)
+
+        local addon = loadManifest(world, variant.toc, variant.addonName)
+
+        test.assertEqual(variant.addonName, addon.Identity.addonName)
+        test.assertEqual(variant.savedVariables, addon.Identity.databaseName)
+        test.assertEqual(variant.slashCommand, addon.Identity.slashCommand)
+        test.assertEqual(variant.slashAlias, addon.Identity.slashAlias)
+        test.assertContains(addon.Identity.chatPrefix, variant.chatTag)
+        test.assertEqual(variant.clientId, addon.clientProfile.id)
+        test.assertEqual(variant.clientLabel, addon.clientProfile.label)
+        test.assertTrue(addon.initialized)
+        test.assertEqual(0, #world.messages)
+    end)
+end
+
+local index
+for index = 1, #VARIANTS do
+    registerManifestTest(VARIANTS[index])
+    registerBootstrapTest(VARIANTS[index])
+end
+
+test.test("a Retail manifest on a non-Retail client prints one message and stops", function()
+    local world = newWorld("EveryDayCarry_Mainline.toc", "EveryDayCarry", 2)
+
+    local addon = loadManifest(world, "EveryDayCarry_Mainline.toc", "EveryDayCarry")
+
+    test.assertEqual(1, #world.messages)
+    test.assertContains(world.messages[1], "[EDC]")
+    test.assertContains(world.messages[1], "does not run here")
+    test.assertContains(world.messages[1], "Retail manifest loaded on a non-Retail client")
+    test.assertFalse(addon.clientProfile.supported)
+    test.assertEqual(nil, addon.initialized)
+    test.assertEqual(0, world.frames)
+    test.assertEqual(nil, world.environment.EveryDayCarryDB)
+end)
+
+test.test("every manifest loads the same files in the same order", function()
+    local variantIndex, fileIndex
+    for variantIndex = 1, #VARIANTS do
+        local files = test.manifestFiles(VARIANTS[variantIndex].toc)
+        test.assertEqual(#MANIFEST_FILES, #files, VARIANTS[variantIndex].toc .. " file count")
+        for fileIndex = 1, #MANIFEST_FILES do
+            test.assertEqual(
+                MANIFEST_FILES[fileIndex],
+                files[fileIndex],
+                VARIANTS[variantIndex].toc .. " file " .. fileIndex
+            )
+        end
+    end
+end)
+
+test.test("only the supported client manifests exist", function()
+    if type(io.popen) ~= "function" then
+        return
+    end
+
+    local expected = {}
+    local variantIndex
+    for variantIndex = 1, #VARIANTS do
+        expected[VARIANTS[variantIndex].toc] = true
+    end
+
+    local listing = io.popen("ls")
+    local found = 0
+    local name
+    for name in listing:lines() do
+        if string.match(name, "%.toc$") then
+            test.assertTrue(expected[name], "unexpected manifest " .. name)
+            found = found + 1
+        end
+    end
+    listing:close()
+    test.assertEqual(#VARIANTS, found)
+end)
+
+-- The installer is verified by hand on Windows; this only keeps its names in
+-- step with the Dev build.
+test.test("the dev installer links the dev folder for the dev manifests", function()
+    local handle = assert(io.open("tools/Install-Dev.ps1", "r"))
+    local source = handle:read("*a")
+    handle:close()
+
+    test.assertContains(source, '$addonFolderName = "EveryDayCarryDev"')
+    test.assertContains(source, 'Directory = "_forever_"; Manifest = "EveryDayCarryDev_Camelot.toc"')
+    test.assertContains(source, 'Directory = "_retail_"; Manifest = "EveryDayCarryDev_Mainline.toc"')
+    test.assertContains(source, '[string]$Client = "Forever"')
+end)
+
+test.test("an unknown add-on folder name is refused", function()
+    local ok, failure = pcall(test.newAddonNamed, "EveryDayCarryCopy")
+
+    test.assertFalse(ok)
+    test.assertContains(failure, "unsupported EDC add-on identity")
+end)
