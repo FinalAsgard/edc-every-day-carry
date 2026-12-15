@@ -40,7 +40,7 @@ Some days need more than the base list: a dungeon as a healer, a raid, an herb r
 
 - **Make one** with **New list** on the My lists page, or **New list…** at the bottom of the Kit check's **Lists** dropdown. Give it a name and a category (Role, Dungeon, Raid, Professions or Other). It's linked to this character and opens in the editor.
 - **Use a list from another character** with **Add existing** on My lists (or the **Library** page): it shows every list on your account, filterable by category, with who uses each one ("Not used" if nobody does). Each list offers two buttons:
-  - **Use list**: share it. It's the same list on every character that uses it, so an edit on one changes it for all of them. While editing a shared list, a gold line names the other characters, and My lists marks it "shared".
+  - **Use list**: share it. It's the same list on every character that uses it, so an edit on one changes it for all of them. While editing a shared list, a gold line names the other characters, and My lists marks it "shared". **Make a copy instead** beside that line swaps the shared list for a copy of your own (same name, items and on/off); the other characters keep the original.
   - **Make a copy**: a list of your own on My lists, starting from the same items. Edits to the copy change only the copy.
 - **Edit it** from **My lists**: click a list to open it in the same editor as the base list, with the same rows, right-click menu and Undo. ‹ goes back.
 - **Switch lists on and off** with the switches on My lists, or the checkboxes in the Kit check's Lists dropdown. Each character has its own switches, and a list stays on until you switch it off. The Lists chip counts the lists that are on (gold once one is) and names them beside it.

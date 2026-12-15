@@ -118,6 +118,10 @@ function methods:GetText()
     return self.text
 end
 
+function methods:SetTextColor(r, g, b, a)
+    self.color = { r, g, b, a }
+end
+
 function methods:SetVertexColor(r, g, b, a)
     self.color = { r, g, b, a }
 end

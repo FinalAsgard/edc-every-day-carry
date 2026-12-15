@@ -638,18 +638,24 @@ test.test("editing a shared list says so and names the other characters", functi
     world.window:EditList(id)
 
     test.assertTrue(world.lists.editor.bannerText:IsShown())
-    test.assertEqual("Shared with Brin Hollowmere. Edits change it for them too.", world.lists.editor.bannerText.text)
+    test.assertEqual("Shared with Brin Hollowmere.", world.lists.editor.bannerText.text)
+    test.assertEqual("Edits change it for them too.", world.lists.editor.bannerNote.text)
+    test.assertEqual(addon.Theme.Color("label"), world.lists.editor.bannerNote.color[1], "the note is the subtle gray")
+    test.assertTrue(world.lists.editor.linkButton:IsShown())
+    test.assertEqual("Make a copy instead", world.lists.editor.linkButton.label.text)
     click(world.lists.editor.backButton)
     test.assertContains(texts(world), "0 items · shared")
 
     local own = makeList(world, "Healer", "cat1")
     world.lists:Edit(own)
     test.assertFalse(world.lists.editor.bannerText:IsShown(), "a list only this character uses has no banner")
+    test.assertFalse(world.lists.editor.linkButton:IsShown())
 end)
 
 test.test("the shared line names every other user", function()
-    test.assertEqual("Shared with Brin, Cole. Edits change it for all of them too.",
-        addon.MyLists.SharedText({ "Brin", "Cole" }))
+    local lead, note = addon.MyLists.SharedText({ "Brin", "Cole" })
+    test.assertEqual("Shared with Brin, Cole.", lead)
+    test.assertEqual("Edits change it for all of them too.", note)
     test.assertEqual(nil, addon.MyLists.SharedText({}))
 end)
 
@@ -891,4 +897,26 @@ test.test("Settings sits in two columns: Kit check and Bags left, Window right, 
     test.assertEqual(20 + width, characters.points[1][4], "Characters goes under Window, the shorter column")
     test.assertTrue(20 + 2 * addon.EdcWindow.CARD_WIDTH + addon.EdcWindow.SETTINGS_GAP + 20
         <= addon.EdcWindow.EXPANDED.width - addon.EdcWindow.SIDEBAR_WIDTH, "both columns fit the window")
+end)
+
+test.test("Make a copy instead swaps the shared list for a copy of your own, and opens it", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3", { carry(300, 2) })
+    world.state:Link(id)
+    world.state:SetActive(id, true)
+    world.window:EditList(id)
+
+    click(world.lists.editor.linkButton)
+
+    local linked = world.library:Linked("aria")
+    test.assertEqual(1, #linked)
+    local copy = linked[1]
+    test.assertTrue(copy.id ~= id)
+    test.assertEqual("Molten Core", copy.list.name, "the same name, not (copy)")
+    test.assertEqual(2, copy.list.items[1].count)
+    test.assertTrue(world.library:IsActive("aria", copy.id), "on, as the shared one was")
+    test.assertFalse(world.library:IsLinked("aria", id), "the shared list leaves this character")
+    test.assertTrue(world.library:IsLinked("bryn", id), "the others keep it")
+    test.assertEqual(copy.id, world.lists.editing, "the copy opens")
+    test.assertFalse(world.lists.editor.bannerText:IsShown(), "and it isn't shared")
 end)

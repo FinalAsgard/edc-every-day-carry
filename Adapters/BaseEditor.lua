@@ -45,8 +45,9 @@ View.__index = View
 --   clearLabel the ⋯ menu's clear action (default "Clear base list…")
 --   emptyText  what an empty list says
 --   onBack     when given, a ‹ button before the heading calls it
---   banner     function -> a line under the heading in gold (a shared
---              list's other users), or nil for none
+--   banner     function -> lead, note: a line under the heading, the lead
+--              in gold and the note in gray (a shared list), or nil for none
+--   bannerLink { label, onClick }: a text link after the banner
 function BaseEditor.Create(options)
     local view = setmetatable({
         environment = options.environment,
@@ -67,6 +68,7 @@ function BaseEditor.Create(options)
         emptyText = options.emptyText or BaseEditor.EMPTY,
         onBack = options.onBack,
         banner = options.banner,
+        bannerLink = options.bannerLink,
         rows = {},
     }, View)
     view.state:OnChange(function()
@@ -294,10 +296,15 @@ function View:Build(parent)
     self.subheading:SetPoint("BOTTOMLEFT", self.heading, "BOTTOMRIGHT", 10, 1)
     self.bannerText = Theme.Text(page, "", "semibold", 11, "badgeText")
     self.bannerText:SetPoint("TOPLEFT", self.heading, "BOTTOMLEFT", 0, -5)
-    self.bannerText:SetPoint("RIGHT", page, "RIGHT", -60, 0)
-    self.bannerText:SetJustifyH("LEFT")
     self.bannerText:SetWordWrap(false)
     self.bannerText:Hide()
+    self.bannerNote = Theme.Text(page, "", "regular", 11, "label")
+    self.bannerNote:SetPoint("LEFT", self.bannerText, "RIGHT", 4, 0)
+    self.bannerNote:SetWordWrap(false)
+    self.bannerNote:Hide()
+    if self.bannerLink ~= nil then
+        self:BuildBannerLink(page)
+    end
 
     local more = self:CreateFrame("Button", page)
     more:SetSize(28, 28)
@@ -584,13 +591,31 @@ function View:Refresh()
         return
     end
     self.heading:SetText(self.title() or "")
-    local banner = self.banner ~= nil and self.banner() or nil
+    local banner, note
+    if self.banner ~= nil then
+        banner, note = self.banner()
+    end
     if banner ~= nil and banner ~= "" then
         self.bannerText:SetText(banner)
         self.bannerText:Show()
+        self.bannerNote:SetText(note or "")
+        self.bannerNote:Show()
+        if self.linkButton ~= nil then
+            local label = self.linkButton.label
+            local measured = type(label.GetStringWidth) == "function" and label:GetStringWidth() or nil
+            if tonumber(measured) ~= nil and tonumber(measured) > 0 then
+                self.linkButton:SetWidth(tonumber(measured))
+            end
+            self.linkButton:Show()
+        end
     else
         self.bannerText:SetText("")
         self.bannerText:Hide()
+        self.bannerNote:SetText("")
+        self.bannerNote:Hide()
+        if self.linkButton ~= nil then
+            self.linkButton:Hide()
+        end
     end
     if self.subtitle ~= nil then
         self.subheading:SetText(self.subtitle() or "")
@@ -834,6 +859,35 @@ end
 
 -- Makes `frame` take a dropped item with `drop` (dragging releases on it,
 -- or a picked-up item is clicked onto it).
+-- The banner's text link: soft text, underlined, brighter while hovered.
+function View:BuildBannerLink(page)
+    local link = self:CreateFrame("Button", page)
+    link:SetHeight(16)
+    link:SetPoint("LEFT", self.bannerNote, "RIGHT", 8, 0)
+    link.label = Theme.Text(link, self.bannerLink.label, "regular", 11, "soft")
+    link.label:SetPoint("LEFT", link, "LEFT", 0, 0)
+    local measured = type(link.label.GetStringWidth) == "function" and link.label:GetStringWidth() or nil
+    local width = tonumber(measured)
+    link:SetWidth(width ~= nil and width > 0 and width or 120)
+    link.underline = Theme.Texture(link, "ARTWORK", nil, "soft")
+    link.underline:SetHeight(1)
+    link.underline:SetPoint("TOPLEFT", link.label, "BOTTOMLEFT", 0, -1)
+    link.underline:SetPoint("TOPRIGHT", link.label, "BOTTOMRIGHT", 0, -1)
+    link:SetScript("OnEnter", function()
+        link.label:SetTextColor(Theme.Color("text"))
+        link.underline:SetVertexColor(Theme.Color("text"))
+    end)
+    link:SetScript("OnLeave", function()
+        link.label:SetTextColor(Theme.Color("soft"))
+        link.underline:SetVertexColor(Theme.Color("soft"))
+    end)
+    link:SetScript("OnClick", function()
+        self.bannerLink.onClick()
+    end)
+    link:Hide()
+    self.linkButton = link
+end
+
 function View:AcceptDrops(frame, drop)
     frame:SetScript("OnReceiveDrag", function()
         drop()

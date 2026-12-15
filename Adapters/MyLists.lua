@@ -27,14 +27,14 @@ addon.MyLists = MyLists
 local View = {}
 View.__index = View
 
--- "Shared with Brin Hollowmere. Edits change it for them too.", or nil
--- when no other character uses the list.
+-- "Shared with Brin Hollowmere." and "Edits change it for them too.", or
+-- nil when no other character uses the list.
 function MyLists.SharedText(others)
     if #others == 0 then
         return nil
     end
-    return "Shared with " .. table.concat(others, ", ") .. ". Edits change it for "
-        .. (#others == 1 and "them" or "all of them") .. " too."
+    return "Shared with " .. table.concat(others, ", ") .. ".",
+        "Edits change it for " .. (#others == 1 and "them" or "all of them") .. " too."
 end
 
 -- options: environment, state (CarryState), itemInfo (ItemInfo),
@@ -80,6 +80,13 @@ function MyLists.Create(options)
             end
             return MyLists.SharedText(view.state:SharedWith(view.editing))
         end,
+        -- Trade the shared list for a copy of this character's own.
+        bannerLink = {
+            label = "Make a copy instead",
+            onClick = function()
+                view:CopyInstead()
+            end,
+        },
         clearLabel = "Clear list…",
         emptyText = MyLists.EDITOR_EMPTY,
         onBack = function()
@@ -346,6 +353,19 @@ function View:ShowOverview()
         self.overview:Show()
         self:Refresh()
     end
+end
+
+-- "Make a copy instead": the shared list being edited becomes a copy of
+-- this character's own (same name, items and on/off), and the copy opens.
+function View:CopyInstead()
+    if self.editing == nil then
+        return nil
+    end
+    local copyId = self.state:CopyInstead(self.editing)
+    if copyId ~= nil then
+        self:Edit(copyId)
+    end
+    return copyId
 end
 
 -- The side panel's My lists button always lands on the overview.

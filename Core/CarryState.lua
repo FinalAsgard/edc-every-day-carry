@@ -280,3 +280,28 @@ function State:ForgetCharacter(key)
     end
     return ok, reason
 end
+
+-- Make a copy instead: this character stops using shared list `id` and
+-- gets a copy of its own with the same name, items and on/off state. The
+-- other characters keep the original. Returns the copy's id, or nil and why.
+function State:CopyInstead(id)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    if not self.library:IsLinked(self.characterKey, id) then
+        return nil, "not linked"
+    end
+    local active = self.library:IsActive(self.characterKey, id)
+    -- Unlink first, so the copy keeps the name rather than "(copy)".
+    self.library:Unlink(self.characterKey, id)
+    self.editors[id] = nil
+    local copyId, reason = self.library:CopyList(id, self.characterKey)
+    if copyId == nil then
+        self.library:Link(self.characterKey, id)
+        self.library:SetActive(self.characterKey, id, active)
+        return nil, reason
+    end
+    self.library:SetActive(self.characterKey, copyId, active)
+    self:Changed()
+    return copyId
+end
