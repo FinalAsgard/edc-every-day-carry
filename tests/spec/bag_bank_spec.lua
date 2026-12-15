@@ -252,3 +252,27 @@ test.test("in the bank, stacks of items you need more of get the blue outline", 
     test.assertFalse(shownOverlay(environment.BankFrameItem3), "already on target")
     test.assertContains(overlay:ProbeLines()[1], "bank stacks outlined 1")
 end)
+
+test.test("a pool-style enumerator (button, true), as Retail's bank panel gives, works", function()
+    local environment = FakeFrames.install({})
+    local panel = environment.CreateFrame("Frame")
+    local pooled = { environment.CreateFrame("Button", nil, panel), environment.CreateFrame("Button", nil, panel) }
+    panel.EnumerateValidItems = function()
+        local index = 0
+        return function()
+            index = index + 1
+            if pooled[index] ~= nil then
+                return pooled[index], true
+            end
+        end
+    end
+    local overlay = addon.BagOverlay.Create({
+        environment = environment,
+        settings = addon.SettingsModel.Create({}),
+        state = stubState({}),
+        scanner = { OnChange = function() end },
+    })
+    local buttons = overlay:Buttons(panel)
+    test.assertEqual(2, #buttons)
+    test.assertTrue(buttons[1] == pooled[1])
+end)

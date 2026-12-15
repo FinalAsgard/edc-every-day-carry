@@ -165,8 +165,13 @@ function View:Buttons(frame)
     if type(frame.EnumerateValidItems) == "function" then
         local ok, iterator, state, start = pcall(frame.EnumerateValidItems, frame)
         if ok and type(iterator) == "function" then
-            for _, button in iterator, state, start do
-                table.insert(buttons, button)
+            -- Bag frames give (index, button); Retail's bank panel, a pool,
+            -- gives (button, true). Keep whichever is the button.
+            for first, second in iterator, state, start do
+                local button = type(second) == "table" and second or first
+                if type(button) == "table" then
+                    table.insert(buttons, button)
+                end
             end
             return buttons, "EnumerateValidItems"
         end
@@ -298,6 +303,9 @@ function View:Overlay(button)
 end
 
 function View:Decorate(button, color)
+    if type(button) ~= "table" then
+        return
+    end
     if color == nil then
         if button.edcOverlay ~= nil then
             button.edcOverlay:Hide()

@@ -348,7 +348,8 @@ local function itemButtons(environment, frame, limit)
     if type(frame.EnumerateValidItems) == "function" then
         local ok, iterator, state, start = pcall(frame.EnumerateValidItems, frame)
         if ok and type(iterator) == "function" then
-            for _, button in iterator, state, start do
+            for first, second in iterator, state, start do
+                local button = type(second) == "table" and second or first
                 table.insert(buttons, button)
                 if #buttons >= limit then
                     break
