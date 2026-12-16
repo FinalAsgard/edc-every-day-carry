@@ -7,10 +7,9 @@ local _, addon = ...
 --   enabled     the "Button in rested areas" setting
 --   resting     the player is in a rested area
 --   windowOpen  the EDC window is shown
---   putAway     ✕ closed the window since the last rest entry
 --   short       how many items are short or missing
 --   over        how many items are over a limit
---   excluded    the player is in an excluded place (no glow there)
+--   excluded    the player is in an excluded place (no button there)
 -- Returns { shown, glow, lines }: whether the button shows, whether it
 -- pulses red, and its tooltip lines.
 local LauncherState = {
@@ -38,12 +37,13 @@ end
 
 function LauncherState.Evaluate(facts)
     local wrong = (facts.short or 0) > 0 or (facts.over or 0) > 0
-    -- The button and the window are never both shown.
+    -- Always there in a rested area, except in an excluded place. The
+    -- button and the window are never both shown.
     local shown = facts.enabled == true and facts.resting == true and facts.windowOpen ~= true
-        and facts.putAway ~= true
+        and facts.excluded ~= true
     return {
         shown = shown,
-        glow = shown and wrong and facts.excluded ~= true,
+        glow = shown and wrong,
         lines = { LauncherState.TITLE, LauncherState.CountsText(facts.short, facts.over) },
     }
 end

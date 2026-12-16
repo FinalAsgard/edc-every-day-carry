@@ -8,8 +8,8 @@ local _, addon = ...
 --
 -- It shows on entering any rested area (IsResting and PLAYER_UPDATE_RESTING,
 -- also checked at login, on reload and after a loading screen) and hides
--- when rest ends, unless the window is open. ✕ on the Kit check puts it away
--- until the next rest entry. While something is short or over a limit and
+-- when rest ends, unless the window is open. It's always there in a rested
+-- area, except in an excluded place. While something is short or over a limit and
 -- the window is folded, a soft red halo pulses around it. It fades in and
 -- out on entering and leaving rest. It sits above the window and looks just
 -- like the window's header icon on the same spot, so opening and folding are
@@ -68,7 +68,6 @@ function LauncherButton.Create(options)
             return 0
         end,
         exclusions = options.exclusions,
-        putAway = false,
         resting = false,
         events = {},
         elapsed = 0,
@@ -82,9 +81,6 @@ function LauncherButton.Create(options)
         view.policy:Suppress()
         if not shown then
             view.folding = false
-            if reason == "close" then
-                view.putAway = true
-            end
         end
         view:Refresh()
     end)
@@ -136,7 +132,7 @@ function View:Start()
     self:UpdateRest("start")
 end
 
--- A rest event (or the start): entering rest clears "put away".
+-- A rest event (or the start).
 function View:UpdateRest(event)
     local resting = self:IsResting()
     table.insert(self.events, 1, { event = event, resting = resting, at = self.now() })
@@ -146,9 +142,6 @@ function View:UpdateRest(event)
     local entered = resting and not self.resting
     if resting ~= self.resting then
         self.policy:RestChanged(resting)
-    end
-    if entered then
-        self.putAway = false
     end
     self.resting = resting
     self:Refresh()
@@ -228,8 +221,10 @@ function View:TryAutoOpen()
 end
 
 -- The window may fold into the button only where the button can show.
+-- Whether the button is there to fold into: in a rested area, the setting
+-- on, and not an excluded place.
 function View:CanFold()
-    return self.resting and self.settings:Get("buttonInRestedAreas") == true
+    return self.resting and self.settings:Get("buttonInRestedAreas") == true and not self:IsExcluded()
 end
 
 function View:Counts()
@@ -246,7 +241,6 @@ function View:Evaluate()
         -- While the window folds, the button is already coming back.
         -- While the window grows out or folds away, the button stays.
         windowOpen = self.window:IsShown() and not self.folding and not self.opening,
-        putAway = self.putAway,
         short = short,
         over = over,
         excluded = self:IsExcluded(),
@@ -493,7 +487,7 @@ function View:ProbeLines()
     local lines = {
         "Launcher: " .. (verdict.shown and "shown" or "hidden") .. (verdict.glow and ", glowing" or "")
             .. "; setting " .. tostring(self.settings:Get("buttonInRestedAreas"))
-            .. ", resting " .. tostring(self.resting) .. ", put away " .. tostring(self.putAway)
+            .. ", resting " .. tostring(self.resting)
             .. ", window " .. (self.window:IsShown() and "open" or "folded")
             .. ", " .. short .. " short, " .. over .. " over",
     }

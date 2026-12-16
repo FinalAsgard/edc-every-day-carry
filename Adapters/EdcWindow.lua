@@ -9,8 +9,7 @@ local addonName, addon = ...
 -- position is that icon's spot, so the launcher button (LauncherButton)
 -- sits exactly on it: the window grows out of the button and folds back
 -- into it. ✕ and the icon step down (the expanded window back to the Kit
--- check; from the Kit check, ✕ closes and puts the button away, the icon
--- folds into the button), and so does Escape. The frame is built the first
+-- check; from the Kit check, ✕ closes, the icon folds into the button), and so does Escape. The frame is built the first
 -- time it's shown.
 local Theme = addon.Theme
 local WindowModel = addon.WindowModel
@@ -626,8 +625,7 @@ function Window:IconSpot()
 end
 
 -- listener(shown, reason) runs whenever the window shows or hides. Reasons
--- for hiding: "close" (✕ or Escape on the Kit check: the launcher button is
--- put away until the next rested area), "fold" (the icon: back into the
+-- for hiding: "close" (✕ or Escape on the Kit check, or Moving out), "fold" (the icon: back into the
 -- button), or "toggle" (/edc, the minimap button).
 function Window:OnVisibility(listener)
     table.insert(self.visibilityListeners, listener)
@@ -792,8 +790,8 @@ function Window:Fold(done)
     end)
 end
 
--- Moving out: shrinks the window to the icon spot (the button stays away),
--- closes it as ✕ does, then runs `done` (the quote card).
+-- Moving out where there's no button to fold into: shrinks the window to
+-- the icon spot, closes it as ✕ does, then runs `done` (the quote card).
 function Window:ShrinkAway(done)
     if not self:IsShown() then
         return
@@ -1003,7 +1001,7 @@ function Window:Toggle()
 end
 
 -- ✕: from the expanded window back to the Kit check; from the Kit check,
--- closed, and the launcher button put away until the next rested area.
+-- closed.
 function Window:Close()
     if self.model:IsExpanded() then
         self.model:ShowCompact()

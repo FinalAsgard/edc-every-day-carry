@@ -4,7 +4,7 @@ local addon = test.newAddon("Core/LauncherState.lua")
 local LauncherState = addon.LauncherState
 
 local function facts(overrides)
-    local value = { enabled = true, resting = true, windowOpen = false, putAway = false, short = 0, over = 0 }
+    local value = { enabled = true, resting = true, windowOpen = false, short = 0, over = 0 }
     local key, setting
     for key, setting in pairs(overrides or {}) do
         value[key] = setting
@@ -16,7 +16,7 @@ test.test("the button shows in a rested area while the window is folded", functi
     test.assertTrue(LauncherState.Evaluate(facts()).shown)
     test.assertFalse(LauncherState.Evaluate(facts({ resting = false })).shown, "not outside rest")
     test.assertFalse(LauncherState.Evaluate(facts({ windowOpen = true })).shown, "never with the window")
-    test.assertFalse(LauncherState.Evaluate(facts({ putAway = true })).shown, "not after ✕ until the next rest")
+    test.assertFalse(LauncherState.Evaluate(facts({ excluded = true })).shown, "not in an excluded place")
     test.assertFalse(LauncherState.Evaluate(facts({ enabled = false })).shown, "not with the setting off")
 end)
 

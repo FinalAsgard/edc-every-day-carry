@@ -155,19 +155,14 @@ test.test("outside a rested area the icon just closes the window", function()
     test.assertFalse(world.button:IsShown())
 end)
 
-test.test("✕ puts the button away until the next rested area", function()
+test.test("✕ closes the window and the button stays in a rested area", function()
     local world = newWorld({ resting = true })
     click(world.button)
 
     click(world.window.closeButton)
 
     test.assertFalse(world.window:IsShown())
-    test.assertFalse(world.button:IsShown())
-    setResting(world, true)
-    test.assertFalse(world.button:IsShown(), "still the same rested area")
-    setResting(world, false)
-    setResting(world, true)
-    test.assertTrue(world.button:IsShown(), "the next rest entry brings it back")
+    test.assertTrue(world.button:IsShown(), "always there in a rested area")
 end)
 
 test.test("leaving rest with the window open keeps the window; folding then just closes it", function()
@@ -469,18 +464,19 @@ test.test("the sound plays only when it opens by itself, and only when enabled",
     test.assertEqual(1, world.rest.sounds, "not for a manual open")
 end)
 
-test.test("in an excluded place: no opening by itself and no glow, but the button shows", function()
+test.test("in an excluded place: no opening by itself and no button", function()
     local world = shortWorld()
     world.exclusions:Add("Stormwind City", "Trade District")
     setResting(world, true)
     runTimers(world)
     test.assertFalse(world.window:IsShown())
-    test.assertTrue(world.button:IsShown())
-    test.assertFalse(world.button.glow:IsShown())
+    test.assertFalse(world.button:IsShown())
+    test.assertFalse(world.launcher:CanFold(), "nothing to fold into there")
 
     world.rest.subzone = "Old Town"
     world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "ZONE_CHANGED")
-    test.assertTrue(world.button.glow:IsShown(), "the rest of the zone isn't excluded")
+    test.assertTrue(world.button:IsShown(), "the rest of the zone isn't excluded")
+    test.assertTrue(world.button.glow:IsShown())
 end)
 
 test.test("/edc probe rest reports the auto-open state", function()
@@ -493,7 +489,7 @@ test.test("/edc probe rest reports the auto-open state", function()
     addon.launcher = nil
 end)
 
-test.test("Moving out shrinks the window into the button's spot, puts the button away, then hands over", function()
+test.test("Moving out with no button to fold into shrinks the window away, then hands over", function()
     local world = newWorld({ resting = true })
     world.launcher:Open()
     animate(world, 1)
@@ -505,6 +501,18 @@ test.test("Moving out shrinks the window into the button's spot, puts the button
     animate(world, 1)
     test.assertFalse(world.window:IsShown())
     test.assertTrue(handed, "then the quote card")
-    test.assertTrue(world.launcher.putAway, "away until the next rested area, as ✕")
-    test.assertFalse(world.button:IsShown())
+end)
+
+test.test("after the quote, the button is still there in a rested area", function()
+    local world = newWorld({ resting = true })
+    world.launcher:Open()
+    animate(world, 1)
+    local handed = false
+    world.window:Fold(function()
+        handed = true
+    end)
+    animate(world, 1)
+    test.assertTrue(handed)
+    test.assertFalse(world.window:IsShown())
+    test.assertTrue(world.button:IsShown(), "it stays")
 end)

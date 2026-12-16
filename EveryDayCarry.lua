@@ -170,8 +170,8 @@ local function startInterface(database, characterKey, character)
             window:EditList(id)
         end,
     })
-    -- Moving out: a quote card where the button sits (when this character
-    -- has quotes on), then gone until the next rested area.
+    -- Moving out: a quote card by the button (when this character has
+    -- quotes on).
     local quoteDeck = addon.QuoteDeck.Create(addon.QUOTES or {}, database.quoteDeck, function(n)
         return math.random(n)
     end)
@@ -182,12 +182,12 @@ local function startInterface(database, characterKey, character)
             return window:IconSpot()
         end,
     })
-    -- Squared away in a rested area, the button stays: the window folds
-    -- into it and the quote sits beside it. Otherwise the button goes away
-    -- until the next rested area, as with ✕.
+    -- Where the button is (a rested area, not excluded) the window folds
+    -- into it and the quote sits beside it. Elsewhere the window shrinks
+    -- away and the quote takes the button's spot.
     local function movingOut()
         local launcher = addon.launcher
-        local stays = carry:Summary().allSet and launcher ~= nil and launcher:CanFold()
+        local stays = launcher ~= nil and launcher:CanFold()
         local quote = settings:Get("quotes") and quoteDeck:Next() or nil
         local function showQuote()
             if quote ~= nil then
