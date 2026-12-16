@@ -10,10 +10,12 @@ local _, addon = ...
 --   short       how many items are short or missing
 --   over        how many items are over a limit
 --   excluded    the player is in an excluded place (no button there)
+--   putAway     right-clicked away since the last rest entry
 -- Returns { shown, glow, lines }: whether the button shows, whether it
 -- pulses red, and its tooltip lines.
 local LauncherState = {
     TITLE = "EDC – Kit check",
+    HINT = "Right-click to hide until your next rested area",
     SQUARED_AWAY = "Squared away",
 }
 addon.LauncherState = LauncherState
@@ -40,10 +42,10 @@ function LauncherState.Evaluate(facts)
     -- Always there in a rested area, except in an excluded place. The
     -- button and the window are never both shown.
     local shown = facts.enabled == true and facts.resting == true and facts.windowOpen ~= true
-        and facts.excluded ~= true
+        and facts.excluded ~= true and facts.putAway ~= true
     return {
         shown = shown,
         glow = shown and wrong,
-        lines = { LauncherState.TITLE, LauncherState.CountsText(facts.short, facts.over) },
+        lines = { LauncherState.TITLE, LauncherState.CountsText(facts.short, facts.over), LauncherState.HINT },
     }
 end

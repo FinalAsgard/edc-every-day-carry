@@ -23,7 +23,7 @@ In the window, ✎ switches between the compact Kit check and the expanded edito
 
 ### The button in rested areas
 
-In any rested area (a city or an inn) a round crosshair button appears, at login, after a reload or hearth, or when you walk in. Click it and the Kit check grows out of it, its round icon right where the button was; click that icon to fold the window back into the button. Outside rested areas the icon just closes the window. ✕ (and Escape) on the Kit check close the window; in a rested area the button is always there, except in places you've excluded.
+In any rested area (a city or an inn) a round crosshair button appears, at login, after a reload or hearth, or when you walk in. Click it and the Kit check grows out of it, its round icon right where the button was; click that icon to fold the window back into the button. Outside rested areas the icon just closes the window. ✕ (and Escape) on the Kit check close the window; in a rested area the button is always there, except in places you've excluded. Right-click the button to hide it until your next rested area.
 
 - While anything is short or over a limit, the folded button pulses red. Hover it for "N short · M to leave behind", or "Squared away".
 - Drag the button or the window: they share one spot, and **Lock button and window** in Settings pins both.

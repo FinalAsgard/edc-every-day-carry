@@ -9,7 +9,8 @@ local _, addon = ...
 -- It shows on entering any rested area (IsResting and PLAYER_UPDATE_RESTING,
 -- also checked at login, on reload and after a loading screen) and hides
 -- when rest ends, unless the window is open. It's always there in a rested
--- area, except in an excluded place. While something is short or over a limit and
+-- area, except in an excluded place, or after a right-click (until the next
+-- rest entry). While something is short or over a limit and
 -- the window is folded, a soft red halo pulses around it. It fades in and
 -- out on entering and leaving rest. It sits above the window and looks just
 -- like the window's header icon on the same spot, so opening and folding are
@@ -69,6 +70,7 @@ function LauncherButton.Create(options)
         end,
         exclusions = options.exclusions,
         presenceListeners = {},
+        putAway = false,
         resting = false,
         events = {},
         elapsed = 0,
@@ -143,6 +145,9 @@ function View:UpdateRest(event)
     local entered = resting and not self.resting
     if resting ~= self.resting then
         self.policy:RestChanged(resting)
+    end
+    if entered then
+        self.putAway = false
     end
     self.resting = resting
     self:Refresh()
@@ -226,6 +231,7 @@ end
 -- on, and not an excluded place.
 function View:CanFold()
     return self.resting and self.settings:Get("buttonInRestedAreas") == true and not self:IsExcluded()
+        and not self.putAway
 end
 
 function View:Counts()
@@ -245,7 +251,15 @@ function View:Evaluate()
         short = short,
         over = over,
         excluded = self:IsExcluded(),
+        putAway = self.putAway,
     })
+end
+
+-- Right-click: hidden until the next rest entry.
+function View:PutAway()
+    self.putAway = true
+    self:HideTooltip()
+    self:Refresh()
 end
 
 function View:Build()
@@ -263,7 +277,7 @@ function View:Build()
     button:SetClampedToScreen(true)
     button:SetMovable(true)
     button:EnableMouse(true)
-    button:RegisterForClicks("LeftButtonUp")
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:RegisterForDrag("LeftButton")
     -- The glow sits behind the disc and spills past it.
     local glow = Theme.Texture(button, "BACKGROUND", Theme.TEXTURES.glow, "glow")
@@ -281,8 +295,12 @@ function View:Build()
     crosshair:SetPoint("CENTER", button, "CENTER", 0, 0)
     button.glow, button.edge = glow, edge
 
-    button:SetScript("OnClick", function()
-        self:Open()
+    button:SetScript("OnClick", function(_, mouseButton)
+        if mouseButton == "RightButton" then
+            self:PutAway()
+        else
+            self:Open()
+        end
     end)
     button:SetScript("OnDragStart", function()
         self:StartDrag()
@@ -488,6 +506,7 @@ function View:ShowTooltip()
     pcall(tooltip.SetOwner, tooltip, self.button, "ANCHOR_RIGHT")
     pcall(tooltip.SetText, tooltip, verdict.lines[1], 1, 1, 1)
     pcall(tooltip.AddLine, tooltip, verdict.lines[2], 0.72, 0.75, 0.78)
+    pcall(tooltip.AddLine, tooltip, verdict.lines[3], 0.54, 0.58, 0.61)
     pcall(tooltip.Show, tooltip)
     self.tooltipShown = true
 end
@@ -507,7 +526,7 @@ function View:ProbeLines()
     local lines = {
         "Launcher: " .. (verdict.shown and "shown" or "hidden") .. (verdict.glow and ", glowing" or "")
             .. "; setting " .. tostring(self.settings:Get("buttonInRestedAreas"))
-            .. ", resting " .. tostring(self.resting)
+            .. ", resting " .. tostring(self.resting) .. ", put away " .. tostring(self.putAway)
             .. ", window " .. (self.window:IsShown() and "open" or "folded")
             .. ", " .. short .. " short, " .. over .. " over",
     }
