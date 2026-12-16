@@ -162,3 +162,20 @@ test.test("beside the button the card has no icon of its own and sits to its rig
     card:Show({ text = "Again." })
     test.assertTrue(card.frame.icon:IsShown(), "at the spot, it has the icon")
 end)
+
+test.test("the card grows to fit a long quote once the text has wrapped", function()
+    local card = newCard()
+    local measured = 16
+    card:Show({ text = string.rep("word ", 40), by = "Someone" })
+    local frame = card.frame
+    frame.quote.GetStringHeight = function()
+        return measured
+    end
+    frame.by.GetStringHeight = function()
+        return 13
+    end
+    frame.scripts.OnUpdate(frame, 0)
+    measured = 96
+    frame.scripts.OnUpdate(frame, 0)
+    test.assertEqual(96 + 13 + 6 + 24, frame:GetHeight(), "quote, attribution and padding all inside")
+end)
