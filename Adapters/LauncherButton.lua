@@ -82,7 +82,10 @@ function LauncherButton.Create(options)
     view.window:OnVisibility(function(shown, reason)
         -- Opening (by itself or by hand) and dismissing both suppress.
         view.policy:Suppress()
-        if not shown then
+        if shown then
+            -- /edc or the minimap button: back to normal after a right-click.
+            view.putAway = false
+        else
             view.folding = false
         end
         view:Refresh()
