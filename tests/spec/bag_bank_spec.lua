@@ -276,3 +276,18 @@ test.test("a pool-style enumerator (button, true), as Retail's bank panel gives,
     test.assertEqual(2, #buttons)
     test.assertTrue(buttons[1] == pooled[1])
 end)
+
+test.test("outlines are drawn only while the button or window is on screen", function()
+    local world = overlayWorld()
+    local present = false
+    world.overlay.active = function()
+        return present
+    end
+    world.overlay:Refresh()
+    test.assertFalse(shownOverlay(world.buttons[1]), "no button, no window: no outlines")
+    test.assertFalse(shownOverlay(world.buttons[2]))
+    present = true
+    world.overlay:Refresh()
+    test.assertTrue(shownOverlay(world.buttons[1]), "ready stacks too, while the button shows")
+    test.assertTrue(shownOverlay(world.buttons[2]))
+end)

@@ -68,6 +68,7 @@ function LauncherButton.Create(options)
             return 0
         end,
         exclusions = options.exclusions,
+        presenceListeners = {},
         resting = false,
         events = {},
         elapsed = 0,
@@ -388,6 +389,14 @@ function View:Refresh(instant)
     local verdict = self:Evaluate()
     self.verdict = verdict
     self:SetVisible(verdict.shown, instant)
+    local present = self:IsPresent()
+    if present ~= self.present then
+        self.present = present
+        local index
+        for index = 1, #self.presenceListeners do
+            pcall(self.presenceListeners[index], present)
+        end
+    end
     if verdict.glow then
         button.glow:Show()
     else
@@ -397,6 +406,17 @@ function View:Refresh(instant)
     if self.tooltipShown then
         self:ShowTooltip()
     end
+end
+
+-- Whether EDC is on screen: the button (by the verdict, so a fade-out
+-- already counts as gone) or the window.
+function View:IsPresent()
+    return (self.verdict ~= nil and self.verdict.shown) or self.window:IsShown() == true
+end
+
+-- listener(present) runs when the button-or-window presence changes.
+function View:OnPresenceChange(listener)
+    table.insert(self.presenceListeners, listener)
 end
 
 -- Fades the button in (shown) or out, then hides it once it's clear.

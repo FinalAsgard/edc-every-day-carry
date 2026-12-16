@@ -12,7 +12,9 @@ local _, addon = ...
 --   slot     button:GetBagID() (Retail), else the frame's GetID(); the slot
 --            is button:GetID()
 -- Refreshes when a bag frame shows or updates, on rescans, list edits,
--- toggles and the two settings, coalesced to once a frame.
+-- toggles and the two settings, coalesced to once a frame. Drawn only while
+-- the launcher button or the window is on screen (not outside rested areas
+-- or in excluded places with the window closed).
 --
 -- The bank: stacks of anything you still need more of get the blue
 -- outline, so they're easy to grab. Best guesses for its buttons:
@@ -38,9 +40,14 @@ addon.BagOverlay = BagOverlay
 local View = {}
 View.__index = View
 
--- options: environment, settings, state (CarryState), scanner (BagScanner)
+-- options: environment, settings, state (CarryState), scanner (BagScanner),
+-- active (function -> whether to draw: only while the launcher button or the
+-- window is on screen; default always)
 function BagOverlay.Create(options)
     local view = setmetatable({
+        active = options.active or function()
+            return true
+        end,
         environment = options.environment,
         settings = options.settings,
         state = options.state,
@@ -332,11 +339,12 @@ end
 -- Draws every shown bag frame's outlines.
 function View:Refresh()
     local outlines = {}
-    if self.settings:Get("bagOutlines") then
+    local drawing = self.settings:Get("bagOutlines") and self.active()
+    if drawing then
         outlines = OutlineAllocation.Allocate(self.state:Requirements(), self.scanner.slots or {})
     end
     self.outlines = outlines
-    local needed = self.settings:Get("bagOutlines") and self:Needed() or {}
+    local needed = drawing and self:Needed() or {}
     self.bankOutlined = 0
     local frames = self:Frames()
     local bankFrames = self:BankFrames()

@@ -266,6 +266,12 @@ local function startInterface(database, characterKey, character)
         settings = settings,
         state = carry,
         scanner = scanner,
+        active = function()
+            if addon.launcher ~= nil then
+                return addon.launcher:IsPresent()
+            end
+            return window:IsShown() == true
+        end,
     })
     addon.bagOverlay:Start()
     addon.minimapButton = addon.MinimapButton.Create({
@@ -286,6 +292,9 @@ local function startInterface(database, characterKey, character)
             return client:GetTime()
         end,
     })
+    addon.launcher:OnPresenceChange(function()
+        addon.bagOverlay:Schedule()
+    end)
     addon.launcher:Start()
     addon.addonOptions = addon.AddonOptions.Create({ environment = environment, open = openSettings })
     addon.addonOptions:Register()
