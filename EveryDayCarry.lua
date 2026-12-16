@@ -95,7 +95,7 @@ end
 -- Builds what needs saved settings, once.
 local function startInterface(database, characterKey, character)
     local characterName = character.displayName
-    local settings = addon.SettingsModel.Create(database.settings)
+    local settings = addon.SettingsModel.Create(database.settings, character.settings)
     addon.settings = settings
 
     -- The carry check: this character's base list and active modifier lists
@@ -115,6 +115,47 @@ local function startInterface(database, characterKey, character)
         carry:SetCounts(counts)
     end)
     addon.itemInfo, addon.carry, addon.bagScanner, addon.library = itemInfo, carry, scanner, library
+    -- Places where the Kit check won't open by itself (every character).
+    local exclusions = addon.Exclusions.Create(database.exclusions)
+    addon.exclusions = exclusions
+    local function currentZone()
+        local function text(name)
+            local fn = environment[name]
+            if type(fn) ~= "function" then
+                return nil
+            end
+            local ok, value = pcall(fn)
+            return ok and type(value) == "string" and value or nil
+        end
+        return text("GetRealZoneText") or text("GetZoneText") or "", text("GetSubZoneText") or ""
+    end
+
+    -- This character's bank as last seen: a hint on Still need rows and
+    -- the tooltip line; it never counts as carried.
+    local bank = character.bank
+    local function epoch()
+        return type(environment.time) == "function" and environment.time() or 0
+    end
+    local function bankHint(itemID, shortfall)
+        return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, epoch())
+    end
+    addon.bankWatcher = addon.BankWatcher.Create({
+        environment = environment,
+        bank = bank,
+        now = epoch,
+        onChange = function()
+            carry:Changed()
+        end,
+    })
+    addon.bankWatcher:Start()
+    addon.tooltipHook = addon.TooltipHook.Create({
+        environment = environment,
+        state = carry,
+        bankCount = function(itemID)
+            return addon.BankSnapshot.Count(bank, itemID)
+        end,
+    })
+    addon.tooltipHook:Start()
 
     local function getCharacterName()
         return characterName
@@ -129,6 +170,39 @@ local function startInterface(database, characterKey, character)
             window:EditList(id)
         end,
     })
+    -- Moving out: a quote card by the button (when this character has
+    -- quotes on).
+    local quoteDeck = addon.QuoteDeck.Create(addon.QUOTES or {}, database.quoteDeck, function(n)
+        return math.random(n)
+    end)
+    addon.quoteCard = addon.QuoteCard.Create({
+        environment = environment,
+        settings = settings,
+        spot = function()
+            return window:IconSpot()
+        end,
+    })
+    -- Where the button is (a rested area, not excluded) the window folds
+    -- into it and the quote sits beside it. Elsewhere the window shrinks
+    -- away and the quote takes the button's spot.
+    local function movingOut()
+        local launcher = addon.launcher
+        local stays = launcher ~= nil and launcher:CanFold()
+        local quote = settings:Get("quotes") and quoteDeck:Next() or nil
+        local function showQuote()
+            if quote ~= nil then
+                addon.quoteCard:Show(quote, stays)
+            end
+        end
+        if stays then
+            window:Fold(showQuote)
+        elseif quote ~= nil then
+            window:ShrinkAway(showQuote)
+        else
+            window:Hide("close")
+        end
+    end
+
     local function openNewList()
         newListDialog:Show(window.frame)
     end
@@ -148,6 +222,10 @@ local function startInterface(database, characterKey, character)
                 state = carry,
                 itemInfo = itemInfo,
                 onNewList = openNewList,
+                exclusions = exclusions,
+                zone = currentZone,
+                bankHint = bankHint,
+                onMovingOut = movingOut,
             }),
             base = addon.BaseEditor.Create({
                 environment = environment,
@@ -176,11 +254,26 @@ local function startInterface(database, characterKey, character)
         -- Rarely needed, so it lives at the end of Settings.
         settingsCards = {
             addon.CategorySettings.Create({ environment = environment, state = carry }),
+            addon.ExclusionSettings.Create({ environment = environment, exclusions = exclusions }),
             addon.CharacterSettings.Create({ environment = environment, state = carry }),
         },
     })
     addon.window = window
     scanner:Start()
+    -- Outlines and corner markers on the default bags.
+    addon.bagOverlay = addon.BagOverlay.Create({
+        environment = environment,
+        settings = settings,
+        state = carry,
+        scanner = scanner,
+        active = function()
+            if addon.launcher ~= nil then
+                return addon.launcher:IsPresent()
+            end
+            return window:IsShown() == true
+        end,
+    })
+    addon.bagOverlay:Start()
     addon.minimapButton = addon.MinimapButton.Create({
         environment = environment,
         settings = settings,
@@ -188,6 +281,21 @@ local function startInterface(database, characterKey, character)
         openSettings = openSettings,
     })
     addon.minimapButton:Start()
+    -- The round button in rested areas, which the Kit check opens out of.
+    addon.launcher = addon.LauncherButton.Create({
+        environment = environment,
+        settings = settings,
+        state = carry,
+        window = window,
+        exclusions = exclusions,
+        now = function()
+            return client:GetTime()
+        end,
+    })
+    addon.launcher:OnPresenceChange(function()
+        addon.bagOverlay:Schedule()
+    end)
+    addon.launcher:Start()
     addon.addonOptions = addon.AddonOptions.Create({ environment = environment, open = openSettings })
     addon.addonOptions:Register()
 end

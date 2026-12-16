@@ -309,7 +309,7 @@ end
 
 function Probes.Rest(environment)
     local inInstance, instanceType = call(environment.IsInInstance)
-    return {
+    local lines = {
         "IsResting: " .. (type(environment.IsResting) == "function" and text(call(environment.IsResting)) or "missing"),
         "Zone: " .. text(call(environment.GetRealZoneText) or call(environment.GetZoneText)) ..
             ", subzone: " .. text(call(environment.GetSubZoneText)) ..
@@ -320,6 +320,18 @@ function Probes.Rest(environment)
         eventLine(environment, { "PLAYER_UPDATE_RESTING", "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA",
             "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }),
     }
+    -- The launcher button's state, once the interface has started.
+    local launcher = addon.launcher
+    if type(launcher) == "table" and type(launcher.ProbeLines) == "function" then
+        local ok, extra = pcall(launcher.ProbeLines, launcher)
+        if ok and type(extra) == "table" then
+            local index
+            for index = 1, #extra do
+                table.insert(lines, extra[index])
+            end
+        end
+    end
+    return lines
 end
 
 local function frameName(frame)
@@ -336,7 +348,8 @@ local function itemButtons(environment, frame, limit)
     if type(frame.EnumerateValidItems) == "function" then
         local ok, iterator, state, start = pcall(frame.EnumerateValidItems, frame)
         if ok and type(iterator) == "function" then
-            for _, button in iterator, state, start do
+            for first, second in iterator, state, start do
+                local button = type(second) == "table" and second or first
                 table.insert(buttons, button)
                 if #buttons >= limit then
                     break
@@ -505,6 +518,18 @@ function Probes.Bank(environment)
     return lines
 end
 
+-- Adds what an EDC part reports about itself (its ProbeLines) to `lines`.
+function Probes.With(lines, part)
+    if type(part) == "table" and type(part.ProbeLines) == "function" then
+        local more = part:ProbeLines()
+        local index
+        for index = 1, #more do
+            table.insert(lines, more[index])
+        end
+    end
+    return lines
+end
+
 -- Registers every topic above with a probe registry.
 function Probes.RegisterAll(probe, environment)
     probe:Register("bags", "bag and reagent-bag APIs, and the item on the cursor", function()
@@ -514,13 +539,13 @@ function Probes.RegisterAll(probe, environment)
         return Probes.Rest(environment)
     end)
     probe:Register("bagframes", "the open bag windows and their item buttons", function()
-        return Probes.BagFrames(environment)
+        return Probes.With(Probes.BagFrames(environment), addon.bagOverlay)
     end)
     probe:Register("tooltip", "the item tooltip and its hooks", function()
-        return Probes.Tooltip(environment)
+        return Probes.With(Probes.Tooltip(environment), addon.tooltipHook)
     end)
     probe:Register("bank", "bank containers and events", function()
-        return Probes.Bank(environment)
+        return Probes.With(Probes.Bank(environment), addon.bankWatcher)
     end)
     probe:Register("item", "an item's details and quality rank by ID, owned or not", function(arguments)
         return Probes.Item(environment, arguments)

@@ -4,13 +4,13 @@ local addonName, addon = ...
 -- reads the current build's names from `addon.Identity`.
 local VARIANTS = {
     EveryDayCarry = {
-        displayName = "EDC – Every Day Carry",
+        displayName = "EDC – Everyday Carry",
         shortName = "EDC",
         slashAlias = "/everydaycarry",
         slashCommand = "/edc",
     },
     EveryDayCarryDev = {
-        displayName = "EDC – Every Day Carry (Dev)",
+        displayName = "EDC – Everyday Carry (Dev)",
         shortName = "EDC Dev",
         slashAlias = "/everydaycarrydev",
         slashCommand = "/edcdev",

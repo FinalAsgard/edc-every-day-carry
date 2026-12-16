@@ -6,11 +6,11 @@ local addonName, addon = ...
 --   expanded  a side panel (Base loadout, My lists, Library; Settings and
 --             the version at the bottom) and the selected page
 -- The header starts with the round crosshair icon. The window's saved
--- position is that icon's spot, so the launcher button (#32) can sit exactly
--- on it, and switching views grows the window out from it. ✕ and the icon
--- step down (the expanded window back to the Kit check, the Kit check
--- closed or folded away), and so does Escape. The frame is built the
--- first time it's shown.
+-- position is that icon's spot, so the launcher button (LauncherButton)
+-- sits exactly on it: the window grows out of the button and folds back
+-- into it. ✕ and the icon step down (the expanded window back to the Kit
+-- check; from the Kit check, ✕ closes, the icon folds into the button), and so does Escape. The frame is built the first
+-- time it's shown.
 local Theme = addon.Theme
 local WindowModel = addon.WindowModel
 local SettingsModel = addon.SettingsModel
@@ -30,6 +30,18 @@ local EdcWindow = {
     FONT_REFRESH_SECONDS = 0.5,
     SETTINGS_GAP = 16,
     SETTINGS_STEP = 40,
+    -- Growing out of the launcher button, and folding back into it, from
+    -- ANIMATION_FROM of full size. Growing eases out (it slows as it settles
+    -- into place); folding eases in. The fade is quicker than the scale:
+    -- opening, the window is solid well before it lands; folding, it fades
+    -- only at the end.
+    GROW_SECONDS = 0.24,
+    FOLD_SECONDS = 0.18,
+    FADE_SECONDS = 0.1,
+    ANIMATION_FROM = 0.1,
+    -- With no saved spot, the window's top-left sits this far from the
+    -- screen's middle (frame units), so the icon is ICON_X/ICON_Y further.
+    DEFAULT_OFFSET = { x = -190, y = 220 },
     PLACEHOLDERS = {
         compact = "Nothing to check yet. Your base list and modifier lists arrive in a later update; ✎ opens the editor.",
         base = "This character's base list arrives in a later update.",
@@ -69,6 +81,7 @@ function EdcWindow.Create(options)
         end,
         frameName = addonName .. "Window",
         views = options.views or {},
+        visibilityListeners = {},
         settingsCards = options.settingsCards or {},
         switches = {},
     }, Window)
@@ -583,8 +596,212 @@ function Window:ApplyPosition()
     if x ~= nil then
         frame:SetPoint("TOPLEFT", self.environment.UIParent, "BOTTOMLEFT", x, y)
     else
-        frame:SetPoint("TOPLEFT", self.environment.UIParent, "CENTER", -EdcWindow.COMPACT.width / 2, 220)
+        frame:SetPoint("TOPLEFT", self.environment.UIParent, "CENTER", EdcWindow.DEFAULT_OFFSET.x,
+            EdcWindow.DEFAULT_OFFSET.y)
     end
+end
+
+-- The icon's spot in screen units: the saved one, or where the window opens
+-- with none saved. The launcher button sits here. Nil when the screen's size
+-- isn't known.
+function Window:IconSpot()
+    local saved = self.settings:Get("windowPosition")
+    if type(saved) == "table" then
+        return { x = saved.x, y = saved.y }
+    end
+    local parent = self.environment.UIParent
+    local x, y
+    if type(parent) == "table" and type(parent.GetCenter) == "function" then
+        x, y = parent:GetCenter()
+    end
+    if type(x) ~= "number" or type(y) ~= "number" then
+        return nil
+    end
+    local scale = self.settings:Get("windowScale")
+    return {
+        x = x + (EdcWindow.DEFAULT_OFFSET.x + WindowModel.ICON_X) * scale,
+        y = y + (EdcWindow.DEFAULT_OFFSET.y - WindowModel.ICON_Y) * scale,
+    }
+end
+
+-- listener(shown, reason) runs whenever the window shows or hides. Reasons
+-- for hiding: "close" (✕ or Escape on the Kit check, or Moving out), "fold" (the icon: back into the
+-- button), or "toggle" (/edc, the minimap button).
+function Window:OnVisibility(listener)
+    table.insert(self.visibilityListeners, listener)
+end
+
+function Window:NotifyVisibility(shown, reason)
+    local index
+    for index = 1, #self.visibilityListeners do
+        self.visibilityListeners[index](shown, reason)
+    end
+end
+
+-- The launcher button, which the icon folds into (see LauncherButton).
+function Window:SetLauncher(launcher)
+    self.launcher = launcher
+end
+
+-- Easing: out (fast, then settling) for growing, in (slow, then quick) for
+-- folding.
+local function easeOut(t)
+    local inverse = 1 - t
+    return 1 - inverse * inverse * inverse
+end
+
+local function easeIn(t)
+    return t * t * t
+end
+
+-- Draws the window at `factor` of its size with the round icon still on its
+-- spot, at `alpha`. The real scale and position change, so nothing has to
+-- snap back when the animation ends.
+function Window:DrawAt(factor, alpha)
+    local frame = self.frame
+    local base = self.settings:Get("windowScale")
+    local scale = math.max(0.01, base * factor)
+    frame:SetScale(scale)
+    frame:ClearAllPoints()
+    local spot = self:IconSpot()
+    local x, y
+    if spot ~= nil then
+        x, y = WindowModel.FrameOffset(spot, scale)
+    end
+    if x ~= nil then
+        frame:SetPoint("TOPLEFT", self.environment.UIParent, "BOTTOMLEFT", x, y)
+    else
+        self:ApplyPosition()
+    end
+    frame:SetAlpha(alpha)
+end
+
+-- Back to the window's own scale, place and opacity.
+function Window:EndAnimation()
+    self.animating = nil
+    if self.frame ~= nil then
+        self.frame:SetAlpha(1)
+        self:ApplyScale()
+    end
+end
+
+-- One frame of the grow or fold.
+function Window:StepAnimation(elapsed)
+    local animation = self.animating
+    if animation == nil then
+        return
+    end
+    animation.elapsed = animation.elapsed + (elapsed or 0)
+    local t = math.min(1, animation.elapsed / animation.seconds)
+    local small = EdcWindow.ANIMATION_FROM
+    local factor, alpha
+    if animation.grow then
+        factor = small + (1 - small) * easeOut(t)
+        alpha = math.min(1, animation.elapsed / EdcWindow.FADE_SECONDS)
+    else
+        factor = 1 - (1 - small) * easeIn(t)
+        local left = animation.seconds - animation.elapsed
+        alpha = math.max(0, math.min(1, left / EdcWindow.FADE_SECONDS))
+    end
+    if t >= 1 then
+        local done = animation.done
+        if animation.grow then
+            self:EndAnimation()
+        else
+            -- Hidden while still small and clear, then reset for next time.
+            self.animating = nil
+            if done ~= nil then
+                done()
+            end
+            self:EndAnimation()
+            return
+        end
+        if done ~= nil then
+            done()
+        end
+        return
+    end
+    self:DrawAt(factor, alpha)
+end
+
+-- Plays the grow (true) or fold (false), then `done`. Driven frame by
+-- frame by an OnUpdate, with the window's real scale and position, rather
+-- than the game's scale animations (which can draw a frame or two at the
+-- window's old place when they end).
+function Window:Animate(grow, done)
+    local frame = self.frame
+    if frame == nil then
+        if done ~= nil then
+            done()
+        end
+        return
+    end
+    if self.animator == nil then
+        local animator = self:CreateFrame("Frame", self.environment.UIParent)
+        animator:SetScript("OnUpdate", function(_, elapsed)
+            self:StepAnimation(elapsed)
+        end)
+        self.animator = animator
+    end
+    -- A newer animation replaces one still running.
+    if self.animating ~= nil then
+        self:EndAnimation()
+    end
+    self.animating = {
+        grow = grow,
+        done = done,
+        elapsed = 0,
+        seconds = grow and EdcWindow.GROW_SECONDS or EdcWindow.FOLD_SECONDS,
+    }
+    self.animator:Show()
+    if grow then
+        self:DrawAt(EdcWindow.ANIMATION_FROM, 0)
+    else
+        self:DrawAt(1, 1)
+    end
+end
+
+-- The launcher button was clicked: the Kit check grows out of it, then
+-- `done` (the button can go once the window is in place).
+function Window:OpenFromLauncher(done)
+    self.model:ShowCompact()
+    if not self:Show() then
+        return false
+    end
+    self:Animate(true, done)
+    return true
+end
+
+-- The icon on the Kit check: back into the launcher button.
+-- `done` (optional) runs once the window is folded away.
+function Window:Fold(done)
+    if not self:IsShown() then
+        return
+    end
+    -- The button comes back on top while the window shrinks under it.
+    if self.launcher ~= nil and type(self.launcher.BeginFold) == "function" then
+        self.launcher:BeginFold()
+    end
+    self:Animate(false, function()
+        self:Hide("fold")
+        if done ~= nil then
+            done()
+        end
+    end)
+end
+
+-- Moving out where there's no button to fold into: shrinks the window to
+-- the icon spot, closes it as ✕ does, then runs `done` (the quote card).
+function Window:ShrinkAway(done)
+    if not self:IsShown() then
+        return
+    end
+    self:Animate(false, function()
+        self:Hide("close")
+        if done ~= nil then
+            done()
+        end
+    end)
 end
 
 function Window:ApplyScale()
@@ -682,6 +899,9 @@ function Window:OnSettingChanged(key)
     end
     if key == "windowScale" then
         self:ApplyScale()
+    elseif key == "windowPosition" and not self.dragging then
+        -- The launcher button was dragged: follow it.
+        self:ApplyPosition()
     end
     self:RefreshSettings()
 end
@@ -697,8 +917,12 @@ function Window:Show()
     local ok, text = pcall(self.subtitleOf)
     self.subtitleText = ok and type(text) == "string" and text or ""
     self:Refresh()
+    local wasShown = self.frame:IsShown() == true
     self.frame:Show()
     self:SyncEscape()
+    if not wasShown then
+        self:NotifyVisibility(true)
+    end
     return true
 end
 
@@ -749,10 +973,19 @@ function Window:SyncEscape()
     self.syncingEscape = false
 end
 
-function Window:Hide()
+-- Hides the window; `reason` as for OnVisibility (default "toggle").
+function Window:Hide(reason)
     if self.frame ~= nil then
+        local wasShown = self.frame:IsShown() == true
         self.frame:Hide()
+        -- Closed mid-animation: back to its own size for next time.
+        if self.animating ~= nil then
+            self:EndAnimation()
+        end
         self:SyncEscape()
+        if wasShown then
+            self:NotifyVisibility(false, reason or "toggle")
+        end
     end
 end
 
@@ -774,19 +1007,21 @@ function Window:Close()
         self.model:ShowCompact()
         self:Refresh()
     else
-        self:Hide()
+        self:Hide("close")
     end
 end
 
 -- The round crosshair icon steps down: an expanded page goes back to the
--- Kit check, and the Kit check folds away. Until the launcher button (#32)
--- exists, folding just closes the window.
+-- Kit check, and the Kit check folds into the launcher button. Outside a
+-- rested area (no button to fold into), folding just closes the window.
 function Window:StepDown()
     if self.model:IsExpanded() then
         self.model:ShowCompact()
         self:Refresh()
+    elseif self.launcher ~= nil and self.launcher:CanFold() then
+        self:Fold()
     else
-        self:Hide()
+        self:Hide("fold")
     end
 end
 

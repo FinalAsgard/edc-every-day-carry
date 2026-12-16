@@ -122,6 +122,24 @@ write("Ring.tga", 64, 64, function(x, y)
     return distance <= 31.5 and distance >= 29.5
 end)
 
+-- The launcher button's glow: a soft halo, strongest right at the button's
+-- edge and fading smoothly outward. Drawn at GLOW_SIZE (64) around a 40
+-- pixel button, so the edge is at 40/64 of the radius; inside it is under
+-- the disc.
+write("Glow.tga", 128, 128, function(x, y)
+    local radius = math.sqrt((x - 64) ^ 2 + (y - 64) ^ 2) / 64
+    local edge = 40 / 64
+    if radius <= edge then
+        return 1
+    end
+    local fade = 1 - (radius - edge) / (1 - edge)
+    if fade <= 0 then
+        return 0
+    end
+    -- Eased, so it thins out quickly rather than reading as a ring.
+    return fade * fade * fade
+end)
+
 -- The window's sweep: an ellipse fading out from the top-left corner,
 -- stretched over the whole window and tinted the accent at low alpha. It
 -- reaches about a third further than the canvas's 70%.

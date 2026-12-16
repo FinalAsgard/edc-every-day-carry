@@ -123,8 +123,21 @@ test.test("the settings page lists each section's settings in order", function()
     end
 
     test.assertEqual(
-        "Kit check: buttonInRestedAreas,openWhenShort,soundOnAutoOpen | Bags: bagOutlines,cornerMarkers | " ..
+        "Kit check: buttonInRestedAreas,openWhenShort,soundOnAutoOpen,quotes | Bags: bagOutlines,cornerMarkers | " ..
             "Window: minimapShown,locked",
         table.concat(names, " | ")
     )
+end)
+
+test.test("Quote when moving out is stored per character, on by default; the rest stay shared", function()
+    local shared, main, alt = {}, {}, {}
+    local onMain = SettingsModel.Create(shared, main)
+    local onAlt = SettingsModel.Create(shared, alt)
+    test.assertEqual(true, onMain:Get("quotes"))
+    onMain:Set("quotes", false)
+    test.assertEqual(false, main.quotes)
+    test.assertEqual(nil, shared.quotes, "not in the account-wide settings")
+    test.assertEqual(true, onAlt:Get("quotes"), "the alt keeps its own")
+    onMain:Set("locked", true)
+    test.assertEqual(true, SettingsModel.Create(shared, {}):Get("locked"), "account-wide settings are shared")
 end)

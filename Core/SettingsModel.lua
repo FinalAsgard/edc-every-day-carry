@@ -11,6 +11,8 @@ local _, addon = ...
 --   position  the window's saved spot ({ x, y } numbers) or nil for unset
 --   table     a table some library keeps its own state in
 -- Entries with a `section` and `label` are drawn on the Settings page.
+-- Entries with `perCharacter` live in this character's settings instead
+-- (characters[key].settings); every other setting is account-wide.
 local SettingsModel = {
     SECTIONS = {
         { id = "kitCheck", label = "Kit check" },
@@ -31,12 +33,16 @@ local SettingsModel = {
             label = "Sound when it opens by itself",
         },
         {
+            key = "quotes", kind = "boolean", default = true, section = "kitCheck", perCharacter = true,
+            label = "Quote when moving out", hint = "This character only.",
+        },
+        {
             key = "bagOutlines", kind = "boolean", default = true, section = "bags",
-            label = "Bag outlines", hint = "Gold on target, blue short, red for extra stacks.",
+            label = "Bag outlines", hint = "Blue ready, gold not enough, red for extra stacks.",
         },
         {
             key = "cornerMarkers", kind = "boolean", default = true, section = "bags",
-            label = "Corner markers", hint = "− short, + over, so color isn't the only signal.",
+            label = "Corner markers", hint = "+ need more, − too many, > move from the bank.",
         },
         {
             key = "minimapShown", kind = "boolean", default = true, section = "window",
@@ -112,36 +118,46 @@ end
 local Model = {}
 Model.__index = Model
 
--- `settings` is the saved data's settings table. Missing or invalid values
--- are reset to their defaults straight away.
-function SettingsModel.Create(settings)
-    local model = setmetatable({ settings = settings, listeners = {} }, Model)
+-- `settings` is the saved data's settings table; `characterSettings` this
+-- character's (optional). Missing or invalid values are reset to their
+-- defaults straight away.
+function SettingsModel.Create(settings, characterSettings)
+    local model = setmetatable({ settings = settings, characterSettings = characterSettings or {}, listeners = {} },
+        Model)
     model:Repair()
     return model
+end
+
+function Model:Store(definition)
+    if definition ~= nil and definition.perCharacter then
+        return self.characterSettings
+    end
+    return self.settings
 end
 
 function Model:Repair()
     local definitionIndex
     for definitionIndex = 1, #SettingsModel.DEFINITIONS do
         local definition = SettingsModel.DEFINITIONS[definitionIndex]
-        local stored = self.settings[definition.key]
+        local store = self:Store(definition)
+        local stored = store[definition.key]
         local value = normalize(definition, stored)
         if definition.kind == "position" then
-            self.settings[definition.key] = value or nil
+            store[definition.key] = value or nil
         elseif value == nil then
             if definition.kind == "table" then
-                self.settings[definition.key] = {}
+                store[definition.key] = {}
             else
-                self.settings[definition.key] = definition.default
+                store[definition.key] = definition.default
             end
         else
-            self.settings[definition.key] = value
+            store[definition.key] = value
         end
     end
 end
 
 function Model:Get(key)
-    return self.settings[key]
+    return self:Store(byKey[key])[key]
 end
 
 -- Stores a valid value (clamped where the kind allows) and tells listeners.
@@ -158,7 +174,7 @@ function Model:Set(key, value)
     if definition.kind == "position" then
         normalized = normalized or nil
     end
-    self.settings[key] = normalized
+    self:Store(definition)[key] = normalized
     local listenerIndex
     for listenerIndex = 1, #self.listeners do
         pcall(self.listeners[listenerIndex], key, normalized)

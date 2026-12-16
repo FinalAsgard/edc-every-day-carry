@@ -1,4 +1,4 @@
-# EDC – Every Day Carry
+# EDC – Everyday Carry
 
 A World of Warcraft add-on for **WoW Forever** and **WoW Retail** that makes sure you leave town with what you always want to carry: your food, your drink, your potions, and whatever today's dungeon or raid calls for.
 
@@ -6,7 +6,7 @@ A World of Warcraft add-on for **WoW Forever** and **WoW Retail** that makes sur
 - When you enter a city or an inn, a small window shows what you're still short of and what you should leave behind.
 - Items you track get an outline in your bags: **gold** when on target, **blue** when short, **red** for the extra stacks to bank or sell.
 
-Status: each character's base list and the Kit check work. Modifier lists, opening by itself in rested areas, bag outlines and bank hints come next. See [docs/design.md](docs/design.md) for the full design.
+Status: each character's base list, modifier lists, the Kit check and the button in rested areas work. Opening by itself when something's short, bag outlines and bank hints come next. See [docs/design.md](docs/design.md) for the full design.
 
 ## Using it
 
@@ -20,6 +20,21 @@ Status: each character's base list and the Kit check work. Modifier lists, openi
 The minimap button opens and closes the window (left-click) or opens Settings (right-click). Every setting lives on the window's Settings page; the game's AddOns options only hold a button that opens it.
 
 In the window, ✎ switches between the compact Kit check and the expanded editor. Drag the window by its header or its round crosshair icon; it reopens in the same place. Drag the bottom-right corner to make it bigger or smaller. ✕, Escape and the crosshair icon step down: the editor or Settings goes back to the Kit check, and the Kit check closes.
+
+### The button in rested areas
+
+In any rested area (a city or an inn) a round crosshair button appears, at login, after a reload or hearth, or when you walk in. Click it and the Kit check grows out of it, its round icon right where the button was; click that icon to fold the window back into the button. Outside rested areas the icon just closes the window. ✕ (and Escape) on the Kit check close the window; in a rested area the button is always there, except in places you've excluded. Right-click the button to hide it until your next rested area, or until you open the window with `/edc` or the minimap button.
+
+- While anything is short or over a limit, the folded button pulses red. Hover it for "N short · M to leave behind", or "Squared away".
+- Drag the button or the window: they share one spot, and **Lock button and window** in Settings pins both.
+- Turn it off with **Button in rested areas** in Settings; `/edc` and the minimap button still work.
+- **Opening by itself**: entering a rested area while something is short or over opens the Kit check out of the button a moment later (turn it off with **Open when something's short**; the button pulses instead). Never in combat (it opens when combat ends, if you're still resting and short) or in an instance. After it opens, or you open or close it yourself, it stays shut for 10 minutes, or until you've been away from rest for over 2 minutes. **Sound when it opens by itself** adds a soft sound.
+- **Don't open here**: the Kit check's ⋯ menu excludes this subzone or the whole zone. There it never opens by itself and the button doesn't show (`/edc` and the minimap button still open the window). Settings lists the excluded places with remove buttons; they're shared by every character.
+- **Moving out**: the Kit check's Moving out button shrinks the window into a small quote card where the button sits. The card shows a quote and who said it, fades after a few seconds (longer quotes stay longer), holds while hovered, and goes on a click or when combat starts. Quotes come in a shuffled order with no repeats until all have been shown, shared by every character. **Quote when moving out** (this character only) turns it off: Moving out then just closes the window. In a rested area the window folds into the button, which stays, and the quote sits beside it; elsewhere the window shrinks away and the quote takes the button's spot.
+- **Bag outlines**: tracked stacks in the default bags get a blue outline when ready (on target, and the stacks to keep), gold when there's not enough, and red on the extra stacks to leave behind; the fullest stacks are kept. Outlines show only while the button or the window is on screen, so they're gone outside rested areas (unless you open the window). In the bank, stacks of anything you still need more of are outlined blue, so they're easy to grab. **Corner markers** add "+" on stacks you need more of, "−" on extra ones, and ">" on bank stacks to move over. Both can be turned off in Settings.
+- **Tooltips**: tracked items show a line such as "EDC: 80 / 20 · 60 over (Base)", "EDC: 5 / 20 · 15 short (Healer)" or "EDC: Limit 5 (Raid)", on bag items, chat links and vendors.
+- **Bank**: opening your bank records what's there. Still need rows then show "(8 in bank)", or "(30 in bank ✓)" when it covers what's missing; hovering the hint says when the bank was last seen. Tooltips add "· N in bank". The bank never counts as carried.
+- `/edc probe rest` reports the rest state, zone, the button's state, the auto-open state and the last rest events seen.
 
 ### Your base list
 

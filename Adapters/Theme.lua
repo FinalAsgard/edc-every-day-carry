@@ -43,10 +43,16 @@ local Theme = {
         -- target in gold, over a limit in red.
         short = hex("5aa9f2"),
         gold = hex("d4a73a"),
+        -- Bag outlines: on target and kept, short, excess.
+        outlineGold = hex("e2b64a"),
+        outlineBlue = hex("4a9be2"),
+        outlineRed = hex("e24a3f"),
         -- The Lists chip's count badge when a list is on: gold, faint.
         badgeGold = hex("d4a73a", 0.18),
         badgeText = hex("e2b64a"),
         over = hex("ef5a5f"),
+        -- The launcher button's pulse while something is wrong.
+        glow = hex("e24a3f"),
         -- The dashed add box's edge, and a row picked out (a duplicate).
         dashed = hex("4a535c"),
         highlight = hex("5a646e"),
@@ -67,6 +73,7 @@ local Theme = {
         ring = MEDIA .. "Textures\\Ring",
         pill = MEDIA .. "Textures\\Pill",
         sweep = MEDIA .. "Textures\\Sweep",
+        glow = MEDIA .. "Textures\\Glow",
         crosshair = MEDIA .. "Textures\\Crosshair",
         pencil = MEDIA .. "Textures\\Pencil",
         gear = MEDIA .. "Textures\\Gear",

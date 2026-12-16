@@ -1,4 +1,4 @@
-# EDC – Every Day Carry
+# EDC – Everyday Carry
 
 - The design is in `docs/design.md`. PRDs and their child issues on GitHub (`FinalAsgard/edc-every-day-carry`) are built from it.
 - Clients: WoW Forever (`_Camelot` manifest, interface 16001) and Retail (`_Mainline`). No Classic.

@@ -87,6 +87,7 @@ function Persistence.NewCharacter(displayName, class)
         linkedLists = {},
         activeLists = {},
         bank = {},
+        settings = {},
     }
 end
 
@@ -189,12 +190,30 @@ local function repairCharacters(characters)
             character.linkedLists = repairIdSet(character.linkedLists)
             character.activeLists = repairIdSet(character.activeLists)
             character.bank = tableOr(character.bank, {})
+            character.settings = tableOr(character.settings, {})
             if character.lastSeen ~= nil and type(character.lastSeen) ~= "number" then
                 character.lastSeen = nil
             end
         end
     end
     return characters
+end
+
+-- Keeps exclusions with a zone name, and a subzone name or none.
+local function repairExclusions(exclusions)
+    local kept = {}
+    if type(exclusions) ~= "table" then
+        return kept
+    end
+    local index
+    for index = 1, #exclusions do
+        local entry = exclusions[index]
+        if type(entry) == "table" and type(entry.zone) == "string" and entry.zone ~= ""
+            and (entry.subzone == nil or (type(entry.subzone) == "string" and entry.subzone ~= "")) then
+            table.insert(kept, { zone = entry.zone, subzone = entry.subzone })
+        end
+    end
+    return kept
 end
 
 -- The categories as an array of { id, name }, in order, with distinct ids
@@ -248,8 +267,10 @@ function Persistence.Repair(database)
     database.settings = tableOr(database.settings, {})
     database.lists = repairLists(database.lists)
     database.characters = repairCharacters(database.characters)
-    database.exclusions = tableOr(database.exclusions, {})
+    database.exclusions = repairExclusions(database.exclusions)
     database.categories = repairCategories(database.categories)
+    -- The moving-out quotes' shuffled order (QuoteDeck), account-wide.
+    database.quoteDeck = tableOr(database.quoteDeck, {})
     return database
 end
 

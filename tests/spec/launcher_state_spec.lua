@@ -1,0 +1,38 @@
+local test = require("tests.test_helper")
+
+local addon = test.newAddon("Core/LauncherState.lua")
+local LauncherState = addon.LauncherState
+
+local function facts(overrides)
+    local value = { enabled = true, resting = true, windowOpen = false, short = 0, over = 0 }
+    local key, setting
+    for key, setting in pairs(overrides or {}) do
+        value[key] = setting
+    end
+    return value
+end
+
+test.test("the button shows in a rested area while the window is folded", function()
+    test.assertTrue(LauncherState.Evaluate(facts()).shown)
+    test.assertFalse(LauncherState.Evaluate(facts({ resting = false })).shown, "not outside rest")
+    test.assertFalse(LauncherState.Evaluate(facts({ windowOpen = true })).shown, "never with the window")
+    test.assertFalse(LauncherState.Evaluate(facts({ excluded = true })).shown, "not in an excluded place")
+    test.assertFalse(LauncherState.Evaluate(facts({ enabled = false })).shown, "not with the setting off")
+end)
+
+test.test("it glows only while something is short or over and the button shows", function()
+    test.assertFalse(LauncherState.Evaluate(facts()).glow, "nothing wrong, no glow")
+    test.assertTrue(LauncherState.Evaluate(facts({ short = 2 })).glow)
+    test.assertTrue(LauncherState.Evaluate(facts({ over = 1 })).glow)
+    test.assertFalse(LauncherState.Evaluate(facts({ short = 2, windowOpen = true })).glow, "not while open")
+    test.assertFalse(LauncherState.Evaluate(facts({ short = 2, resting = false })).glow)
+end)
+
+test.test("the tooltip names the add-on, then the counts or Squared away", function()
+    local lines = LauncherState.Evaluate(facts({ short = 2, over = 1 })).lines
+    test.assertEqual("EDC – Kit check", lines[1])
+    test.assertEqual("2 short · 1 to leave behind", lines[2])
+    test.assertEqual("3 short", LauncherState.CountsText(3, 0))
+    test.assertEqual("1 to leave behind", LauncherState.CountsText(0, 1))
+    test.assertEqual("Squared away", LauncherState.Evaluate(facts()).lines[2])
+end)

@@ -1,6 +1,6 @@
 ## Interface: 120107
-## Title: EDC – Every Day Carry (Dev)
-## Notes: Development build of EDC – Every Day Carry.
+## Title: EDC – Everyday Carry (Dev)
+## Notes: Development build of EDC – Everyday Carry.
 ## Author: FinalAsgard
 ## Version: dev
 ## SavedVariables: EveryDayCarryDevDB
@@ -29,6 +29,15 @@ Core/CarrySummary.lua
 Core/Library.lua
 Core/ActiveRequirements.lua
 Core/CarryState.lua
+Core/LauncherState.lua
+Core/AutoOpenPolicy.lua
+Core/Exclusions.lua
+Core/OutlineAllocation.lua
+Core/TooltipLine.lua
+Core/BankSnapshot.lua
+Core/QuoteDeck.lua
+Core/QuoteTiming.lua
+Data/Quotes.lua
 Adapters/Theme.lua
 Adapters/BagScanner.lua
 Adapters/ItemInfo.lua
@@ -40,7 +49,13 @@ Adapters/NewListDialog.lua
 Adapters/LibraryBrowser.lua
 Adapters/CategorySettings.lua
 Adapters/CharacterSettings.lua
+Adapters/ExclusionSettings.lua
 Adapters/EdcWindow.lua
+Adapters/LauncherButton.lua
+Adapters/BagOverlay.lua
+Adapters/TooltipHook.lua
+Adapters/BankWatcher.lua
+Adapters/QuoteCard.lua
 Adapters/MinimapButton.lua
 Adapters/AddonOptions.lua
 Adapters/Probes.lua

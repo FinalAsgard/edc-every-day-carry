@@ -56,7 +56,7 @@ test.test("the minimap button registers with LibDBIcon", function()
     test.assertTrue(started)
     local launcher = broker.objects.EveryDayCarry
     test.assertEqual("launcher", launcher.type)
-    test.assertEqual("EDC – Every Day Carry", launcher.label)
+    test.assertEqual("EDC – Everyday Carry", launcher.label)
     test.assertTrue(icon.shown.EveryDayCarry)
 end)
 
@@ -104,7 +104,7 @@ test.test("the tooltip names EDC and both clicks", function()
         end,
     })
 
-    test.assertEqual("EDC – Every Day Carry", lines[1])
+    test.assertEqual("EDC – Everyday Carry", lines[1])
     test.assertContains(table.concat(lines, " "), "Right-click for settings")
 end)
 

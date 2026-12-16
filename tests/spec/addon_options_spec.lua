@@ -49,7 +49,7 @@ test.test("the AddOns options entry is only a button that opens EDC's settings",
 
     test.assertTrue(options:Register())
 
-    test.assertEqual("EDC – Every Day Carry", registered.name)
+    test.assertEqual("EDC – Everyday Carry", registered.name)
     local children = childrenOf(environment, registered.frame)
     test.assertEqual(1, #children, "the panel holds one thing")
     test.assertEqual("Button", children[1].kind)
@@ -99,7 +99,7 @@ test.test("older clients get an Interface Options panel", function()
     local options = newOptions(environment)
 
     test.assertTrue(options:Register())
-    test.assertEqual("EDC – Every Day Carry", added.name)
+    test.assertEqual("EDC – Everyday Carry", added.name)
 end)
 
 test.test("a client with no options API gets no entry and no error", function()

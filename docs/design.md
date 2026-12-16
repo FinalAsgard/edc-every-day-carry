@@ -1,4 +1,4 @@
-# EDC – Every Day Carry: Design
+# EDC – Everyday Carry: Design
 
 The design agreed for EDC, a World of Warcraft add-on that tells you what to carry before you leave town. The PRD issues on GitHub are built from this document; when they disagree, the most recent decision wins and this file is updated to match.
 
@@ -23,7 +23,7 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 
 | Thing | Value |
 |---|---|
-| Title | EDC – Every Day Carry |
+| Title | EDC – Everyday Carry |
 | Folder and package | `EveryDayCarry` |
 | Manifests | `EveryDayCarry_Camelot.toc`, `EveryDayCarry_Mainline.toc`, plus `EveryDayCarryDev_Camelot.toc` and `EveryDayCarryDev_Mainline.toc` |
 | Client detection | `## X-Client: Forever` or `## X-Client: Retail` in each manifest, as in AGF's `Adapters/ClientProfile.lua` |
