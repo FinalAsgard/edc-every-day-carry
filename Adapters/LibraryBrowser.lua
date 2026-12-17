@@ -27,7 +27,11 @@ local LibraryBrowser = {
     TAB_GAP = 6,
     WIDTH = 660,
     ALL = "All",
-    INTRO = "Every modifier on your account. Linked, not copied: edit once, every character gets it.",
+    HELP = "Every list on your account, from all your characters, in one place.\n"
+        .. "Use list: this character uses the same list. It stays one shared list, so an edit by any character changes it for everyone using it.\n"
+        .. "Make a copy: this character gets its own copy on My lists. Editing the copy changes only the copy.\n"
+        .. "Used by names the characters using a list. Not used lists wait here until a character uses them.\n"
+        .. "The bin deletes a list from every character.",
     EMPTY = "No lists in the library yet. New list on My lists makes one.",
     EMPTY_FILTER = "No lists in this category.",
     USE_TIP = "Share this list. Edits change it for every character using it.",
@@ -70,11 +74,8 @@ function View:Build(parent)
 
     self.heading = Theme.Text(page, "Library", "semibold", 17, "text")
     self.heading:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -18)
-    self.intro = Theme.Text(page, LibraryBrowser.INTRO, "regular", 12, "label")
-    self.intro:SetPoint("BOTTOMLEFT", self.heading, "BOTTOMRIGHT", 10, 1)
-    self.intro:SetPoint("RIGHT", page, "RIGHT", -20, 0)
-    self.intro:SetJustifyH("LEFT")
-    self.intro:SetWordWrap(false)
+    self.help = Theme.HelpButton(self:CreateFrame("Button", page), self.environment, "Library", LibraryBrowser.HELP)
+    self.help:SetPoint("LEFT", self.heading, "RIGHT", 6, 0)
 
     local tabs = self:CreateFrame("Frame", page)
     tabs:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -50)

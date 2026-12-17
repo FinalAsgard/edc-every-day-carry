@@ -16,6 +16,8 @@ local MyLists = {
     GROUP_HEADING = 24,
     GROUP_GAP = 10,
     HINT = "Click a list to edit its items. Right-click to rename it, move it or stop using it.",
+    HELP = "The lists this character uses, on top of its Base loadout. Turn them on with a Mission profile. "
+        .. "A list used by several characters is one shared list, so an edit here changes it for all of them.",
     MENU_WIDTH = 220,
     MENU_ROW = 26,
     MENU_PAD = 6,
@@ -153,8 +155,10 @@ function View:BuildOverview(page)
 
     self.heading = Theme.Text(overview, "My lists", "semibold", 17, "text")
     self.heading:SetPoint("TOPLEFT", overview, "TOPLEFT", 20, -18)
+    self.help = Theme.HelpButton(self:CreateFrame("Button", overview), self.environment, "My lists", MyLists.HELP)
+    self.help:SetPoint("LEFT", self.heading, "RIGHT", 6, 0)
     self.count = Theme.Text(overview, "", "regular", 12, "label")
-    self.count:SetPoint("BOTTOMLEFT", self.heading, "BOTTOMRIGHT", 10, 1)
+    self.count:SetPoint("LEFT", self.help, "RIGHT", 6, 0)
     self.newButton = self:NewListButton(overview)
     self.newButton:SetPoint("TOPRIGHT", overview, "TOPRIGHT", -20, -12)
     -- "Add existing": a quiet text button beside New list.

@@ -839,7 +839,45 @@ test.test("Add existing on My lists opens the library browser", function()
     click(world.lists.addExistingButton)
 
     test.assertEqual("library", world.window.model.page)
-    test.assertContains(texts(world), "Every modifier on your account.")
+    test.assertTrue(world.browser.help:IsVisible())
+end)
+
+test.test("a ? beside the Mission profiles, My lists and Library headings explains the page on hover", function()
+    local world = newWorld()
+    local tooltip = { lines = {} }
+    function tooltip:SetOwner() self.lines = {} end
+    function tooltip:SetText(text) self.title = text end
+    function tooltip:AddLine(text, _, _, _, wrap)
+        table.insert(self.lines, text)
+        self.wrap = wrap
+    end
+    function tooltip:Show() self.shown = true end
+    function tooltip:Hide() self.shown = false end
+    world.environment.GameTooltip = tooltip
+
+    local function hover(button)
+        test.assertTrue(button:IsVisible(), "the ? is shown")
+        test.assertEqual(addon.Theme.TEXTURES.help, button.icon.texture)
+        button.scripts.OnEnter(button)
+        test.assertTrue(tooltip.shown)
+        test.assertTrue(tooltip.wrap, "the explanation wraps")
+        local text = table.concat(tooltip.lines, "\n")
+        button.scripts.OnLeave(button)
+        test.assertFalse(tooltip.shown)
+        return text
+    end
+
+    openProfiles(world)
+    test.assertContains(hover(world.profiles.help), "saved set of your lists")
+    test.assertEqual("Mission profiles", tooltip.title)
+    openMyLists(world)
+    test.assertContains(hover(world.lists.help), "on top of its Base loadout")
+    openLibrary(world)
+    local library = hover(world.browser.help)
+    test.assertContains(library, "Use list:")
+    test.assertContains(library, "Make a copy:")
+    test.assertEqual(5, #tooltip.lines, "one line per point")
+    test.assertEqual(nil, string.find(texts(world), "Every modifier", 1, true), "no intro text beside the heading")
 end)
 
 test.test("the browser lists every list by name with category, item count and users", function()

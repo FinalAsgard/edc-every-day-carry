@@ -82,6 +82,7 @@ local Theme = {
         trash = MEDIA .. "Textures\\Trash",
         limit = MEDIA .. "Textures\\Limit",
         carry = MEDIA .. "Textures\\Carry",
+        help = MEDIA .. "Textures\\Help",
         check = MEDIA .. "Textures\\Check",
         lock = MEDIA .. "Textures\\Lock",
         more = MEDIA .. "Textures\\More",
@@ -237,6 +238,39 @@ function Theme.ClampScroll(scroll, contentHeight, viewHeight)
         scroll.offset = offset
         scroll:SetVerticalScroll(offset)
     end
+end
+
+-- Makes `button` (a Button frame) a page's ? help icon: hovering it shows
+-- `title` and `text` (wrapped) in the game tooltip, where the client has
+-- one. Sets button.helpTitle and button.helpText.
+function Theme.HelpButton(button, environment, title, text)
+    button:SetSize(20, 20)
+    button.icon = Theme.Texture(button, "ARTWORK", Theme.TEXTURES.help, "faint")
+    button.icon:SetSize(14, 14)
+    button.icon:SetPoint("CENTER", button, "CENTER", 0, 0)
+    button.helpTitle, button.helpText = title, text
+    button:SetScript("OnEnter", function()
+        button.icon:SetVertexColor(Theme.Color("text"))
+        local tooltip = environment.GameTooltip
+        if type(tooltip) ~= "table" then
+            return
+        end
+        pcall(tooltip.SetOwner, tooltip, button, "ANCHOR_BOTTOMRIGHT")
+        pcall(tooltip.SetText, tooltip, button.helpTitle, 1, 1, 1)
+        local line
+        for line in string.gmatch(button.helpText .. "\n", "(.-)\n") do
+            pcall(tooltip.AddLine, tooltip, line, 0.85, 0.87, 0.88, true)
+        end
+        pcall(tooltip.Show, tooltip)
+    end)
+    button:SetScript("OnLeave", function()
+        button.icon:SetVertexColor(Theme.Color("faint"))
+        local tooltip = environment.GameTooltip
+        if type(tooltip) == "table" and type(tooltip.Hide) == "function" then
+            pcall(tooltip.Hide, tooltip)
+        end
+    end)
+    return button
 end
 
 -- Makes `button` a primary button: deep red fill, white `label`, brighter

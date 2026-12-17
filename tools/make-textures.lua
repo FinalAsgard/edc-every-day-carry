@@ -209,6 +209,14 @@ icon("Carry.tga", 32, {
     lines = { { 12, 8, 12, 16 }, { 8, 12, 16, 12 } },
 })
 
+-- ? A page's help: a ring with a question mark.
+icon("Help.tga", 32, {
+    stroke = 1.8,
+    rings = { { 12, 12, 10 } },
+    lines = { { 9, 9.6, 9.6, 7.8, 11, 6.9, 12.6, 6.8, 14.2, 7.4, 15.1, 8.8, 14.9, 10.4, 13.8, 11.5, 12.4, 12.4, 12, 13.4, 12, 14.4 } },
+    dots = { { 12, 17.3, 1.3 } },
+})
+
 -- Squared away.
 icon("Check.tga", 64, {
     stroke = 2.4,

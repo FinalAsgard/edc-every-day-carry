@@ -12,6 +12,9 @@ local Theme = addon.Theme
 local MissionProfiles = {
     TITLE = "Mission profiles",
     HINT = "Pick a profile on the Kit check. Its checked lists are on while it's picked.",
+    HELP = "A profile is a saved set of your lists for one kind of trip, like Questing or Crafting. "
+        .. "Pick one on the Kit check and its checked lists count on top of your Base loadout. "
+        .. "Each character has its own profiles.",
     PROFILE_WIDTH = 210,
     PROFILE_ROW = 32,
     LIST_ROW = 32,
@@ -95,6 +98,9 @@ function View:Build(parent)
 
     self.heading = Theme.Text(page, MissionProfiles.TITLE, "semibold", 17, "text")
     self.heading:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -18)
+    self.help = Theme.HelpButton(self:CreateFrame("Button", page), self.environment, MissionProfiles.TITLE,
+        MissionProfiles.HELP)
+    self.help:SetPoint("LEFT", self.heading, "RIGHT", 6, 0)
     self.hint = Theme.Text(page, MissionProfiles.HINT, "regular", 11, "label")
     self.hint:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 20, 14)
 
