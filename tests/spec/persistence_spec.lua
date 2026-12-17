@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Persistence.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/Persistence.lua")
 local Persistence = addon.Persistence
 
 local function newClient(database)
@@ -483,6 +483,35 @@ test.test("damaged profiles are repaired: Custom always there, selection and che
     local bryn = database.characters.bryn
     test.assertEqual("Custom", bryn.profiles[1].name, "Custom keeps its name")
     test.assertEqual(nil, bryn.profiles[1].lists.tank, "a list Bryn doesn't link is dropped")
+end)
+
+test.test("damaged ignores are repaired, and ignores for lists that are gone are dropped", function()
+    local database = Persistence.NewDatabase()
+    database.lists = { tank = { name = "Tank", items = {} } }
+    database.characters = {
+        aria = {
+            displayName = "Aria",
+            linkedLists = { tank = true },
+            ignores = {
+                universal = { [100] = { locked = true }, [200] = "yes", bad = { locked = true } },
+                tank = { [300] = { locked = false } },
+                gone = { [400] = { locked = false } },
+                [5] = { [500] = {} },
+            },
+        },
+        bryn = { displayName = "Bryn", ignores = "none" },
+    }
+
+    initialize(database)
+
+    local ignores = database.characters.aria.ignores
+    test.assertTrue(ignores.universal[100].locked)
+    test.assertFalse(ignores.universal[200].locked, "a damaged ignore becomes unlocked")
+    test.assertEqual(nil, ignores.universal.bad)
+    test.assertFalse(ignores.tank[300].locked)
+    test.assertEqual(nil, ignores.gone, "a deleted list's ignores go")
+    test.assertEqual(nil, ignores[5])
+    test.assertEqual("table", type(database.characters.bryn.ignores))
 end)
 
 test.test("running the version 3 migration again changes nothing", function()

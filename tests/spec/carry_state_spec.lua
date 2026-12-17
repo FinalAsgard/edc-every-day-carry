@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
     "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
     "Core/TooltipLine.lua")
 
@@ -222,4 +222,34 @@ test.test("Universal edits announce a change, and undo works there too", functio
     test.assertTrue(state:UniversalList():Undo())
     test.assertEqual(100, universal[1].itemID)
     test.assertFalse(state:CanUndo(), "the character list's undo is its own")
+end)
+
+test.test("ignoring locks when carried; a bag scan ends an unlocked ignore once picked up", function()
+    local database = addon.Persistence.NewDatabase()
+    database.characters.aria = addon.Persistence.NewCharacter("Aria")
+    database.universalList = { { itemID = 100, mode = "carry", count = 2, allowExtras = false, anyRank = false },
+        { itemID = 200, mode = "carry", count = 1, allowExtras = false, anyRank = false } }
+    local state = addon.CarryState.Create({
+        base = database.characters.aria.characterList,
+        universal = database.universalList,
+        library = addon.Library.Create(database),
+        characterKey = "aria",
+    })
+    state:SetCounts({ [200] = 1 })
+    test.assertEqual(1, #state:Summary().stillNeed)
+
+    test.assertTrue(state:Ignore("universal", 100))
+    test.assertTrue(state:Ignore("universal", 200))
+    test.assertEqual("character list", select(2, state:Ignore("character", 100)))
+    test.assertTrue(state:Summary().allSet, "ignored items aren't short")
+    test.assertEqual(2, #state:Ignored())
+    test.assertEqual("Universal", state:Ignored()[1].listName)
+
+    state:SetCounts({ [100] = 1, [200] = 1 })
+    test.assertFalse(state:IsIgnored("universal", 100), "picked up: the ignore ends")
+    test.assertTrue(state:IsIgnored("universal", 200), "set while carried: it stays")
+    test.assertEqual(100, state:Summary().stillNeed[1].itemID, "and it counts again")
+
+    state:Unignore("universal", 200)
+    test.assertFalse(state:IsIgnored("universal", 200))
 end)

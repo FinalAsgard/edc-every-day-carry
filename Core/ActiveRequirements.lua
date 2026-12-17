@@ -5,7 +5,8 @@ local _, addon = ...
 -- name. Requirement.Build turns those sources into one requirement per
 -- item; each source is named, so minSource and maxSource say which list
 -- decided. On a tie the earlier source wins: Universal, then the character
--- list, then the modifiers in order.
+-- list, then the modifiers in order. Items the character ignores on the
+-- Universal list or a modifier (Ignores) are left out of that list only.
 local ActiveRequirements = {
     BASE = "Base",
     UNIVERSAL = "Universal",
@@ -19,6 +20,8 @@ addon.ActiveRequirements = ActiveRequirements
 --                  (default "Base")
 --   library        a Library, or nil for the Base kit only
 --   characterKey   this character's key in the library
+--   record         this character's saved record, for its ignores
+--                  (optional)
 -- Returns the sources ({ name, entries, id }) and the active modifier
 -- list names, in order.
 function ActiveRequirements.Sources(options)
@@ -27,7 +30,8 @@ function ActiveRequirements.Sources(options)
         characterName = ActiveRequirements.BASE
     end
     local sources = {
-        { name = ActiveRequirements.UNIVERSAL, entries = options.universal or {} },
+        { name = ActiveRequirements.UNIVERSAL, id = addon.Ignores.UNIVERSAL,
+            entries = addon.Ignores.Filter(options.universal or {}, options.record, addon.Ignores.UNIVERSAL) },
         { name = characterName, entries = options.character or {} },
     }
     local names = {}
@@ -36,7 +40,8 @@ function ActiveRequirements.Sources(options)
         local index
         for index = 1, #active do
             local entry = active[index]
-            table.insert(sources, { name = entry.list.name, entries = entry.list.items, id = entry.id })
+            table.insert(sources, { name = entry.list.name, id = entry.id,
+                entries = addon.Ignores.Filter(entry.list.items, options.record, entry.id) })
             table.insert(names, entry.list.name)
         end
     end

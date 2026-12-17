@@ -23,8 +23,9 @@ end
 --   carried       itemID -> count in the bags
 --   nameOf        function(itemID) -> the item's name (for sorting)
 --   activeLists   the names of the active modifier lists
--- Returns { stillNeed = { { itemID, have, need, status, source } },
---           leaveBehind = { { itemID, have, max, extra, mode, source } },
+-- Returns { stillNeed = { { itemID, have, need, status, source, sourceId } },
+--           leaveBehind = { { itemID, have, max, extra, mode, source,
+--           sourceId } },
 --           allSet, activeLists }.
 -- Leave behind holds every item over its maximum: `extra` is how many to
 -- leave, and `mode` says whether a Carry count or a Limit set the maximum.
@@ -45,6 +46,7 @@ function CarrySummary.Build(options)
                 need = requirement.min,
                 status = status,
                 source = requirement.minSource,
+                sourceId = requirement.minSourceId,
                 name = nameOf(itemID) or "",
             })
         elseif status == "over" then
@@ -55,6 +57,7 @@ function CarrySummary.Build(options)
                 extra = have - requirement.max,
                 mode = requirement.maxMode,
                 source = requirement.maxSource,
+                sourceId = requirement.maxSourceId,
                 name = nameOf(itemID) or "",
             })
         end

@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/Library.lua",
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/Library.lua",
     "Core/ActiveRequirements.lua")
 
 local ITEM = 100
@@ -185,4 +185,28 @@ test.test("only the selected profile's lists count, and a Carry there beats a Ne
     test.assertEqual(1, requirements[ITEM].min, "Crafting brings it back")
     test.assertEqual("Forge Work", requirements[ITEM].minSource)
     test.assertEqual("Forge Work", names[1])
+end)
+
+test.test("ignored items leave their list only; one on another active list still counts", function()
+    local database = addon.Persistence.NewDatabase()
+    database.characters.aria = addon.Persistence.NewCharacter("Aria")
+    local aria = database.characters.aria
+    local library = addon.Library.Create(database)
+    local raid = library:CreateList("Raid", "aria")
+    database.lists[raid].items = { entry("carry", 5), other("carry", 3) }
+    addon.Profiles.SetChecked(aria, "custom", raid, true)
+    local options = { universal = { entry("carry", 2) }, character = {}, characterName = "Aria",
+        library = library, characterKey = "aria", record = aria }
+    addon.Ignores.Ignore(aria, raid, ITEM, 0)
+    addon.Ignores.Ignore(aria, raid, OTHER, 0)
+
+    local requirements = addon.ActiveRequirements.Build(options)
+    test.assertEqual(2, requirements[ITEM].min, "Universal still needs it")
+    test.assertEqual("Universal", requirements[ITEM].minSource)
+    test.assertEqual("universal", requirements[ITEM].minSourceId)
+    test.assertEqual(nil, requirements[OTHER], "only on the ignored list: not required at all")
+
+    addon.Ignores.Ignore(aria, "universal", ITEM, 0)
+    requirements = addon.ActiveRequirements.Build(options)
+    test.assertEqual(nil, requirements[ITEM])
 end)

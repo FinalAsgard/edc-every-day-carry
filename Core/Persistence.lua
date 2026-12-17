@@ -18,6 +18,8 @@ local _, addon = ...
 --                      character's own list on the Base kit page),
 --                      linkedLists (list id -> true), profiles and
 --                      selectedProfile (Mission Profiles: see Profiles),
+--                      ignores (list id -> itemID -> { locked }: see
+--                      Ignores),
 --                      bank (snapshot), lastSeen }
 --   exclusions     excluded locations
 --   categories     the ordered list categories: { { id, name, parentId },
@@ -95,6 +97,7 @@ function Persistence.NewCharacter(displayName, class)
         linkedLists = {},
         profiles = { addon.Profiles.NewCustom() },
         selectedProfile = addon.Profiles.CUSTOM_ID,
+        ignores = {},
         bank = {},
         settings = {},
     }
@@ -240,6 +243,33 @@ local function repairProfiles(character, lists)
     end
 end
 
+-- Ignores by list id ("universal" or a list in the library) and item ID,
+-- each { locked = boolean }. Ignores for lists that are gone are dropped.
+local function repairIgnores(ignores, lists)
+    local repaired = {}
+    if type(ignores) ~= "table" then
+        return repaired
+    end
+    local listId, items
+    for listId, items in pairs(ignores) do
+        if type(listId) == "string" and type(items) == "table"
+            and (listId == addon.Ignores.UNIVERSAL or lists[listId] ~= nil)
+        then
+            local kept = {}
+            local itemID, ignore
+            for itemID, ignore in pairs(items) do
+                if isWholeNumber(itemID) and itemID > 0 then
+                    kept[itemID] = { locked = type(ignore) == "table" and ignore.locked == true }
+                end
+            end
+            if next(kept) ~= nil then
+                repaired[listId] = kept
+            end
+        end
+    end
+    return repaired
+end
+
 local function repairCharacters(characters, lists)
     characters = tableOr(characters, {})
     local key, character
@@ -256,6 +286,7 @@ local function repairCharacters(characters, lists)
             character.characterList = Persistence.RepairItems(character.characterList)
             character.linkedLists = repairIdSet(character.linkedLists)
             repairProfiles(character, lists)
+            character.ignores = repairIgnores(character.ignores, lists)
             character.bank = tableOr(character.bank, {})
             character.settings = tableOr(character.settings, {})
             if character.lastSeen ~= nil and type(character.lastSeen) ~= "number" then

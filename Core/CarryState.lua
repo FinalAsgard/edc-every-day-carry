@@ -11,6 +11,7 @@ local ActiveRequirements = addon.ActiveRequirements
 local CarrySummary = addon.CarrySummary
 local EditableList = addon.EditableList
 local Profiles = addon.Profiles
+local Ignores = addon.Ignores
 
 local CarryState = {
     BASE = ActiveRequirements.BASE,
@@ -62,8 +63,13 @@ function State:Changed()
     end
 end
 
+-- New bag counts. An unlocked ignore whose item is now carried ends.
 function State:SetCounts(counts)
     self.counts = counts or {}
+    local record = self:Character()
+    if record ~= nil then
+        Ignores.OnCarriedCounts(record, self.counts)
+    end
     self:Changed()
 end
 
@@ -74,6 +80,7 @@ function State:SourceOptions()
         characterName = self.characterName,
         library = self.library,
         characterKey = self.characterKey,
+        record = self:Character(),
     }
 end
 
@@ -174,6 +181,71 @@ function State:CreateList(name, categoryId)
         self:Changed()
     end
     return id, reason
+end
+
+-- Ignore on this character ----------------------------------------------
+
+-- Whether list `listId` (Ignores.UNIVERSAL, or a linked list) can have
+-- ignores: it's shared, unlike the character's own list. Never without a
+-- library (there's no character record to keep them in).
+function State:CanIgnore(listId)
+    if self:Character() == nil then
+        return false
+    end
+    return listId == Ignores.UNIVERSAL or (listId ~= nil and self:IsLinked(listId))
+end
+
+-- Ignores item `itemID` on list `listId` for this character, locked when
+-- it's carried right now.
+function State:Ignore(listId, itemID)
+    local record = self:Character()
+    if record == nil then
+        return nil, "no library"
+    end
+    if not self:CanIgnore(listId) then
+        return nil, listId == Ignores.CHARACTER and "character list" or "not shared"
+    end
+    local ok, reason = Ignores.Ignore(record, listId, itemID, self.counts[itemID])
+    if ok then
+        self:Changed()
+    end
+    return ok, reason
+end
+
+function State:Unignore(listId, itemID)
+    local record = self:Character()
+    if record == nil then
+        return nil, "no library"
+    end
+    Ignores.Unignore(record, listId, itemID)
+    self:Changed()
+    return true
+end
+
+function State:IsIgnored(listId, itemID)
+    local record = self:Character()
+    return record ~= nil and listId ~= nil and Ignores.IsIgnored(record, listId, itemID)
+end
+
+-- What this character ignores on the Universal list and its linked lists,
+-- as { listId, itemID, locked, listName }.
+function State:Ignored()
+    local record = self:Character()
+    local shown = {}
+    if record == nil then
+        return shown
+    end
+    local all = Ignores.Ignored(record)
+    local index
+    for index = 1, #all do
+        local ignore = all[index]
+        if self:CanIgnore(ignore.listId) then
+            local list = ignore.listId ~= Ignores.UNIVERSAL and self:List(ignore.listId) or nil
+            ignore.listName = list ~= nil and list.name or ActiveRequirements.UNIVERSAL
+            table.insert(shown, ignore)
+        end
+    end
+    return shown
 end
 
 -- Mission Profiles ------------------------------------------------------

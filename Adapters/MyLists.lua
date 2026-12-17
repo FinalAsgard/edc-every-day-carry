@@ -59,6 +59,9 @@ function MyLists.Create(options)
         target = function()
             return view:EditingList()
         end,
+        listId = function()
+            return view.editing
+        end,
         title = function()
             local list = view.editing and view.state:List(view.editing)
             return list and list.name or ""

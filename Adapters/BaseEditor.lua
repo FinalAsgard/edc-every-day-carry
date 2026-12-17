@@ -32,6 +32,8 @@ local BaseEditor = {
     -- The widest a row's name gets (the row is 660; the count, remove and
     -- tag need the rest).
     NAME_WIDTH = 430,
+    MENU_WIDTH = 190,
+    IGNORED_ALPHA = 0.45,
     SECTION_GAP = 18,
     EMPTY = "Nothing yet. Add the things you always want to carry.",
     UNIVERSAL_EMPTY = "Nothing yet. Add what every character always carries, or never should.",
@@ -60,6 +62,8 @@ View.__index = View
 --              after the subtitle (a list's category), or nil for none
 --   moreActions function -> more { label, action } for the ⋯ menu, after
 --              the clear action (a list's Delete)
+--   listId     function -> the list's library id, for "Ignore on this
+--              character" (the Base kit's Universal tab has its own)
 function BaseEditor.Create(options)
     local view = setmetatable({
         environment = options.environment,
@@ -83,6 +87,7 @@ function BaseEditor.Create(options)
         bannerLink = options.bannerLink,
         moreActions = options.moreActions,
         subtitleMenu = options.subtitleMenu,
+        listId = options.listId,
         rows = {},
     }, View)
     view.state:OnChange(function()
@@ -698,6 +703,16 @@ function View:Section(heading, hint, title, entries, y, rowIndex)
             row.tag.label:SetText("")
             row.tag:Hide()
         end
+        -- Ignored on this character: dimmed, with "ignored" as its tag.
+        row.ignored = self:IsIgnored(entry.itemID)
+        if row.ignored then
+            row.tag.label:SetText("ignored")
+            row.tag:SetWidth(54)
+            row.tag:Show()
+            row:SetAlpha(BaseEditor.IGNORED_ALPHA)
+        else
+            row:SetAlpha(1)
+        end
         local edge = entry.itemID == self.highlighted and "highlight" or "divider"
         local side
         for side = 1, #row.edges do
@@ -793,7 +808,7 @@ function View:BuildMenu()
     catcher:Hide()
 
     local menu = self:CreateFrame("Frame", catcher)
-    menu:SetSize(160, 1)
+    menu:SetSize(BaseEditor.MENU_WIDTH, 1)
     menu:SetFrameStrata("FULLSCREEN_DIALOG")
     menu:EnableMouse(true)
     menu:EnableKeyboard(true)
@@ -841,10 +856,26 @@ function View:MenuItem(index)
     return item
 end
 
+-- The list's id for ignores: Universal's on the Base kit's Universal tab,
+-- the library id for a modifier list, nil for the character's own list.
+function View:ListId()
+    if self.target == nil then
+        return self:OnUniversal() and addon.Ignores.UNIVERSAL or nil
+    end
+    return self.listId ~= nil and self.listId() or nil
+end
+
+-- Whether this character ignores `itemID` on the list being edited.
+function View:IsIgnored(itemID)
+    local listId = self:ListId()
+    return listId ~= nil and self.state:IsIgnored(listId, itemID)
+end
+
 -- The actions for a row, in menu order: { label, action, checked }.
 function View:MenuActions(row)
     local itemID = row.itemID
     local actions = {}
+
     if row.mode ~= "limit" then
         local allow = not row.allowExtras
         table.insert(actions, { "Allow extras", function()
@@ -860,7 +891,19 @@ function View:MenuActions(row)
             self:Target():SetMode(itemID, "limit")
         end })
     end
-    table.insert(actions, { "Remove", function()
+    -- A shared list (Universal or a linked list) can skip an item here.
+    local listId = self:ListId()
+    if listId ~= nil and self.state:CanIgnore(listId) then
+        if self.state:IsIgnored(listId, itemID) then
+            table.insert(actions, { "Stop ignoring", function()
+                self.state:Unignore(listId, itemID)
+            end })
+        else
+            table.insert(actions, { "Ignore on this character", function()
+                self.state:Ignore(listId, itemID)
+            end })
+        end
+    end    table.insert(actions, { "Remove", function()
         self:Remove(itemID)
     end })
     return actions

@@ -3,6 +3,7 @@ local FakeFrames = require("tests.fake_frames")
 
 local addon = test.newAddon(
     "Core/Profiles.lua",
+    "Core/Ignores.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
@@ -74,6 +75,7 @@ local function newWorld(base)
     local itemInfo = addon.ItemInfo.Create(environment)
     local state = addon.CarryState.Create({
         base = database.characters.aria.characterList,
+        universal = database.universalList,
         nameOf = function(itemID)
             return itemInfo:Name(itemID)
         end,
@@ -376,6 +378,108 @@ test.test("My lists groups the lists by category, each with its item count, and 
     test.assertEqual("Healer", world.lists.rows[1].name.text)
     test.assertEqual(nil, world.lists.rows[1].switch, "lists are switched by profiles, not here")
     test.assertEqual(nil, string.find(shown, " on", 1, true))
+end)
+
+local function kitRow(world, name)
+    local index
+    for index = 1, #world.kitCheck.rows do
+        local row = world.kitCheck.rows[index]
+        if row:IsVisible() and row.name.text == name then
+            return row
+        end
+    end
+    error("no Kit check row " .. name)
+end
+
+test.test("a Kit check row from a shared list offers Ignore on this character; the character's own doesn't", function()
+    local world = newWorld({ carry(300, 1) })
+    table.insert(world.database.universalList, carry(100, 2))
+    makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    world.window:Show()
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    test.assertTrue(world.kitCheck.rowCatcher == nil or not world.kitCheck.rowCatcher:IsShown(),
+        "no ignores on the character's own list")
+
+    click(kitRow(world, "Morning Glory Dew"), "RightButton")
+    test.assertTrue(world.kitCheck.rowCatcher:IsShown())
+    test.assertContains(texts(world, world.kitCheck.rowMenu), "Ignore on this character")
+    click(world.kitCheck.rowMenu.ignore)
+    test.assertFalse(world.kitCheck.rowCatcher:IsShown())
+
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    click(world.kitCheck.rowMenu.ignore)
+
+    local shown = texts(world)
+    test.assertEqual(nil, string.find(shown, "Morning Glory Dew", 1, true), "ignored items don't count")
+    test.assertEqual(nil, string.find(shown, "Major Healing Potion", 1, true))
+    test.assertContains(shown, "Ignoring 2 items")
+    test.assertTrue(world.database.characters.aria.ignores.universal[100] ~= nil)
+end)
+
+test.test("the Ignoring line opens the ignored items, and × stops ignoring one", function()
+    local world = newWorld()
+    table.insert(world.database.universalList, carry(100, 2))
+    world.state:Ignore("universal", 100)
+    world.window:Show()
+
+    test.assertContains(texts(world), "SQUARED AWAY")
+    test.assertContains(texts(world), "Ignoring 1 item")
+    local block = world.kitCheck.ignored
+    test.assertFalse(block.rows[1]:IsShown(), "closed at first")
+    local before = world.kitCheck:Height()
+    click(block.toggle)
+    test.assertTrue(block.rows[1]:IsShown())
+    test.assertEqual("Morning Glory Dew", block.rows[1].name.text)
+    test.assertEqual("· Universal", block.rows[1].list.text)
+    test.assertTrue(world.kitCheck:Height() > before, "the window grows to fit them")
+
+    click(block.rows[1].stop)
+    test.assertFalse(world.state:IsIgnored("universal", 100))
+    test.assertFalse(block:IsShown(), "nothing ignored: no line")
+    test.assertContains(texts(world), "Morning Glory Dew")
+end)
+
+test.test("in a shared list's editor a row can be ignored, and shows dimmed until unignored", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    openMyLists(world)
+    click(world.lists.rows[1])
+    local editor = world.lists.editor
+
+    editor.rows[1].scripts.OnMouseUp(editor.rows[1], "RightButton")
+    local ignore
+    local index
+    for index = 1, #editor.menu.items do
+        if editor.menu.items[index]:IsVisible() and editor.menu.items[index].label.text == "Ignore on this character" then
+            ignore = editor.menu.items[index]
+        end
+    end
+    test.assertTrue(ignore ~= nil)
+    click(ignore)
+
+    test.assertTrue(world.state:IsIgnored(id, 200))
+    test.assertEqual(addon.BaseEditor.IGNORED_ALPHA, editor.rows[1].alpha)
+    test.assertEqual("ignored", editor.rows[1].tag.label.text)
+    editor.rows[1].scripts.OnMouseUp(editor.rows[1], "RightButton")
+    test.assertContains(texts(world, editor.menu), "Stop ignoring")
+end)
+
+test.test("the Base kit offers ignores on the Universal tab, never on the character's own", function()
+    local world = newWorld({ carry(300, 1) })
+    table.insert(world.database.universalList, carry(100, 2))
+    world.window:Show()
+    world.window:ToggleView()
+    world.window:ShowPage("base")
+    local editor = world.window.views.base
+
+    editor.rows[1].scripts.OnMouseUp(editor.rows[1], "RightButton")
+    test.assertEqual(nil, string.find(texts(world, editor.menu), "Ignore", 1, true))
+    editor:CloseMenu()
+
+    editor:SelectTab("universal")
+    editor.rows[1].scripts.OnMouseUp(editor.rows[1], "RightButton")
+    test.assertContains(texts(world, editor.menu), "Ignore on this character")
 end)
 
 local function openProfiles(world)

@@ -11,6 +11,8 @@ local _, addon = ...
 -- minSource and maxSource name the list that decided each bound, and
 -- maxMode says whether that deciding entry was a Carry or a Limit row (a tie
 -- goes to Carry), so Leave behind can say "(carry 20)" or "(limit 0)".
+-- minSourceId and maxSourceId are the deciding sources' ids, when they
+-- have one (the Universal list and library lists do).
 local Requirement = {
     UNBOUNDED = math.huge,
 }
@@ -20,7 +22,7 @@ local function validEntry(entry)
     return type(entry) == "table" and type(entry.itemID) == "number" and type(entry.count) == "number"
 end
 
--- sources: a list of { name = "Base", entries = { entry, ... } }.
+-- sources: a list of { name = "Base", entries = { entry, ... }, id }.
 -- Returns a table keyed by itemID.
 function Requirement.Build(sources)
     local requirements = {}
@@ -41,11 +43,13 @@ function Requirement.Build(sources)
                 if isCarry and entry.count > requirement.min then
                     requirement.min = entry.count
                     requirement.minSource = source.name
+                    requirement.minSourceId = source.id
                 end
                 if isCarry and entry.allowExtras then
                     if not requirement.extrasAllowed then
                         requirement.extrasAllowed = true
                         requirement.maxSource = source.name
+                        requirement.maxSourceId = source.id
                         requirement.maxMode = "carry"
                     end
                 elseif not requirement.extrasAllowed then
@@ -54,6 +58,7 @@ function Requirement.Build(sources)
                     then
                         requirement.max = entry.count
                         requirement.maxSource = source.name
+                        requirement.maxSourceId = source.id
                         requirement.maxMode = isCarry and "carry" or "limit"
                     end
                 end

@@ -7,6 +7,7 @@ local MANIFEST_FILES = {
     "Adapters/Client.lua",
     "Core/CharacterKey.lua",
     "Core/Profiles.lua",
+    "Core/Ignores.lua",
     "Core/Persistence.lua",
     "Core/Lifecycle.lua",
     "Core/LibraryCheck.lua",

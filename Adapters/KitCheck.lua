@@ -8,6 +8,11 @@ local _, addon = ...
 -- lists under category headings, each with a checkbox that edits Custom,
 -- ending with "New list…". Profiles are set up on the Mission profiles
 -- page; renaming, deleting and stopping using a list happen on My lists. It
+-- Right-clicking a Still need or Leave behind row offers "Ignore on this
+-- character" when the deciding list is shared (Universal or a linked
+-- list). While anything is ignored, a dim "Ignoring N items" line sits
+-- under the items; clicking it shows the ignored items, each with an ×
+-- that stops ignoring it. It
 -- redraws when the carry state changes (edits, bag changes, a profile
 -- picked, lists checked, an item's data arriving), and tells the window
 -- its height so the window fits it.
@@ -25,6 +30,9 @@ local KitCheck = {
     MENU_HEADING = 24,
     PLACE_HEADING = "DON'T OPEN HERE BY ITSELF",
     FOOTER_HEIGHT = 48,
+    IGNORED_LINE = 26,
+    IGNORED_ROW = 28,
+    IGNORE = "Ignore on this character",
     MOVING_OUT = "Moving out",
 }
 addon.KitCheck = KitCheck
@@ -531,7 +539,8 @@ end
 function View:BuildSquaredAway(page)
     local squared = self:CreateFrame("Frame", page)
     squared:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -KitCheck.CHIPS_HEIGHT)
-    squared:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
+    squared:SetPoint("RIGHT", page, "RIGHT", 0, 0)
+    squared:SetHeight(KitCheck.SQUARED_HEIGHT)
     local ring = Theme.Texture(squared, "ARTWORK", Theme.TEXTURES.ring, "gold")
     ring:SetSize(64, 64)
     ring:SetPoint("TOP", squared, "TOP", 0, -36)
@@ -581,6 +590,7 @@ function View:Build(parent)
     self:BuildChips(page)
     self:BuildSquaredAway(page)
     self:BuildNeed(page)
+    self:BuildIgnored(page)
     if self.onMovingOut ~= nil then
         self:BuildFooter(page)
     end
@@ -616,6 +626,12 @@ function View:Row(index)
     local list = self.need.list
     row = self:CreateFrame("Button", list)
     row:SetHeight(KitCheck.ROW_HEIGHT)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    row:SetScript("OnClick", function(_, mouseButton)
+        if mouseButton == "RightButton" then
+            self:OpenRowMenu(row)
+        end
+    end)
     Theme.Fill(row, "surface")
     Theme.Border(row, "divider")
     row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -696,6 +712,7 @@ function View:Section(heading, title, items, countText, y, rowIndex)
         local row = self:Row(rowIndex)
         local name, icon = self.itemInfo:Get(item.itemID)
         row.itemID = item.itemID
+        row.sourceId = item.sourceId
         row.icon:SetTexture(icon)
         row.name:SetText(name)
         row.source:SetText(item.source or "")
@@ -755,6 +772,7 @@ function View:Refresh()
         local index
         for index = rowIndex, #self.rows do
             self.rows[index].itemID = nil
+            self.rows[index].sourceId = nil
             self.rows[index]:Hide()
         end
         local view = math.min(y, KitCheck.MAX_HEIGHT)
@@ -765,6 +783,7 @@ function View:Refresh()
         Theme.ClampScroll(need.scroll, y, view)
         self.contentHeight = view
     end
+    self:RefreshIgnored()
     if self.onLayout ~= nil then
         self.onLayout()
     end
@@ -775,8 +794,192 @@ function View:Height()
     if self.summary == nil then
         self:Refresh()
     end
+    return self:ItemsHeight() + (self.ignoredHeight or 0) + self:FooterHeight()
+end
+
+-- The header and the items (or Squared away), above the ignored line.
+function View:ItemsHeight()
     if self.summary == nil or self.summary.allSet then
-        return KitCheck.CHIPS_HEIGHT + KitCheck.SQUARED_HEIGHT + self:FooterHeight()
+        return KitCheck.CHIPS_HEIGHT + KitCheck.SQUARED_HEIGHT
     end
-    return KitCheck.CHIPS_HEIGHT + 12 + self.contentHeight + 6 + self:FooterHeight()
+    return KitCheck.CHIPS_HEIGHT + 12 + self.contentHeight + 6
+end
+
+-- The row menu: "Ignore on this character", for a row whose deciding list
+-- is shared.
+function View:OpenRowMenu(row)
+    if row.itemID == nil or row.sourceId == nil or not self.state:CanIgnore(row.sourceId) then
+        return false
+    end
+    if self.rowMenu == nil then
+        local catcher = self:CreateFrame("Button", self.environment.UIParent)
+        catcher:SetAllPoints(self.environment.UIParent)
+        catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+        catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        catcher:SetScript("OnClick", function()
+            self:CloseRowMenu()
+        end)
+        catcher:Hide()
+        local menu = self:CreateFrame("Frame", catcher)
+        menu:SetSize(200, KitCheck.MENU_ROW + 8)
+        menu:SetFrameStrata("FULLSCREEN_DIALOG")
+        menu:EnableMouse(true)
+        menu:EnableKeyboard(true)
+        menu:SetScript("OnKeyDown", function(_, key)
+            if key == "ESCAPE" then
+                self:CloseRowMenu()
+            end
+        end)
+        Theme.Fill(menu, "menu")
+        Theme.Border(menu, "iconEdge")
+        local item = self:MenuButton(menu)
+        item.box:Hide()
+        item.label:ClearAllPoints()
+        item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
+        item.label:SetText(KitCheck.IGNORE)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4)
+        item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
+        item:SetScript("OnClick", function()
+            local target = self.rowMenu.target
+            self:CloseRowMenu()
+            if target ~= nil then
+                self.state:Ignore(target.listId, target.itemID)
+            end
+        end)
+        menu.ignore = item
+        self.rowMenu, self.rowCatcher = menu, catcher
+    end
+    self.rowMenu.target = { listId = row.sourceId, itemID = row.itemID }
+    self.rowMenu:ClearAllPoints()
+    self.rowMenu:SetPoint("TOPRIGHT", row, "BOTTOMRIGHT", 0, -2)
+    self.rowCatcher:Show()
+    return true
+end
+
+function View:CloseRowMenu()
+    if self.rowCatcher ~= nil then
+        self.rowCatcher:Hide()
+        self.rowMenu.target = nil
+    end
+end
+
+-- "Ignoring N items" under the items, and the ignored items it opens.
+function View:BuildIgnored(page)
+    local block = self:CreateFrame("Frame", page)
+    block:SetPoint("LEFT", page, "LEFT", 16, 0)
+    block:SetPoint("RIGHT", page, "RIGHT", -16, 0)
+    block:SetHeight(1)
+    local toggle = self:CreateFrame("Button", block)
+    toggle:SetHeight(KitCheck.IGNORED_LINE - 6)
+    toggle:SetPoint("TOPLEFT", block, "TOPLEFT", 0, 0)
+    toggle.label = Theme.Text(toggle, "", "regular", 11, "faint")
+    toggle.label:SetPoint("LEFT", toggle, "LEFT", 0, 0)
+    toggle.chevron = Theme.Texture(toggle, "ARTWORK", Theme.TEXTURES.chevron, "faint")
+    toggle.chevron:SetSize(9, 9)
+    toggle.chevron:SetPoint("LEFT", toggle.label, "RIGHT", 6, 0)
+    toggle:SetWidth(160)
+    toggle:SetScript("OnEnter", function()
+        toggle.label:SetTextColor(Theme.Color("muted"))
+    end)
+    toggle:SetScript("OnLeave", function()
+        toggle.label:SetTextColor(Theme.Color("faint"))
+    end)
+    toggle:SetScript("OnClick", function()
+        self.ignoredOpen = not self.ignoredOpen
+        self:Refresh()
+    end)
+    block.toggle = toggle
+    block.rows = {}
+    block:Hide()
+    self.ignored = block
+end
+
+function View:IgnoredRow(index)
+    local block = self.ignored
+    local row = block.rows[index]
+    if row ~= nil then
+        return row
+    end
+    row = self:CreateFrame("Frame", block)
+    row:SetHeight(KitCheck.IGNORED_ROW)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(20, 20)
+    row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+    row:SetAlpha(0.7)
+    row.name = Theme.Text(row, "", "regular", 12, "muted")
+    row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
+    row.list = Theme.Text(row, "", "regular", 11, "faint")
+    row.list:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
+    local stop = self:CreateFrame("Button", row)
+    stop:SetSize(22, 22)
+    stop:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    stop.icon = Theme.Texture(stop, "ARTWORK", Theme.TEXTURES.close, "faint")
+    stop.icon:SetSize(10, 10)
+    stop.icon:SetPoint("CENTER", stop, "CENTER", 0, 0)
+    stop:SetScript("OnEnter", function()
+        stop.icon:SetVertexColor(Theme.Color("text"))
+        local tooltip = self.environment.GameTooltip
+        if type(tooltip) == "table" and type(tooltip.SetOwner) == "function" then
+            tooltip:SetOwner(stop, "ANCHOR_TOP")
+            tooltip:SetText("Stop ignoring", 1, 1, 1)
+            tooltip:Show()
+        end
+    end)
+    stop:SetScript("OnLeave", function()
+        stop.icon:SetVertexColor(Theme.Color("faint"))
+        addon.ItemTooltip.Hide(self.environment)
+    end)
+    stop:SetScript("OnClick", function()
+        if row.listId ~= nil then
+            self.state:Unignore(row.listId, row.itemID)
+        end
+    end)
+    row.stop = stop
+    block.rows[index] = row
+    return row
+end
+
+-- Lays the ignored line (and, open, its items) out under the items, and
+-- notes its height.
+function View:RefreshIgnored()
+    local block = self.ignored
+    local ignored = self.state:Ignored()
+    if #ignored == 0 then
+        self.ignoredOpen = false
+        self.ignoredHeight = 0
+        block:Hide()
+        return
+    end
+    block:ClearAllPoints()
+    block:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -self:ItemsHeight())
+    block:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
+    block.toggle.label:SetText("Ignoring " .. #ignored .. (#ignored == 1 and " item" or " items"))
+    local y = KitCheck.IGNORED_LINE
+    local index
+    for index = 1, #ignored do
+        local row = self:IgnoredRow(index)
+        if self.ignoredOpen then
+            local ignore = ignored[index]
+            local name, icon = self.itemInfo:Get(ignore.itemID)
+            row.listId, row.itemID = ignore.listId, ignore.itemID
+            row.icon:SetTexture(icon)
+            row.name:SetText(name)
+            row.list:SetText("· " .. ignore.listName)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", block, "TOPLEFT", 0, -y)
+            row:SetPoint("RIGHT", block, "RIGHT", 0, 0)
+            row:Show()
+            y = y + KitCheck.IGNORED_ROW
+        else
+            row.listId = nil
+            row:Hide()
+        end
+    end
+    for index = #ignored + 1, #block.rows do
+        block.rows[index].listId = nil
+        block.rows[index]:Hide()
+    end
+    block:SetHeight(y)
+    block:Show()
+    self.ignoredHeight = y + 4
 end

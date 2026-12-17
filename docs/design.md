@@ -50,6 +50,11 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
   - Saved data from before profiles gets **Custom**, picked, holding exactly the lists that were switched on, so nothing changes. A new character starts with Custom only.
 - A new list starts **unchecked in every profile**, linked to the character that made it, and opens in the editor so it can be filled in. A newly linked list starts unchecked too.
 - **Unlink** removes a list from this character only, and from every one of its profiles. It's the default action in the editor.
+- **Ignore on this character**: on a shared list (Universal or a linked list), one character can ignore one item. It's in the right-click menu of the list editor's rows and of the Kit check's rows, and never on the character's own list. The ignore covers that character and that list only: the shared list stays the same for everyone else, and an item that's also on another active list still counts from that one.
+  - An ignored item isn't short, missing or over, and gets no bag outline or corner marker.
+  - An ignore set while the item **isn't carried** ends by itself once the item is picked up (checked after every bag scan). One set while it **is carried** stays until it's removed.
+  - In the list's editor, ignored rows show dimmed with an "ignored" tag, and their right-click menu offers "Stop ignoring".
+  - Ignores for a list that's deleted are dropped.
 - **Delete** lives in the library browser. It asks for confirmation and names every character that uses the list, then removes it everywhere.
 - **Rename** and **Change category** apply everywhere.
 - Lists no character uses are **kept** and marked "not used".
@@ -74,7 +79,7 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 
 ## Combining the active lists
 
-For each item, across the Universal list, the character list and every list the picked Mission Profile checks (in that order):
+For each item, across the Universal list, the character list and every list the picked Mission Profile checks (in that order), leaving out the items this character ignores on each list:
 
 - **Minimum needed** = the highest Carry count. Limits never create a need.
 - **Maximum allowed** = the highest of all counts, Carry and Limit together. If any active Carry entry allows extras, there is no maximum.
@@ -114,6 +119,8 @@ For each item, across the Universal list, the character list and every list the 
   - Only while **Custom** is picked, a **Lists** dropdown with a count badge (gray at 0, gold at 1+) sits beside the picker. It lists this character's lists under category headings, with checkboxes that edit Custom, and ends with "New list…".
   - **Still need**: missing and short Carry items, as `have / need`, with the bank hint.
   - **Leave behind**: every item over its maximum, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras have no maximum, so they never appear here.
+  - Right-clicking a Still need or Leave behind row offers "Ignore on this character" when the list that decided it is Universal or a linked list.
+  - **Ignoring N items**: a dim line under the items (or under Squared away), shown only while something is ignored. Clicking it shows or hides the ignored items, each with its list's name and an × that stops ignoring it.
 - **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". In an excluded place the window doesn't open by itself and the button doesn't glow; the button still appears. Exclusions are account-wide and can be removed in settings.
 - `/edc`, `/everydaycarry` and the minimap button open the window at any time, always on the Kit check. `/edc settings` opens it on Settings.
 
