@@ -357,7 +357,12 @@ test.test("only the Dev build has resetkit, and it asks for confirm before reset
     test.assertEqual("Old Cloth", database.lists[before].name, "nothing changes without confirm")
     test.assertContains(dev.messages[#dev.messages], "resetkit confirm")
 
+    devAddon.carry.counts = { [6948] = 1 }
     devAddon.router:Execute("resetkit confirm")
+    test.assertFalse(devAddon.Ignores.IsIgnored(database.characters["aria stormwind"], "universal", 6948),
+        "a starter item already in the bags isn't left ignored")
+    test.assertTrue(devAddon.Ignores.IsIgnored(database.characters["aria stormwind"], "universal", 279981),
+        "one not carried still waits")
     local id, list
     for id, list in pairs(database.lists) do
         test.assertTrue(list.name ~= "Old Cloth", "the old starter lists are gone")

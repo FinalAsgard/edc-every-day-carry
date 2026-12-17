@@ -104,7 +104,9 @@ if addon.Identity.isDev then
         addon.StarterKit.Reset(database, kit)
         addon.StarterKit.Apply(database, addon.characterKey, kit, true)
         if addon.carry ~= nil then
-            addon.carry:Changed()
+            -- The kit's starting ignores end at once for what's already in
+            -- the bags (no bag event comes to do it).
+            addon.carry:SetCounts(addon.carry.counts)
         end
         print(addon.Identity.chatPrefix .. " Starter kit set up again: deleted " .. #preview.lists .. " list(s) and "
             .. preview.profiles .. " profile(s). Other characters get it at their next login.")
