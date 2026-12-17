@@ -76,6 +76,9 @@ test.test("every kit's rows are well formed, and its profiles name lists it has"
         for listIndex = 1, #kit.lists do
             collect(kit.lists[listIndex].items)
             test.assertEqual(nil, keys[kit.lists[listIndex].key], "starter keys are unique")
+            if kit.lists[listIndex].category == "Professions" then
+                test.assertTrue(kit.lists[listIndex].subcategory ~= nil, "each profession has its own subcategory")
+            end
             keys[kit.lists[listIndex].key] = true
         end
         local rowIndex

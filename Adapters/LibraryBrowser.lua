@@ -3,8 +3,9 @@ local _, addon = ...
 -- The Library page of the expanded view, drawn as in the canvas (board 5):
 -- every modifier list on the account, by name, with category filter tabs
 -- (All, then the player's top-level categories). A category's tab shows its
--- subcategories first, each a collapsible group (closed to start), then the
--- lists directly in the category. Each row shows the list's name,
+-- subcategories first, each a collapsible group (closed to start), then,
+-- after a gap and a "Lists in <category>" label, the lists directly in the
+-- category. Each row shows the list's name,
 -- category and item count, the characters that use it (or "Not used"),
 -- and two actions: "Use list" (a link: one shared list, edited for every
 -- character using it; "Using" once this character does) and "Make a copy"
@@ -19,6 +20,9 @@ local LibraryBrowser = {
     ROW_GAP = 4,
     GROUP_HEIGHT = 30,
     GROUP_INDENT = 16,
+    -- Above the category's own lists, after its groups.
+    OWN_GAP = 14,
+    OWN_LABEL = 22,
     TAB_HEIGHT = 26,
     TAB_GAP = 6,
     WIDTH = 660,
@@ -96,6 +100,8 @@ function View:Build(parent)
     self.scroll, self.list = scroll, list
     self.empty = Theme.Text(list, "", "regular", 12, "muted")
     self.empty:SetPoint("TOPLEFT", list, "TOPLEFT", 0, 0)
+    self.ownLabel = Theme.Text(list, "", "semibold", 12, "label")
+    self.ownLabel:Hide()
 
     self:Refresh()
     return page
@@ -443,8 +449,14 @@ function View:Items()
         end
     end
     local own = library:All(self.filter)
+    local labeled = false
     for index = 1, #own do
         if library:CategoryOf(own[index].list) == self.filter then
+            if not labeled then
+                local category = library:Category(self.filter)
+                table.insert(items, { kind = "label", text = "Lists in " .. (category ~= nil and category.name or "") })
+                labeled = true
+            end
             table.insert(items, { kind = "list", entry = own[index] })
         end
     end
@@ -465,9 +477,17 @@ function View:Refresh()
     local y = 0
     local rowIndex, groupIndex = 1, 1
     local index
+    self.ownLabel:Hide()
     for index = 1, #items do
         local item = items[index]
-        if item.kind == "group" then
+        if item.kind == "label" then
+            y = y + LibraryBrowser.OWN_GAP
+            self.ownLabel:SetText(string.upper(item.text))
+            self.ownLabel:ClearAllPoints()
+            self.ownLabel:SetPoint("TOPLEFT", self.list, "TOPLEFT", 4, -(y + 4))
+            self.ownLabel:Show()
+            y = y + LibraryBrowser.OWN_LABEL
+        elseif item.kind == "group" then
             local group = self:Group(groupIndex)
             group.categoryId = item.category.id
             group.open = self.expanded[item.category.id] == true

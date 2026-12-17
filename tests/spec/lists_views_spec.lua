@@ -1694,6 +1694,9 @@ test.test("a category's Library tab shows each subcategory as a closed group fir
     end
     test.assertEqual(1, visibleRows, "only Mining, directly in Professions")
     test.assertTrue(world.browser.rows[1].points[1][5] < group.points[1][5], "the category's own lists come after its groups")
+    test.assertTrue(world.browser.ownLabel:IsShown())
+    test.assertEqual("LISTS IN PROFESSIONS", world.browser.ownLabel.text)
+    test.assertTrue(world.browser.rows[1].points[1][5] < world.browser.ownLabel.points[1][5], "under its label")
 
     click(group)
     test.assertEqual(addon.Theme.TEXTURES.chevron, group.chevron.texture)

@@ -29,6 +29,7 @@ addon.STARTER_KITS.retail = {
         { key = "junkRawFood", name = "Raw Food", category = "Junk", linkAll = true,
             items = { never(2677), never(723), never(2924) } },
         { key = "mining", name = "Mining", category = "Professions",
+            subcategory = "Mining",
             items = { carry(2901, 1), never(2770), never(2835) } },
         { key = "blacksmithDaily", name = "Blacksmith Daily Carry", category = "Professions",
             subcategory = "Blacksmithing", items = { never(5956) } },
