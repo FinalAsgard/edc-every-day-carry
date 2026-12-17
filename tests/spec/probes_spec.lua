@@ -59,7 +59,7 @@ end
 test.test("every probe runs on a client that has none of the APIs", function()
     local environment = readOnly({})
     local name, run
-    for name, run in pairs({ Bags = Probes.Bags, Rest = Probes.Rest, BagFrames = Probes.BagFrames,
+    for name, run in pairs({ Bags = Probes.Bags, Rest = Probes.Rest, Auras = Probes.Auras, BagFrames = Probes.BagFrames,
         Tooltip = Probes.Tooltip, Bank = Probes.Bank }) do
         local ok, lines = pcall(run, environment)
         test.assertTrue(ok, name .. " ran: " .. tostring(lines))
@@ -67,8 +67,41 @@ test.test("every probe runs on a client that has none of the APIs", function()
     end
     test.assertContains(joined(Probes.Bags(environment)), "Container API: missing")
     test.assertContains(joined(Probes.Rest(environment)), "IsResting: missing")
+    test.assertContains(joined(Probes.Auras(environment)), "Aura API: missing")
     test.assertContains(joined(Probes.Tooltip(environment)), "GameTooltip: missing")
     test.assertContains(joined(Probes.BagFrames(environment)), "No bag frame is open")
+end)
+
+test.test("auras lists the player's buffs with spell ID and icon, through either API", function()
+    local buffs = {
+        { name = "Resting", spellId = 1234, icon = 5678, duration = 0, sourceUnit = "player" },
+        { name = "Power Word: Fortitude", spellId = 1243, icon = 135987, duration = 1800, sourceUnit = "party1" },
+    }
+    local modern = joined(Probes.Auras(readOnly({
+        C_UnitAuras = { GetAuraDataByIndex = function(unit, index, filter)
+            return unit == "player" and filter == "HELPFUL" and buffs[index] or nil
+        end },
+        IsResting = function() return true end,
+    })))
+    test.assertContains(modern, "Aura API: C_UnitAuras.GetAuraDataByIndex")
+    test.assertContains(modern, "1. Resting (spell 1234, icon 5678, duration none, from player)")
+    test.assertContains(modern, "2. Power Word: Fortitude (spell 1243, icon 135987, duration 1800, from party1)")
+    test.assertContains(modern, "IsResting: true")
+
+    local legacy = joined(Probes.Auras(readOnly({
+        UnitBuff = function(unit, index)
+            local buff = buffs[index]
+            if buff == nil then
+                return nil
+            end
+            return buff.name, buff.icon, 0, nil, buff.duration, 0, buff.sourceUnit, false, false, buff.spellId
+        end,
+    })))
+    test.assertContains(legacy, "Aura API: UnitBuff")
+    test.assertContains(legacy, "1. Resting (spell 1234, icon 5678")
+
+    local none = joined(Probes.Auras(readOnly({ UnitBuff = function() return nil end })))
+    test.assertContains(none, "No buffs found.")
 end)
 
 test.test("bags reports C_Container slots, used slots, the reagent bag and the item fields", function()
@@ -330,11 +363,11 @@ test.test("item takes shift-clicked links and explains itself with no arguments"
     test.assertContains(joined(Probes.Item(environment, "")), "Give one or more item IDs")
 end)
 
-test.test("RegisterAll adds the issue's five topics, then item", function()
+test.test("RegisterAll adds the issue's five topics, auras, then item", function()
     local probe = addon.Probe.Create()
     Probes.RegisterAll(probe, readOnly({}))
 
-    test.assertEqual("bags,rest,bagframes,tooltip,bank,item", table.concat(probe.order, ","))
+    test.assertEqual("bags,rest,auras,bagframes,tooltip,bank,item", table.concat(probe.order, ","))
     local lines = probe:Lines("rest")
     test.assertContains(lines[1], "Probe: rest")
     test.assertContains(joined(lines), "IsResting: missing")

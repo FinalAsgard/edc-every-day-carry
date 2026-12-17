@@ -1,7 +1,7 @@
 local _, addon = ...
 
--- The game-facing `/edc probe` topics: bags, rest, bagframes, tooltip and
--- bank. Each one only reads what the running client offers, so the owner can
+-- The game-facing `/edc probe` topics: bags, rest, auras, bagframes, tooltip
+-- and bank. Each one only reads what the running client offers, so the owner can
 -- paste the output into the Forever API issue (#9) and later slices can pick
 -- the right API. Every game call is guarded: a missing API is reported as
 -- "missing", never raised.
@@ -334,6 +334,57 @@ function Probes.Rest(environment)
     return lines
 end
 
+-- The player's buffs: name, spell ID, icon and duration, through
+-- C_UnitAuras where it exists, else UnitBuff or UnitAura. Finds what marks
+-- a state no other API shows (like resting in a sleeping bag).
+local AURA_LIMIT = 40
+
+local function auraLine(index, name, spellId, icon, duration, source)
+    return string.format("%d. %s (spell %s, icon %s, duration %s, from %s)", index, text(name), text(spellId),
+        text(icon), (duration == nil or duration == 0) and "none" or text(duration), text(source))
+end
+
+function Probes.Auras(environment)
+    local lines = {}
+    local unitAuras = namespace(environment, "C_UnitAuras")
+    local byIndex = unitAuras ~= nil and type(unitAuras.GetAuraDataByIndex) == "function" and unitAuras.GetAuraDataByIndex
+    local legacy = type(environment.UnitBuff) == "function" and environment.UnitBuff or nil
+    local legacyName = "UnitBuff"
+    if legacy == nil and type(environment.UnitAura) == "function" then
+        legacy, legacyName = environment.UnitAura, "UnitAura"
+    end
+    local found = 0
+    local index
+    if byIndex then
+        table.insert(lines, "Aura API: C_UnitAuras.GetAuraDataByIndex")
+        for index = 1, AURA_LIMIT do
+            local aura = call(byIndex, "player", index, "HELPFUL")
+            if type(aura) ~= "table" then
+                break
+            end
+            found = found + 1
+            table.insert(lines, auraLine(index, aura.name, aura.spellId, aura.icon, aura.duration, aura.sourceUnit))
+        end
+    elseif legacy ~= nil then
+        table.insert(lines, "Aura API: " .. legacyName)
+        for index = 1, AURA_LIMIT do
+            local name, icon, _, _, duration, _, source, _, _, spellId = call(legacy, "player", index, "HELPFUL")
+            if name == nil then
+                break
+            end
+            found = found + 1
+            table.insert(lines, auraLine(index, name, spellId, icon, duration, source))
+        end
+    else
+        table.insert(lines, "Aura API: missing")
+    end
+    if found == 0 then
+        table.insert(lines, "No buffs found.")
+    end
+    table.insert(lines, "IsResting: " .. (type(environment.IsResting) == "function" and text(call(environment.IsResting)) or "missing"))
+    return lines
+end
+
 local function frameName(frame)
     return text(method(frame, "GetName"))
 end
@@ -537,6 +588,9 @@ function Probes.RegisterAll(probe, environment)
     end)
     probe:Register("rest", "resting, zone and combat state", function()
         return Probes.Rest(environment)
+    end)
+    probe:Register("auras", "your buffs, with spell IDs and icons", function()
+        return Probes.Auras(environment)
     end)
     probe:Register("bagframes", "the open bag windows and their item buttons", function()
         return Probes.With(Probes.BagFrames(environment), addon.bagOverlay)
