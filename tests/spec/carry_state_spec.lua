@@ -1,7 +1,8 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
-    "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
+    "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
+    "Core/TooltipLine.lua")
 
 local function newState(base)
     local state = addon.CarryState.Create({ base = base })
@@ -119,9 +120,9 @@ test.test("switching a list on adds it to the summary, named as the deciding lis
     test.assertEqual(0, #before.stillNeed, "the list is off")
     test.assertEqual(1, #before.leaveBehind, "Base alone caps it at 5")
 
-    test.assertTrue(state:SetActive(id, true))
+    test.assertTrue(state:SetChecked("custom", id, true))
     local after = state:Summary()
-    test.assertEqual("Base,Molten Core", table.concat(after.activeLists, ","))
+    test.assertEqual("Molten Core", table.concat(after.activeLists, ","))
     test.assertEqual("Molten Core", table.concat(state:ActiveNames(), ","))
     test.assertEqual(2, #after.stillNeed)
     test.assertEqual(0, #after.leaveBehind)
@@ -137,7 +138,7 @@ test.test("a list this character doesn't link has no editor and can't be switche
     local other = addon.Library.Create(database):CreateList("Bryn's", "bryn", "cat5")
 
     test.assertEqual(nil, state:ListEditor(other))
-    test.assertEqual("not linked", select(2, state:SetActive(other, true)))
+    test.assertEqual("not linked", select(2, state:SetChecked("custom", other, true)))
 end)
 
 test.test("without a library there are no lists, and creating one is refused", function()
@@ -177,4 +178,78 @@ test.test("linking announces a change once; linking again changes nothing", func
 
     test.assertEqual(before + 1, changes())
     test.assertEqual(1, #state:Groups())
+end)
+
+test.test("the Universal list counts with the character list and is named Universal", function()
+    local universal = { carry(100, 4) }
+    local state = addon.CarryState.Create({ base = { carry(200, 2) }, universal = universal, characterName = "Aria" })
+    state:SetCounts({ [100] = 1, [200] = 2 })
+
+    local requirements = state:Requirements()
+    test.assertEqual("Universal", requirements[100].minSource)
+    test.assertEqual("Aria", requirements[200].minSource)
+    local summary = state:Summary()
+    test.assertEqual(1, #summary.stillNeed)
+    test.assertEqual(100, summary.stillNeed[1].itemID)
+    test.assertEqual("EDC: 1 / 4 · 3 short (Universal)", addon.TooltipLine.Build(requirements[100], 1))
+    test.assertEqual("EDC: 2 / 2 (Aria)", addon.TooltipLine.Build(requirements[200], 2))
+end)
+
+test.test("an edit to Universal on one character shows for every character", function()
+    local universal = {}
+    local aria = addon.CarryState.Create({ base = {}, universal = universal, characterName = "Aria" })
+    local bryn = addon.CarryState.Create({ base = {}, universal = universal, characterName = "Bryn" })
+
+    test.assertTrue(aria:UniversalList():Add(100))
+    aria:UniversalList():SetCount(100, 3)
+
+    test.assertEqual(3, bryn:Requirements()[100].min)
+    test.assertEqual(0, #bryn.base, "Bryn's own list is untouched")
+    test.assertFalse(bryn:BaseKitEmpty())
+end)
+
+test.test("Universal edits announce a change, and undo works there too", function()
+    local universal = { carry(100, 4) }
+    local state = addon.CarryState.Create({ base = {}, universal = universal })
+    local changes = 0
+    state:OnChange(function()
+        changes = changes + 1
+    end)
+
+    state:UniversalList():Remove(100)
+    test.assertEqual(1, changes)
+    test.assertEqual(0, #universal)
+    test.assertTrue(state:UniversalList():Undo())
+    test.assertEqual(100, universal[1].itemID)
+    test.assertFalse(state:CanUndo(), "the character list's undo is its own")
+end)
+
+test.test("ignoring locks when carried; a bag scan ends an unlocked ignore once picked up", function()
+    local database = addon.Persistence.NewDatabase()
+    database.characters.aria = addon.Persistence.NewCharacter("Aria")
+    database.universalList = { { itemID = 100, mode = "carry", count = 2, allowExtras = false, anyRank = false },
+        { itemID = 200, mode = "carry", count = 1, allowExtras = false, anyRank = false } }
+    local state = addon.CarryState.Create({
+        base = database.characters.aria.characterList,
+        universal = database.universalList,
+        library = addon.Library.Create(database),
+        characterKey = "aria",
+    })
+    state:SetCounts({ [200] = 1 })
+    test.assertEqual(1, #state:Summary().stillNeed)
+
+    test.assertTrue(state:Ignore("universal", 100))
+    test.assertTrue(state:Ignore("universal", 200))
+    test.assertEqual("not linked", select(2, state:Ignore("list99", 100)))
+    test.assertTrue(state:Summary().allSet, "ignored items aren't short")
+    test.assertEqual(2, #state:Ignored())
+    test.assertEqual("Universal", state:Ignored()[1].listName)
+
+    state:SetCounts({ [100] = 1, [200] = 1 })
+    test.assertFalse(state:IsIgnored("universal", 100), "picked up: the ignore ends")
+    test.assertTrue(state:IsIgnored("universal", 200), "set while carried: it stays")
+    test.assertEqual(100, state:Summary().stillNeed[1].itemID, "and it counts again")
+
+    state:Unignore("universal", 200)
+    test.assertFalse(state:IsIgnored("universal", 200))
 end)

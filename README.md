@@ -2,11 +2,13 @@
 
 A World of Warcraft add-on for **WoW Forever** and **WoW Retail** that makes sure you leave town with what you always want to carry: your food, your drink, your potions, and whatever today's dungeon or raid calls for.
 
-- Keep a **base list** for each character, and switch on **modifier lists** (shared across your account) such as "Healing a dungeon" or "Molten Core".
+- Keep a **Base loadout**: a **Universal** list every character carries, plus each character's own list.
+- Save **Mission profiles** per character (Questing, Crafting, Healing Dungeon, …): each is a set of lists from your account-wide library, and picking one on the Kit check switches its lists in.
+- A **starter kit** gets a new character going: Universal basics, starter food and bandages, Junk lists for loot clutter, and sample profession lists in the Library.
 - When you enter a city or an inn, a small window shows what you're still short of and what you should leave behind.
 - Items you track get an outline in your bags: **gold** when on target, **blue** when short, **red** for the extra stacks to bank or sell.
 
-Status: each character's base list, modifier lists, the Kit check and the button in rested areas work. Opening by itself when something's short, bag outlines and bank hints come next. See [docs/design.md](docs/design.md) for the full design.
+See [docs/design.md](docs/design.md) for the full design.
 
 ## Using it
 
@@ -15,7 +17,8 @@ Status: each character's base list, modifier lists, the Kit check and the button
 | `/edc` | Opens or closes the EDC window. `/everydaycarry` works too, in case another add-on has taken `/edc`. |
 | `/edc settings` | Opens the window on its Settings page. |
 | `/edc help` | Lists the commands and shows the version. |
-| `/edc probe` | For testing: read-only reports on what the game client offers (`/edc probe client`, `bags`, `bank`, …). Not listed in help. |
+| `/edc probe` | For testing: read-only reports on what the game client offers (`/edc probe client`, `bags`, `bank`, `rest`, `auras`, …). Not listed in help. |
+| `/edcdev resetkit` | Dev build only: shows what the starter kit set up; `/edcdev resetkit confirm` deletes the starter lists and profiles and sets the kit up again on this character. |
 
 The minimap button opens and closes the window (left-click) or opens Settings (right-click). Every setting lives on the window's Settings page; the game's AddOns options only hold a button that opens it.
 
@@ -23,7 +26,7 @@ In the window, ✎ switches between the compact Kit check and the expanded edito
 
 ### The button in rested areas
 
-In any rested area (a city or an inn) a round crosshair button appears, at login, after a reload or hearth, or when you walk in. Click it and the Kit check grows out of it, its round icon right where the button was; click that icon to fold the window back into the button. Outside rested areas the icon just closes the window. ✕ (and Escape) on the Kit check close the window; in a rested area the button is always there, except in places you've excluded. Right-click the button to hide it until your next rested area, or until you open the window with `/edc` or the minimap button.
+In any rested area (a city or an inn; resting in a sleeping bag out in the wild doesn't count, since there's nowhere to restock) a round crosshair button appears, at login, after a reload or hearth, or when you walk in. Click it and the Kit check grows out of it, its round icon right where the button was; click that icon to fold the window back into the button. Outside rested areas the icon just closes the window. ✕ (and Escape) on the Kit check close the window; in a rested area the button is always there, except in places you've excluded. Right-click the button to hide it until your next rested area, or until you open the window with `/edc` or the minimap button.
 
 - While anything is short or over a limit, the folded button pulses red. Hover it for "N short · M to leave behind", or "Squared away".
 - Drag the button or the window: they share one spot, and **Lock button and window** in Settings pins both.
@@ -36,39 +39,63 @@ In any rested area (a city or an inn) a round crosshair button appears, at login
 - **Bank**: opening your bank records what's there. Still need rows then show "(8 in bank)", or "(30 in bank ✓)" when it covers what's missing; hovering the hint says when the bank was last seen. Tooltips add "· N in bank". The bank never counts as carried.
 - `/edc probe rest` reports the rest state, zone, the button's state, the auto-open state and the last rest events seen.
 
-### Your base list
+### Your Base loadout
 
-Each character has its own **base list**: what it always carries. Open it with ✎ (Base loadout).
+The **Base loadout** is what you always carry, whichever Mission profile is picked. Open it with ✎ (Base loadout). It has two tabs; the chosen one is filled red:
+
+- **Universal**: one list shared by every character on your account. Edit it on any character and all of them get the change.
+- **Your character's name**: this character's own list.
 
 - **Add an item**: drag it from your bags onto the add box or the list, or type its item ID (or exact name, if the game has seen the item) in the add box and press Enter. A new row starts at a count of 1.
 - **Set the count** in the row's box (0–9999), or roll the mouse wheel over it (down stops at 1 on Carry rows, 0 — Never — on Limit rows). Counts are items, not stacks.
+- **Carry or Limit**: Carry means "bring exactly N"; Limit means "carry at most N", and a Limit of 0 reads **Never**. The button left of a row's trash can moves it across: a circle with a slash moves a Carry row to Limit (it starts at Never), a circle with a plus moves a Limit row back to Carry (from Never it starts at 1).
 - **Right-click a row** for more:
   - **Allow extras** (Carry rows): no upper limit, shown as "N+".
-  - **Move to Limit / Move to Carry**: Carry means "bring exactly N"; Limit means "carry at most N". A Limit of 0 reads **Never**.
+  - **Move to Limit / Move to Carry**, as the button does.
+  - **Ignore on this character** / **Stop ignoring** (see below).
   - **Remove**.
 - **Replace an item**: drop a new item onto a row. It keeps the row's mode, count and settings.
 - Remove, replace and **Clear base list** (the ⋯ button) can be undone for a few seconds.
 
-### Modifier lists
+### My lists and the Library
 
-Some days need more than the base list: a dungeon as a healer, a raid, an herb run. **Modifier lists** cover those. They live in an account-wide library and are linked to characters, not copied, so editing a list changes it for every character that uses it.
+Some days need more than the Base loadout: a dungeon as a healer, a raid, an herb run. Lists cover those. They live in an account-wide library and are linked to characters, not copied, so editing a list changes it for every character that uses it. The **?** beside the My lists, Library, Mission profiles and Base loadout headings explains each page.
 
 - **Make one** with **New list** on the My lists page, or **New list…** at the bottom of the Kit check's **Lists** dropdown. Give it a name and a category (Role, Dungeon, Raid, Professions or Other). It's linked to this character and opens in the editor.
-- **Use a list from another character** with **Add existing** on My lists (or the **Library** page): it shows every list on your account, filterable by category, with who uses each one ("Not used" if nobody does). Each list offers two buttons:
-  - **Use list**: share it. It's the same list on every character that uses it, so an edit on one changes it for all of them. While editing a shared list, a gold line names the other characters, and My lists marks it "shared". **Make a copy instead** beside that line swaps the shared list for a copy of your own (same name, items and on/off); the other characters keep the original.
+- **Use a list from another character** with **Add existing** on My lists (or the **Library** page): it shows every list on your account with who uses each one ("Not used" if nobody does). There's a tab per category; a category's tab lists its subcategories first as collapsible groups, then, under "Lists in <category>", the lists directly in it. Each list offers two buttons:
+  - **Use list**: add it to My lists, shared. It's the same list on every character that uses it, so an edit on one changes it for all of them. While editing a shared list, a gold line names the other characters, and My lists marks it "shared". **Make a copy instead** beside that line swaps the shared list for a copy of your own (same name, items and on/off); the other characters keep the original.
   - **Make a copy**: a list of your own on My lists, starting from the same items. Edits to the copy change only the copy.
-- **Edit it** from **My lists**: click a list to open it in the same editor as the base list, with the same rows, right-click menu and Undo. ‹ goes back.
-- **Switch lists on and off** with the switches on My lists, or the checkboxes in the Kit check's Lists dropdown. Each character has its own switches, and a list stays on until you switch it off. The Lists chip counts the lists that are on (gold once one is) and names them beside it.
+- **Edit it** from **My lists**: click a list to open it in the same editor as the Base loadout, with the same rows, right-click menu and Undo. ‹ goes back.
+- **Switch lists on and off** with a Mission profile (below).
 - **Change a list's category** with the small pencil after its category in the editor, or the right-click menu on My lists.
 - **Rename, move or stop using a list**: right-click it on My lists. Rename and Change category apply on every character using it; Stop using takes it off this character only, and the library keeps it ("Not used" if nobody has it).
-- **Delete a list everywhere** from the ⋯ menu beside its name in the editor, or the bin on its Library row: it asks first, naming every character that uses it.
-- **Categories** are shared by every character. Add, rename or delete them in the List categories card in Settings, or make one with **+ New category** in the New list dialog. Names must be unique (case doesn't matter). Deleting a category that holds lists asks first and moves them to Uncategorized, which shows last and only while it has lists.
+- **Delete a list** from the ⋯ menu beside its name in the editor, or the trash can on its Library row. If you use it, the first question takes it off this character; if other characters use it, a second asks "Delete this from <their names>?", and **Yes, delete from all characters** removes it everywhere.
+- **Categories** are shared by every character. Add, rename or delete them in the List categories card in Settings, or make one with **+ New category** in the New list dialog. **+** on a category adds a **subcategory** (one level deep, like Professions › Blacksmithing). Names must be unique (case doesn't matter). Deleting a category that holds lists asks first and moves them to Uncategorized, which shows last and only while it has lists.
 - **Forget a character** you no longer play from the Characters card at the end of Settings. Its saved data and its place on every list go; its lists stay. The character you're playing can't be forgotten.
-- **How lists combine**: for each item, you need the highest Carry count of the base list and every list that's on (not the sum), and may carry up to the highest count of any of them, Carry or Limit. If any of them allows extras, there's no limit. So a list can only add needs or loosen limits, never tighten them: "Limit Peacebloom 40" on an herb-run list lifts the base list's "Never". Each Kit check row names the list that decided it.
+- **Ignore on this character**: right-click an item (in a list's editor or on the Kit check) to stop it counting on this character, for that list only; everyone else's copy of a shared list stays the same. The Kit check's "Ignoring N items" line lists them, with × to stop ignoring. An ignore set while the item isn't in your bags ends by itself the first time you pick it up.
+- **How lists combine**: for each item, you need the highest Carry count of the Base loadout and every list that's on (not the sum), and may carry up to the highest count of any of them, Carry or Limit. If any of them allows extras, there's no limit. So a list can only add needs or loosen limits, never tighten them: "Limit Peacebloom 40" on an herb-run list lifts the Base loadout's "Never". Each Kit check row names the list that decided it.
+
+### Mission profiles
+
+A **Mission profile** is a saved set of your lists for one kind of trip. Each character has its own.
+
+- **Pick one** from the **Mission:** dropdown at the top of the Kit check. Its checked lists count on top of your Base loadout, right away.
+- **Set them up** on the Mission profiles page: **New profile**, a pencil to rename and a trash can to delete each one. Click a profile to see its plan: every list you use, by category, each with a checkbox (unchecked ones are grayed). A category's checkbox switches every list under it.
+- **Custom** is always last in the Kit check's dropdown: with it picked, a **Lists** chip appears, and you tick lists one by one.
+
+### The starter kit
+
+On first load EDC sets up a starter kit (once per account, once per character, never twice):
+
+- **Universal** basics (Hearthstone and friends to carry, Flint and Tinder and Simple Wood to leave behind).
+- A brand-new character's own list: starter food and drink, bandages and potions. It starts on the **Questing** profile; **Crafting** starts empty.
+- A **Junk** category (Cloth, Raw Food) of things to leave behind, linked to every character and checked in Questing. A list that carries one of those items beats Junk's Never.
+- Sample **profession lists** in the Library only, each in its own subcategory of Professions. Blacksmith Daily Carry leaves the hammer home; Blacksmith Forge Work brings it.
+- The kit's Carry items start ignored and count from the first time they're in your bags. Characters from before the kit keep their own list and Custom, get Questing and Crafting to try, and see a one-time note about Universal.
 
 ### The Kit check
 
-The compact window compares your bags and reagent bag (never the bank) with your base list and the lists that are on, live:
+The compact window compares your bags and reagent bag (never the bank) with your Base loadout and the picked Mission profile's lists, live:
 
 - **Still need**: missing and short items, as "have / need", missing first.
 - **Leave behind**: anything you carry too much of, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras never land here.

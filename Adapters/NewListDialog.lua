@@ -189,16 +189,17 @@ local function chipWidth(chip, name)
 end
 
 -- Lays the category chips out in rows that wrap at the dialog's width.
+-- Subcategories follow their category, named "Professions › Blacksmithing".
 function Dialog:LayoutChips()
-    local categories = self.state:Categories()
+    local categories = self.state:CategoryTree()
     local room = NewListDialog.WIDTH - 2 * NewListDialog.PADDING
     local x, y = 0, 0
     local index
     for index = 1, #categories do
         local chip = self:Chip(index)
         chip.categoryId = categories[index].id
-        chip.label:SetText(categories[index].name)
-        local width = chipWidth(chip, categories[index].name)
+        chip.label:SetText(categories[index].label)
+        local width = chipWidth(chip, categories[index].label)
         if x > 0 and x + width > room then
             x = 0
             y = y + NewListDialog.CHIP_HEIGHT + NewListDialog.CHIP_GAP

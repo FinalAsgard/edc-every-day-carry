@@ -3,8 +3,9 @@ local addonName, addon = ...
 -- The one EDC window, drawn as in the design canvas. It has two views that
 -- switch in place with ✎:
 --   compact   the Kit check (KitCheck), or a placeholder without one
---   expanded  a side panel (Base loadout, My lists, Library; Settings and
---             the version at the bottom) and the selected page
+--   expanded  a side panel (Base loadout, Mission profiles, My lists,
+--             Library; Settings and the version at the bottom) and the
+--             selected page
 -- The header starts with the round crosshair icon. The window's saved
 -- position is that icon's spot, so the launcher button (LauncherButton)
 -- sits exactly on it: the window grows out of the button and folds back
@@ -45,6 +46,7 @@ local EdcWindow = {
     PLACEHOLDERS = {
         compact = "Nothing to check yet. Your base list and modifier lists arrive in a later update; ✎ opens the editor.",
         base = "This character's base list arrives in a later update.",
+        profiles = "Mission profiles arrive in a later update.",
         lists = "Your modifier lists arrive in a later update.",
         library = "The account-wide list library arrives in a later update.",
     },
@@ -446,7 +448,13 @@ function Window:Build()
     end
     local frame = self:CreateFrame("Frame", environment.UIParent, self.frameName)
     frame:Hide()
-    frame:SetFrameStrata("HIGH")
+    -- A normal panel: the bank, bags and other windows (MEDIUM) can cover
+    -- it, and clicking it brings it to the front (Toplevel). Its menus and
+    -- confirms sit higher (DIALOG and up), so they stay above it.
+    frame:SetFrameStrata("MEDIUM")
+    if type(frame.SetToplevel) == "function" then
+        frame:SetToplevel(true)
+    end
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
     frame:SetMovable(true)
@@ -919,6 +927,10 @@ function Window:Show()
     self:Refresh()
     local wasShown = self.frame:IsShown() == true
     self.frame:Show()
+    -- Opening it brings it in front of the other panels.
+    if not wasShown and type(self.frame.Raise) == "function" then
+        self.frame:Raise()
+    end
     self:SyncEscape()
     if not wasShown then
         self:NotifyVisibility(true)

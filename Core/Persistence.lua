@@ -10,19 +10,28 @@ local _, addon = ...
 --   settings       account-wide settings (SettingsModel fills them in)
 --   lists          the modifier library: list id -> { name, categoryId, items }
 --                  (categoryId: a category's id, or nil for Uncategorized)
+--   universalList  the Universal list (items): one account-wide list, always
+--                  on for every character. It isn't in the library, so it
+--                  can't be linked, unlinked or deleted.
 --   characters     character key -> {
---                      displayName, class, baseList (items),
---                      linkedLists and activeLists (list id -> true),
+--                      displayName, class, characterList (items: the
+--                      character's own list on the Base kit page),
+--                      linkedLists (list id -> true), profiles and
+--                      selectedProfile (Mission Profiles: see Profiles),
+--                      ignores (list id -> itemID -> { locked }: see
+--                      Ignores),
 --                      bank (snapshot), lastSeen }
 --   exclusions     excluded locations
---   categories     the ordered list categories: { { id, name }, ... }. Lists
---                  point at a category by id, so renaming it renames it
---                  for every list.
+--   categories     the ordered list categories: { { id, name, parentId },
+--                  ... }. Lists point at a category by id, so renaming it
+--                  renames it for every list. A category with a parentId is
+--                  a subcategory of that (top-level) category: one level
+--                  deep only.
 --
 -- An item entry is { itemID, mode = "carry" | "limit", count, allowExtras,
 -- anyRank }.
 local Persistence = {
-    SCHEMA_VERSION = 2,
+    SCHEMA_VERSION = 3,
     DEFAULT_CATEGORIES = { "Role", "Dungeon", "Raid", "Professions", "Other" },
     CATEGORY_ID_PREFIX = "cat",
     -- MIGRATIONS[n] upgrades data at version n - 1 to version n.
@@ -73,6 +82,7 @@ function Persistence.NewDatabase()
         schemaVersion = Persistence.SCHEMA_VERSION,
         settings = {},
         lists = {},
+        universalList = {},
         characters = {},
         exclusions = {},
         categories = defaultCategories(),
@@ -83,9 +93,11 @@ function Persistence.NewCharacter(displayName, class)
     return {
         displayName = displayName,
         class = class,
-        baseList = {},
+        characterList = {},
         linkedLists = {},
-        activeLists = {},
+        profiles = { addon.Profiles.NewCustom() },
+        selectedProfile = addon.Profiles.CUSTOM_ID,
+        ignores = {},
         bank = {},
         settings = {},
     }
@@ -173,7 +185,104 @@ local function repairLists(lists)
     return lists
 end
 
-local function repairCharacters(characters)
+-- The character's profiles: an array of { id, name, lists } with distinct
+-- ids and names, checking only lists the character links that still exist.
+-- Custom is always there, named Custom. Older data without profiles gets
+-- Custom holding the lists that were switched on. A selected profile that's
+-- gone falls back to Custom.
+local function repairProfiles(character, lists)
+    local Profiles = addon.Profiles
+    local profiles = character.profiles
+    if type(profiles) ~= "table" then
+        profiles = { Profiles.NewCustom(repairIdSet(character.activeLists)) }
+    end
+    character.activeLists = nil
+    local indexes = {}
+    local key
+    for key in pairs(profiles) do
+        if isWholeNumber(key) and key >= 1 then
+            table.insert(indexes, key)
+        end
+    end
+    table.sort(indexes)
+    -- Custom first, so the name "Custom" stays its own.
+    local ordered = {}
+    local index
+    for index = 1, #indexes do
+        local profile = profiles[indexes[index]]
+        if type(profile) == "table" and profile.id == Profiles.CUSTOM_ID then
+            table.insert(ordered, 1, profile)
+        else
+            table.insert(ordered, profile)
+        end
+    end
+    local repaired, seenIds, seenNames = {}, {}, {}
+    local hasCustom = false
+    for index = 1, #ordered do
+        local profile = ordered[index]
+        if type(profile) == "table" and type(profile.id) == "string" and profile.id ~= ""
+            and not seenIds[profile.id]
+        then
+            if profile.id == Profiles.CUSTOM_ID then
+                profile.name = Profiles.CUSTOM_NAME
+            end
+            if type(profile.name) == "string" and profile.name ~= ""
+                and not seenNames[string.lower(profile.name)]
+            then
+                if profile.id == Profiles.CUSTOM_ID then
+                    hasCustom = true
+                end
+                seenIds[profile.id] = true
+                seenNames[string.lower(profile.name)] = true
+                local checked = repairIdSet(profile.lists)
+                local id
+                for id in pairs(checked) do
+                    if character.linkedLists[id] ~= true or lists[id] == nil then
+                        checked[id] = nil
+                    end
+                end
+                profile.lists = checked
+                table.insert(repaired, profile)
+            end
+        end
+    end
+    if not hasCustom then
+        table.insert(repaired, 1, Profiles.NewCustom())
+    end
+    character.profiles = repaired
+    if type(character.selectedProfile) ~= "string" or not seenIds[character.selectedProfile] then
+        character.selectedProfile = Profiles.CUSTOM_ID
+    end
+end
+
+-- Ignores by list id ("universal", "character" or a library list) and item ID,
+-- each { locked = boolean }. Ignores for lists that are gone are dropped.
+local function repairIgnores(ignores, lists)
+    local repaired = {}
+    if type(ignores) ~= "table" then
+        return repaired
+    end
+    local listId, items
+    for listId, items in pairs(ignores) do
+        if type(listId) == "string" and type(items) == "table"
+            and (listId == addon.Ignores.UNIVERSAL or listId == addon.Ignores.CHARACTER or lists[listId] ~= nil)
+        then
+            local kept = {}
+            local itemID, ignore
+            for itemID, ignore in pairs(items) do
+                if isWholeNumber(itemID) and itemID > 0 then
+                    kept[itemID] = { locked = type(ignore) == "table" and ignore.locked == true }
+                end
+            end
+            if next(kept) ~= nil then
+                repaired[listId] = kept
+            end
+        end
+    end
+    return repaired
+end
+
+local function repairCharacters(characters, lists)
     characters = tableOr(characters, {})
     local key, character
     for key, character in pairs(characters) do
@@ -186,14 +295,18 @@ local function repairCharacters(characters)
             if character.class ~= nil and type(character.class) ~= "string" then
                 character.class = nil
             end
-            character.baseList = Persistence.RepairItems(character.baseList)
+            character.characterList = Persistence.RepairItems(character.characterList)
             character.linkedLists = repairIdSet(character.linkedLists)
-            character.activeLists = repairIdSet(character.activeLists)
+            repairProfiles(character, lists)
+            character.ignores = repairIgnores(character.ignores, lists)
             character.bank = tableOr(character.bank, {})
             character.settings = tableOr(character.settings, {})
             if character.lastSeen ~= nil and type(character.lastSeen) ~= "number" then
                 character.lastSeen = nil
             end
+            -- Set up by the starter kit, and its one-time notes.
+            character.starterKit = character.starterKit == true or nil
+            character.notes = type(character.notes) == "table" and character.notes or nil
         end
     end
     return characters
@@ -216,9 +329,12 @@ local function repairExclusions(exclusions)
     return kept
 end
 
--- The categories as an array of { id, name }, in order, with distinct ids
--- and names. A missing or damaged list gets the defaults; a player's empty
--- list stays empty. A bare name (older data) gets a fresh id.
+-- The categories as an array of { id, name, parentId }, in order, with
+-- distinct ids, and names distinct within a parent. A missing or damaged
+-- list gets the defaults; a player's empty list stays empty. A bare name
+-- (older data) gets a fresh id. A subcategory whose parent is gone, or is
+-- itself a subcategory, moves up to the top level (dropped if a top-level
+-- category already has its name).
 local function repairCategories(categories)
     if type(categories) ~= "table" then
         return defaultCategories()
@@ -233,29 +349,59 @@ local function repairCategories(categories)
     end
     table.sort(indexes)
     local repaired, seenIds, seenNames, bare = {}, {}, {}, {}
+    local function nameKey(parentId, name)
+        return (parentId or "") .. "\0" .. name
+    end
     local index
     for index = 1, #indexes do
         local category = categories[indexes[index]]
         if type(category) == "string" then
             category = { name = category }
         end
+        if type(category) == "table" and (type(category.parentId) ~= "string" or category.parentId == "") then
+            category.parentId = nil
+        end
         if type(category) == "table" and type(category.name) == "string" and category.name ~= ""
-            and not seenNames[category.name]
+            and not seenNames[nameKey(category.parentId, category.name)]
         then
             if type(category.id) ~= "string" or category.id == "" or seenIds[category.id] then
                 category.id = nil
                 table.insert(bare, category)
             else
-                seenIds[category.id] = true
+                seenIds[category.id] = category
             end
-            seenNames[category.name] = true
+            seenNames[nameKey(category.parentId, category.name)] = true
             table.insert(repaired, category)
         end
     end
     for index = 1, #bare do
         bare[index].id = Persistence.NewCategoryId(repaired)
     end
-    return repaired
+    -- Parents: one level deep, and only categories that are still here.
+    local orphans = {}
+    for index = 1, #repaired do
+        local category = repaired[index]
+        if category.parentId ~= nil then
+            local parent = seenIds[category.parentId]
+            if parent == nil or parent == category or parent.parentId ~= nil then
+                orphans[category] = true
+            end
+        end
+    end
+    local kept = {}
+    for index = 1, #repaired do
+        local category = repaired[index]
+        if orphans[category] then
+            category.parentId = nil
+            if not seenNames[nameKey(nil, category.name)] then
+                seenNames[nameKey(nil, category.name)] = true
+                table.insert(kept, category)
+            end
+        else
+            table.insert(kept, category)
+        end
+    end
+    return kept
 end
 
 -- Repairs every known field in place. Returns the database to use: the same
@@ -266,9 +412,29 @@ function Persistence.Repair(database)
     end
     database.settings = tableOr(database.settings, {})
     database.lists = repairLists(database.lists)
-    database.characters = repairCharacters(database.characters)
+    database.universalList = Persistence.RepairItems(database.universalList)
+    database.characters = repairCharacters(database.characters, database.lists)
     database.exclusions = repairExclusions(database.exclusions)
     database.categories = repairCategories(database.categories)
+    -- Lists in a category repair dropped go to Uncategorized, so a new
+    -- category can't inherit them by reusing the id.
+    local kept = {}
+    local categoryIndex
+    for categoryIndex = 1, #database.categories do
+        kept[database.categories[categoryIndex].id] = true
+    end
+    local listId, list
+    for listId, list in pairs(database.lists) do
+        if list.categoryId ~= nil and not kept[list.categoryId] then
+            list.categoryId = nil
+        end
+    end
+    -- The starter kit's account state: applied, and its lists by starter key.
+    if type(database.starterKit) ~= "table" then
+        database.starterKit = nil
+    elseif type(database.starterKit.lists) ~= "table" then
+        database.starterKit.lists = {}
+    end
     -- The moving-out quotes' shuffled order (QuoteDeck), account-wide.
     database.quoteDeck = tableOr(database.quoteDeck, {})
     return database
@@ -337,6 +503,40 @@ Persistence.MIGRATIONS[2] = function(database)
     end
 end
 
+-- Version 3: the Base kit splits in two. Each character's base list becomes
+-- their character list, unchanged, and an account-wide Universal list is
+-- added (empty). The lists each character had switched on become their
+-- Custom profile, selected, so nothing changes. Safe to run again: a
+-- character list or profiles already there are kept.
+Persistence.MIGRATIONS[3] = function(database)
+    if type(database.characters) == "table" then
+        local _, character
+        for _, character in pairs(database.characters) do
+            if type(character) == "table" then
+                if character.characterList == nil then
+                    character.characterList = character.baseList
+                end
+                character.baseList = nil
+                if type(character.profiles) ~= "table" then
+                    local active = {}
+                    local id, on
+                    for id, on in pairs(type(character.activeLists) == "table" and character.activeLists or {}) do
+                        if on == true then
+                            active[id] = true
+                        end
+                    end
+                    character.profiles = { addon.Profiles.NewCustom(active) }
+                    character.selectedProfile = addon.Profiles.CUSTOM_ID
+                end
+                character.activeLists = nil
+            end
+        end
+    end
+    if type(database.universalList) ~= "table" then
+        database.universalList = {}
+    end
+end
+
 local Store = {}
 Store.__index = Store
 
@@ -372,11 +572,13 @@ function Store:GetDatabase()
     return self.database
 end
 
--- Creates or updates this character's record on login.
+-- Creates or updates this character's record on login. Returns it, and
+-- whether it was just made (a brand-new character).
 function Store:RecordCharacter(key, displayName, class, now)
     local characters = self.database.characters
     local character = characters[key]
-    if character == nil then
+    local isNew = character == nil
+    if isNew then
         character = Persistence.NewCharacter(displayName, class)
         characters[key] = character
     end
@@ -385,5 +587,5 @@ function Store:RecordCharacter(key, displayName, class, now)
         character.class = class
     end
     character.lastSeen = now
-    return character
+    return character, isNew
 end

@@ -82,6 +82,36 @@ router:Register("probe", "report what this client offers (read-only)", function(
         print(lines[index])
     end
 end, { hidden = true })
+-- Dev build only: `/edcdev resetkit` shows what the starter kit set up;
+-- `/edcdev resetkit confirm` takes it away and sets it up again on this
+-- character as for a new one (its own list is kept).
+if addon.Identity.isDev then
+    router:Register("resetkit", "dev: set the starter kit up again (add 'confirm')", whenReady(function(arguments)
+        local database = persistence:GetDatabase()
+        local kit = addon.StarterKit.ForClient(clientProfile.id)
+        if kit == nil then
+            print(addon.Identity.chatPrefix .. " No starter kit for this client.")
+            return
+        end
+        local preview = addon.StarterKit.ResetPreview(database, kit)
+        local listText = #preview.lists > 0 and table.concat(preview.lists, ", ") or "none"
+        if string.lower(arguments or "") ~= "confirm" then
+            print(addon.Identity.chatPrefix .. " resetkit deletes the starter lists (" .. listText .. ") from every character, and "
+                .. preview.profiles .. " profile(s) named like the kit's. Then it sets the kit up again here. "
+                .. "Type " .. addon.Identity.slashCommand .. " resetkit confirm to go ahead.")
+            return
+        end
+        addon.StarterKit.Reset(database, kit)
+        addon.StarterKit.Apply(database, addon.characterKey, kit, true)
+        if addon.carry ~= nil then
+            -- The kit's starting ignores end at once for what's already in
+            -- the bags (no bag event comes to do it).
+            addon.carry:SetCounts(addon.carry.counts)
+        end
+        print(addon.Identity.chatPrefix .. " Starter kit set up again: deleted " .. #preview.lists .. " list(s) and "
+            .. preview.profiles .. " profile(s). Other characters get it at their next login.")
+    end), { hidden = true })
+end
 addon.router = router
 
 if not client:RegisterSlashCommand(addon.Identity.slashCommand, addon.Identity.slashAlias,
@@ -103,7 +133,9 @@ local function startInterface(database, characterKey, character)
     local itemInfo = addon.ItemInfo.Create(environment)
     local library = addon.Library.Create(database)
     local carry = addon.CarryState.Create({
-        base = character.baseList,
+        base = character.characterList,
+        universal = database.universalList,
+        characterName = characterName,
         nameOf = function(itemID)
             return itemInfo:Name(itemID)
         end,
@@ -233,6 +265,10 @@ local function startInterface(database, characterKey, character)
                 itemInfo = itemInfo,
                 characterName = getCharacterName,
             }),
+            profiles = addon.MissionProfiles.Create({
+                environment = environment,
+                state = carry,
+            }),
             lists = addon.MyLists.Create({
                 environment = environment,
                 state = carry,
@@ -314,8 +350,10 @@ local lifecycle = addon.Lifecycle.Create(client, function()
         return false, "this character's name is not known yet"
     end
 
-    local character = persistence:RecordCharacter(key, displayName, client:GetPlayerClass(), client:GetTime())
+    local character, isNew = persistence:RecordCharacter(key, displayName, client:GetPlayerClass(), client:GetTime())
     addon.characterKey = key
+    -- The starter kit, once per account and once per character.
+    addon.StarterKit.Apply(persistence:GetDatabase(), key, addon.StarterKit.ForClient(clientProfile.id), isNew)
     startInterface(persistence:GetDatabase(), key, character)
     return true
 end)

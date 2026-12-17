@@ -80,6 +80,9 @@ local Theme = {
         close = MEDIA .. "Textures\\Close",
         plus = MEDIA .. "Textures\\Plus",
         trash = MEDIA .. "Textures\\Trash",
+        limit = MEDIA .. "Textures\\Limit",
+        carry = MEDIA .. "Textures\\Carry",
+        help = MEDIA .. "Textures\\Help",
         check = MEDIA .. "Textures\\Check",
         lock = MEDIA .. "Textures\\Lock",
         more = MEDIA .. "Textures\\More",
@@ -91,6 +94,41 @@ local Theme = {
     MINIMAP_ICON = "Interface\\Icons\\INV_Misc_Bag_10",
 }
 addon.Theme = Theme
+
+-- Turns frame `box` into a 16x16 checkbox (fill, edges, check, mixed).
+-- Draw it with Theme.DrawCheckbox.
+function Theme.Checkbox(box)
+    box:SetSize(16, 16)
+    box.fill = Theme.Fill(box, "input")
+    box.edges = Theme.Border(box, "highlight")
+    box.check = Theme.Texture(box, "ARTWORK", Theme.TEXTURES.check, "background")
+    box.check:SetSize(12, 12)
+    box.check:SetPoint("CENTER", box, "CENTER", 0, 0)
+    -- Mixed: a short bar, for a heading with only some of its lists on.
+    box.mixed = Theme.Texture(box, "ARTWORK", nil, "soft")
+    box.mixed:SetSize(8, 2)
+    box.mixed:SetPoint("CENTER", box, "CENTER", 0, 0)
+    box.mixed:Hide()
+    return box
+end
+
+-- Draws a checkbox on (true or "on"), off, or "mixed".
+function Theme.DrawCheckbox(box, state)
+    local on = state == true or state == "on"
+    box.fill:SetVertexColor(Theme.Color(on and "soft" or "input"))
+    if on then
+        box.check:Show()
+    else
+        box.check:Hide()
+    end
+    if box.mixed ~= nil then
+        if state == "mixed" then
+            box.mixed:Show()
+        else
+            box.mixed:Hide()
+        end
+    end
+end
 
 function Theme.Color(name)
     local color = Theme.COLORS[name] or Theme.COLORS.text
@@ -200,6 +238,40 @@ function Theme.ClampScroll(scroll, contentHeight, viewHeight)
         scroll.offset = offset
         scroll:SetVerticalScroll(offset)
     end
+end
+
+-- Makes `button` (a Button frame) a page's ? help icon: hovering it shows
+-- `title` and `text` (wrapped) in the game tooltip, where the client has
+-- one. Each line of `text` is its own tooltip line; an empty line leaves a
+-- gap. Sets button.helpTitle and button.helpText.
+function Theme.HelpButton(button, environment, title, text)
+    button:SetSize(20, 20)
+    button.icon = Theme.Texture(button, "ARTWORK", Theme.TEXTURES.help, "faint")
+    button.icon:SetSize(14, 14)
+    button.icon:SetPoint("CENTER", button, "CENTER", 0, 0)
+    button.helpTitle, button.helpText = title, text
+    button:SetScript("OnEnter", function()
+        button.icon:SetVertexColor(Theme.Color("text"))
+        local tooltip = environment.GameTooltip
+        if type(tooltip) ~= "table" then
+            return
+        end
+        pcall(tooltip.SetOwner, tooltip, button, "ANCHOR_BOTTOMRIGHT")
+        pcall(tooltip.SetText, tooltip, button.helpTitle, 1, 1, 1)
+        local line
+        for line in string.gmatch(button.helpText .. "\n", "(.-)\n") do
+            pcall(tooltip.AddLine, tooltip, line == "" and " " or line, 0.85, 0.87, 0.88, true)
+        end
+        pcall(tooltip.Show, tooltip)
+    end)
+    button:SetScript("OnLeave", function()
+        button.icon:SetVertexColor(Theme.Color("faint"))
+        local tooltip = environment.GameTooltip
+        if type(tooltip) == "table" and type(tooltip.Hide) == "function" then
+            pcall(tooltip.Hide, tooltip)
+        end
+    end)
+    return button
 end
 
 -- Makes `button` a primary button: deep red fill, white `label`, brighter

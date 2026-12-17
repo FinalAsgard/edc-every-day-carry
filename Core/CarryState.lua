@@ -1,13 +1,17 @@
 local _, addon = ...
 
--- The character's carry check in one place: its base list, the modifier
--- lists it links from the library (and which are on), the bag counts the
+-- The character's carry check in one place: the Base kit (the Universal
+-- list and the character's own list), the modifier
+-- lists it links from the library, its Mission Profiles (the selected one
+-- says which lists are on), the bag counts the
 -- scanner reports, and the summary the Kit check draws. Views listen with
 -- OnChange and redraw. Pure Lua: the bag counts and item names come in from
 -- the adapters.
 local ActiveRequirements = addon.ActiveRequirements
 local CarrySummary = addon.CarrySummary
 local EditableList = addon.EditableList
+local Profiles = addon.Profiles
+local Ignores = addon.Ignores
 
 local CarryState = {
     BASE = ActiveRequirements.BASE,
@@ -18,14 +22,20 @@ local State = {}
 State.__index = State
 
 -- options:
---   base          the character's saved base list (an item-entry array,
---                 edited in place so it saves with the character)
+--   base          the character's saved character list (an item-entry
+--                 array, edited in place so it saves with the character)
+--   universal     the account-wide Universal list (an item-entry array,
+--                 shared by every character; optional)
+--   characterName the character's name: what the character list is called
+--                 in the sources (default "Base")
 --   nameOf        function(itemID) -> name, for sorting
 --   library       the Library (optional: without it, only Base applies)
 --   characterKey  this character's key in the library
 function CarryState.Create(options)
     local state = setmetatable({
         base = options.base,
+        universal = options.universal or {},
+        characterName = options.characterName,
         nameOf = options.nameOf,
         library = options.library,
         characterKey = options.characterKey,
@@ -34,6 +44,9 @@ function CarryState.Create(options)
         editors = {},
     }, State)
     state.baseList = EditableList.Create(state.base, function()
+        state:Changed()
+    end)
+    state.universalList = EditableList.Create(state.universal, function()
         state:Changed()
     end)
     return state
@@ -50,22 +63,39 @@ function State:Changed()
     end
 end
 
+-- New bag counts. An unlocked ignore whose item is now carried ends.
 function State:SetCounts(counts)
     self.counts = counts or {}
+    local record = self:Character()
+    if record ~= nil then
+        Ignores.OnCarriedCounts(record, self.counts)
+    end
     self:Changed()
 end
 
--- Base, then each active modifier by name; and their names.
+function State:SourceOptions()
+    return {
+        universal = self.universal,
+        character = self.base,
+        characterName = self.characterName,
+        library = self.library,
+        characterKey = self.characterKey,
+        record = self:Character(),
+    }
+end
+
+-- Universal, the character list, then each active modifier by name; and
+-- the modifiers' names.
 function State:Sources()
-    return ActiveRequirements.Sources(self.base, self.library, self.characterKey)
+    return ActiveRequirements.Sources(self:SourceOptions())
 end
 
 function State:Requirements()
-    return (ActiveRequirements.Build(self.base, self.library, self.characterKey))
+    return (ActiveRequirements.Build(self:SourceOptions()))
 end
 
 function State:Summary()
-    local requirements, names = ActiveRequirements.Build(self.base, self.library, self.characterKey)
+    local requirements, names = ActiveRequirements.Build(self:SourceOptions())
     return CarrySummary.Build({
         requirements = requirements,
         carried = self.counts,
@@ -74,10 +104,21 @@ function State:Summary()
     })
 end
 
--- The base list's editor (EditableList). The base list's own edits below
--- go through it.
+-- The character list's editor (EditableList). The base list's own edits
+-- below go through it.
 function State:BaseList()
     return self.baseList
+end
+
+-- The Universal list's editor (EditableList): edits show for every
+-- character, since they all share the one list.
+function State:UniversalList()
+    return self.universalList
+end
+
+-- Whether the Base kit (Universal and the character list) has no items.
+function State:BaseKitEmpty()
+    return #self.base == 0 and #self.universal == 0
 end
 
 local EDITS = { "Add", "Remove", "Replace", "Clear", "CanUndo", "Undo", "SetCount", "SetMode", "SetAllowExtras" }
@@ -102,7 +143,6 @@ end
 -- The names of the modifiers switched on, by name.
 function State:ActiveNames()
     local _, names = self:Sources()
-    table.remove(names, 1)
     return names
 end
 
@@ -111,6 +151,15 @@ function State:Categories()
         return {}
     end
     return self.library:Categories()
+end
+
+-- Every category in tree order with its label ("Professions ›
+-- Blacksmithing"), for pickers: Library:CategoryTree.
+function State:CategoryTree()
+    if self.library == nil then
+        return {}
+    end
+    return self.library:CategoryTree()
 end
 
 function State:List(id)
@@ -134,16 +183,202 @@ function State:CreateList(name, categoryId)
     return id, reason
 end
 
--- Switches one of this character's lists on or off.
-function State:SetActive(id, on)
-    if self.library == nil then
+-- Ignore on this character ----------------------------------------------
+
+-- Whether list `listId` can have ignores: Universal, the character's own
+-- list or a linked list. Never without a library (there's no character
+-- record to keep them in).
+function State:CanIgnore(listId)
+    if self:Character() == nil then
+        return false
+    end
+    return listId == Ignores.UNIVERSAL or listId == Ignores.CHARACTER
+        or (listId ~= nil and self:IsLinked(listId))
+end
+
+-- Ignores item `itemID` on list `listId` for this character, locked when
+-- it's carried right now.
+function State:Ignore(listId, itemID)
+    local record = self:Character()
+    if record == nil then
         return nil, "no library"
     end
-    local ok, reason = self.library:SetActive(self.characterKey, id, on)
+    if not self:CanIgnore(listId) then
+        return nil, "not linked"
+    end
+    local ok, reason = Ignores.Ignore(record, listId, itemID, self.counts[itemID])
     if ok then
         self:Changed()
     end
     return ok, reason
+end
+
+function State:Unignore(listId, itemID)
+    local record = self:Character()
+    if record == nil then
+        return nil, "no library"
+    end
+    Ignores.Unignore(record, listId, itemID)
+    self:Changed()
+    return true
+end
+
+function State:IsIgnored(listId, itemID)
+    local record = self:Character()
+    return record ~= nil and listId ~= nil and Ignores.IsIgnored(record, listId, itemID)
+end
+
+-- What this character ignores on the lists that count right now (Universal,
+-- its own list, and the picked profile's lists), as { listId, itemID,
+-- locked, listName }. Ignores on lists the profile leaves off are kept but
+-- not listed.
+function State:Ignored()
+    local record = self:Character()
+    local shown = {}
+    if record == nil then
+        return shown
+    end
+    local all = Ignores.Ignored(record)
+    local index
+    for index = 1, #all do
+        local ignore = all[index]
+        local counting = ignore.listId == Ignores.UNIVERSAL or ignore.listId == Ignores.CHARACTER
+            or (self.library ~= nil and self.library:IsActive(self.characterKey, ignore.listId))
+        if counting then
+            if ignore.listId == Ignores.UNIVERSAL then
+                ignore.listName = ActiveRequirements.UNIVERSAL
+            elseif ignore.listId == Ignores.CHARACTER then
+                ignore.listName = self.characterName or ActiveRequirements.BASE
+            else
+                ignore.listName = self:List(ignore.listId).name
+            end
+            table.insert(shown, ignore)
+        end
+    end
+    return shown
+end
+
+-- Whether to show the one-time note about the Universal list (a character
+-- from before the starter kit).
+function State:UniversalNote()
+    local record = self:Character()
+    return record ~= nil and type(record.notes) == "table" and record.notes.universal == true
+end
+
+function State:DismissUniversalNote()
+    local record = self:Character()
+    if record ~= nil and type(record.notes) == "table" then
+        record.notes.universal = nil
+        self:Changed()
+    end
+end
+
+-- Mission Profiles ------------------------------------------------------
+
+-- This character's saved record, or nil without a library.
+function State:Character()
+    return self.library ~= nil and self.library:Character(self.characterKey) or nil
+end
+
+-- The profiles in order, as { id, name, selected, custom }.
+function State:Profiles()
+    local character = self:Character()
+    local profiles = {}
+    if character == nil then
+        return profiles
+    end
+    local selected = Profiles.Selected(character)
+    local list = Profiles.List(character)
+    local index
+    for index = 1, #list do
+        local profile = list[index]
+        table.insert(profiles, { id = profile.id, name = profile.name, selected = profile == selected,
+            custom = profile.id == Profiles.CUSTOM_ID })
+    end
+    return profiles
+end
+
+-- The selected profile { id, name, lists }, or nil without a library.
+function State:SelectedProfile()
+    local character = self:Character()
+    return character ~= nil and Profiles.Selected(character) or nil
+end
+
+-- Whether Custom (pick lists one by one) is the selected profile.
+function State:IsCustomSelected()
+    local profile = self:SelectedProfile()
+    return profile ~= nil and profile.id == Profiles.CUSTOM_ID
+end
+
+local function profileCall(state, action, ...)
+    local character = state:Character()
+    if character == nil then
+        return nil, "no library"
+    end
+    local ok, reason = action(character, ...)
+    if ok ~= nil then
+        state:Changed()
+    end
+    return ok, reason
+end
+
+-- Picks profile `id`: its lists become the active ones.
+function State:SelectProfile(id)
+    local profile = self:SelectedProfile()
+    if profile ~= nil and profile.id == id then
+        return true
+    end
+    return profileCall(self, Profiles.Select, id)
+end
+
+function State:CreateProfile(name)
+    return profileCall(self, Profiles.Create, name)
+end
+
+function State:RenameProfile(id, name)
+    return profileCall(self, Profiles.Rename, id, name)
+end
+
+function State:DeleteProfile(id)
+    return profileCall(self, Profiles.Delete, id)
+end
+
+-- Why `name` can't name a profile (renaming `exceptId`), or nil.
+function State:ProfileNameProblem(name, exceptId)
+    local character = self:Character()
+    if character == nil then
+        return "no library"
+    end
+    return Profiles.NameProblem(character, name, exceptId)
+end
+
+function State:IsChecked(profileId, listId)
+    local character = self:Character()
+    return character ~= nil and Profiles.IsChecked(character, profileId, listId)
+end
+
+-- Checks or unchecks one of this character's lists in profile `profileId`.
+function State:SetChecked(profileId, listId, on)
+    return profileCall(self, Profiles.SetChecked, profileId, listId, on)
+end
+
+-- A heading's checkbox: every list under category `categoryId` (its
+-- subcategories' included) on or off in profile `profileId`.
+function State:SetGroupChecked(profileId, categoryId, on)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    return profileCall(self, Profiles.SetGroupChecked, profileId,
+        self.library:GroupListIds(self.characterKey, categoryId), on)
+end
+
+-- "on", "off" or "mixed" for the lists under category `categoryId`.
+function State:GroupState(profileId, categoryId)
+    local character = self:Character()
+    if character == nil then
+        return "off"
+    end
+    return Profiles.GroupState(character, profileId, self.library:GroupListIds(self.characterKey, categoryId))
 end
 
 -- The editor (EditableList) for a linked list, kept per list so its Undo
@@ -282,8 +517,9 @@ function State:ForgetCharacter(key)
 end
 
 -- Make a copy instead: this character stops using shared list `id` and
--- gets a copy of its own with the same name, items and on/off state. The
--- other characters keep the original. Returns the copy's id, or nil and why.
+-- gets a copy of its own with the same name and items, checked in the same
+-- profiles. The other characters keep the original. Returns the copy's
+-- id, or nil and why.
 function State:CopyInstead(id)
     if self.library == nil then
         return nil, "no library"
@@ -291,17 +527,24 @@ function State:CopyInstead(id)
     if not self.library:IsLinked(self.characterKey, id) then
         return nil, "not linked"
     end
-    local active = self.library:IsActive(self.characterKey, id)
+    local character = self:Character()
+    local using = Profiles.Using(character, id)
+    local function check(listId)
+        local index
+        for index = 1, #using do
+            Profiles.SetChecked(character, using[index], listId, true)
+        end
+    end
     -- Unlink first, so the copy keeps the name rather than "(copy)".
     self.library:Unlink(self.characterKey, id)
     self.editors[id] = nil
     local copyId, reason = self.library:CopyList(id, self.characterKey)
     if copyId == nil then
         self.library:Link(self.characterKey, id)
-        self.library:SetActive(self.characterKey, id, active)
+        check(id)
         return nil, reason
     end
-    self.library:SetActive(self.characterKey, copyId, active)
+    check(copyId)
     self:Changed()
     return copyId
 end
@@ -318,6 +561,14 @@ function State:AddCategory(name)
         return nil, "no library"
     end
     return changedIf(self, self.library:AddCategory(name))
+end
+
+-- Adds a subcategory under top-level category `parentId`.
+function State:AddSubcategory(parentId, name)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    return changedIf(self, self.library:AddSubcategory(parentId, name))
 end
 
 function State:RenameCategory(id, name)

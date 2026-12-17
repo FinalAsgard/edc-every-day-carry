@@ -2,11 +2,14 @@ local test = require("tests.test_helper")
 local FakeFrames = require("tests.fake_frames")
 
 local addon = test.newAddon(
+    "Core/Profiles.lua",
+    "Core/Ignores.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
+    "Core/DropResolution.lua",
     "Core/EditableList.lua",
     "Core/CarrySummary.lua",
     "Core/Library.lua",
@@ -19,6 +22,7 @@ local addon = test.newAddon(
     "Adapters/KitCheck.lua",
     "Adapters/BaseEditor.lua",
     "Adapters/MyLists.lua",
+    "Adapters/MissionProfiles.lua",
     "Adapters/NewListDialog.lua",
     "Adapters/LibraryBrowser.lua",
     "Adapters/CategorySettings.lua",
@@ -66,11 +70,12 @@ local function newWorld(base)
     })
     local database = addon.Persistence.NewDatabase()
     database.characters.aria = addon.Persistence.NewCharacter("Aria")
-    database.characters.aria.baseList = base or {}
+    database.characters.aria.characterList = base or {}
     local library = addon.Library.Create(database)
     local itemInfo = addon.ItemInfo.Create(environment)
     local state = addon.CarryState.Create({
-        base = database.characters.aria.baseList,
+        base = database.characters.aria.characterList,
+        universal = database.universalList,
         nameOf = function(itemID)
             return itemInfo:Name(itemID)
         end,
@@ -104,6 +109,7 @@ local function newWorld(base)
         onNewList = openNewList, onAddExisting = function()
             window:ShowPage("library")
         end })
+    world.profiles = addon.MissionProfiles.Create({ environment = environment, state = state })
     world.browser = addon.LibraryBrowser.Create({ environment = environment, state = state,
         onCopied = function(id)
             window:EditList(id)
@@ -119,6 +125,7 @@ local function newWorld(base)
         views = {
             compact = world.kitCheck,
             base = addon.BaseEditor.Create({ environment = environment, state = state, itemInfo = itemInfo }),
+            profiles = world.profiles,
             lists = world.lists,
             library = world.browser,
         },
@@ -144,7 +151,7 @@ local function makeList(world, name, category, items, active)
         table.insert(world.database.lists[id].items, items[index])
     end
     if active then
-        world.library:SetActive("aria", id, true)
+        addon.Profiles.SetChecked(world.library:Character("aria"), "custom", id, true)
     end
     world.state:Changed()
     return id
@@ -162,19 +169,19 @@ local function menuEntry(world, label)
     error("no dropdown entry " .. label)
 end
 
-test.test("the Lists chip shows a gray 0 with no lists on", function()
+test.test("the header shows the profile picker, and on Custom a Lists chip with a gray 0", function()
     local world = newWorld()
     world.window:Show()
 
+    test.assertEqual("Custom", world.kitCheck.profilePicker.label.text)
     local badge = world.kitCheck.listsChip.badge
+    test.assertTrue(world.kitCheck.listsChip:IsShown())
     test.assertEqual("0", badge.count.text)
     test.assertEqual(addon.Theme.COLORS.raised[1], badge.fill.color[1])
-    test.assertEqual("", world.kitCheck.activeNames.text)
-    test.assertContains(texts(world), "Base")
     test.assertContains(texts(world), "Lists")
 end)
 
-test.test("with lists on the badge turns gold and their names show beside it", function()
+test.test("with lists on the badge turns gold", function()
     local world = newWorld()
     makeList(world, "Molten Core", "cat3", {}, true)
     makeList(world, "Healer", "cat1", {}, true)
@@ -184,7 +191,52 @@ test.test("with lists on the badge turns gold and their names show beside it", f
     local badge = world.kitCheck.listsChip.badge
     test.assertEqual("2", badge.count.text)
     test.assertEqual(addon.Theme.COLORS.badgeGold[1], badge.fill.color[1])
-    test.assertEqual("Healer · Molten Core", world.kitCheck.activeNames.text)
+end)
+
+local function profileEntry(world, label)
+    local menu = world.kitCheck.profileMenu
+    local index
+    for index = 1, #menu.items do
+        local item = menu.items[index]
+        if item:IsVisible() and item.label.text == label then
+            return item
+        end
+    end
+    error("no profile entry " .. label)
+end
+
+test.test("picking a profile on the Kit check switches its lists in place; Lists shows only on Custom", function()
+    local world = newWorld()
+    local forge = makeList(world, "Forge Work", "cat4", { carry(300, 1) })
+    makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    local crafting = world.state:CreateProfile("Crafting")
+    world.state:SetChecked(crafting, forge, true)
+    world.window:Show()
+    test.assertContains(texts(world), "Major Healing Potion")
+
+    click(world.kitCheck.profilePicker)
+    local shown = texts(world, world.kitCheck.profileMenu)
+    test.assertContains(shown, "Custom")
+    test.assertContains(shown, "Crafting")
+    test.assertFalse(profileEntry(world, "Custom").box:IsShown(), "no checkboxes: only one is picked")
+    test.assertTrue(profileEntry(world, "Custom").picked)
+    test.assertTrue(profileEntry(world, "Custom").fill:IsShown(), "the picked one is filled")
+    test.assertEqual("Custom", world.kitCheck.profileMenu.items[2].label.text, "Custom is always last")
+    test.assertEqual("Mission:", world.kitCheck.profilePicker.prefix.text)
+    click(profileEntry(world, "Crafting"))
+
+    test.assertFalse(world.kitCheck.profileCatcher:IsShown(), "picking closes the dropdown")
+    test.assertEqual(crafting, world.database.characters.aria.selectedProfile)
+    test.assertEqual("Crafting", world.kitCheck.profilePicker.label.text)
+    test.assertFalse(world.kitCheck.listsChip:IsShown(), "no Lists dropdown off Custom")
+    local now = texts(world)
+    test.assertContains(now, "Elixir of the Mongoose")
+    test.assertEqual(nil, string.find(now, "Major Healing Potion", 1, true), "Custom's list is off")
+
+    click(world.kitCheck.profilePicker)
+    click(profileEntry(world, "Custom"))
+    test.assertTrue(world.kitCheck.listsChip:IsShown())
+    test.assertContains(texts(world), "Major Healing Potion")
 end)
 
 test.test("the dropdown lists the character's lists under category headings, with checkboxes", function()
@@ -220,7 +272,7 @@ test.test("a checkbox switches a list on and off, saved per character, and the m
 
     click(menuEntry(world, "Healer"))
 
-    test.assertTrue(world.database.characters.aria.activeLists[id])
+    test.assertTrue(world.database.characters.aria.profiles[1].lists[id])
     test.assertTrue(world.kitCheck.menuCatcher:IsShown())
     test.assertTrue(menuEntry(world, "Healer").box.check:IsShown())
     test.assertEqual("1", world.kitCheck.listsChip.badge.count.text)
@@ -228,7 +280,7 @@ test.test("a checkbox switches a list on and off, saved per character, and the m
     test.assertContains(texts(world), "Healer", "the row names the deciding list")
 
     click(menuEntry(world, "Healer"))
-    test.assertEqual(nil, world.database.characters.aria.activeLists[id])
+    test.assertEqual(nil, world.database.characters.aria.profiles[1].lists[id])
     click(world.kitCheck.menuCatcher)
     test.assertFalse(world.kitCheck.menuCatcher:IsShown(), "clicking elsewhere closes it")
 end)
@@ -278,7 +330,7 @@ test.test("the dialog creates the list in the chosen category, linked here, and 
     test.assertEqual("lists", world.window.model.page)
     test.assertEqual(linked[1].id, world.lists.editing, "the new list opens in the editor")
     test.assertContains(texts(world), "Blackwing Lair")
-    test.assertContains(texts(world), "Raid · off")
+    test.assertEqual("Raid", world.lists.editor.subheading.text)
 end)
 
 test.test("the dialog refuses an empty name and Cancel makes nothing", function()
@@ -301,48 +353,359 @@ local function openMyLists(world)
     world.window:ShowPage("lists")
 end
 
-test.test("the side panel shows Base loadout, My lists and Library, then Settings and the version", function()
+test.test("the side panel shows Base loadout, Mission profiles, My lists and Library, then Settings and the version", function()
     local world = newWorld()
     openMyLists(world)
 
     local shown = texts(world)
     test.assertContains(shown, "Base loadout")
+    test.assertContains(shown, "Mission profiles")
     test.assertContains(shown, "My lists")
     test.assertContains(shown, "Library")
     test.assertContains(shown, "Settings")
     test.assertContains(shown, "v1.0")
 end)
 
-test.test("My lists groups the lists by category, each with its item count and a switch", function()
+test.test("My lists groups the lists by category, each with its item count, and no switches", function()
     local world = newWorld()
     makeList(world, "Molten Core", "cat3", { carry(100, 1), carry(200, 1), carry(300, 1) }, true)
     makeList(world, "Healer", "cat1", { carry(200, 5) })
     openMyLists(world)
 
     local shown = texts(world)
-    test.assertContains(shown, "1 of 2 on")
+    test.assertContains(shown, "2 lists")
     test.assertContains(shown, "ROLE")
     test.assertContains(shown, "RAID")
     test.assertContains(shown, "3 items")
     test.assertContains(shown, "1 item")
     test.assertContains(shown, "Click a list to edit its items.")
     test.assertEqual("Healer", world.lists.rows[1].name.text)
-    test.assertFalse(world.lists.rows[1].switch.on)
-    test.assertTrue(world.lists.rows[2].switch.on)
+    test.assertEqual(nil, world.lists.rows[1].switch, "lists are switched by profiles, not here")
+    test.assertEqual(nil, string.find(shown, " on", 1, true))
 end)
 
-test.test("a list's switch turns it on and off, and the Kit check follows", function()
+local function kitRow(world, name)
+    local index
+    for index = 1, #world.kitCheck.rows do
+        local row = world.kitCheck.rows[index]
+        if row:IsVisible() and row.name.text == name then
+            return row
+        end
+    end
+    error("no Kit check row " .. name)
+end
+
+test.test("a Kit check row offers Ignore on this character, on the list that decided it", function()
+    local world = newWorld({ carry(300, 1) })
+    table.insert(world.database.universalList, carry(100, 2))
+    makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    world.window:Show()
+
+    click(kitRow(world, "Morning Glory Dew"), "RightButton")
+    test.assertTrue(world.kitCheck.rowCatcher:IsShown())
+    test.assertContains(texts(world, world.kitCheck.rowMenu), "Ignore on this character")
+    click(world.kitCheck.rowMenu.ignore)
+    test.assertFalse(world.kitCheck.rowCatcher:IsShown())
+
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    click(world.kitCheck.rowMenu.ignore)
+
+    local shown = texts(world)
+    test.assertEqual(nil, string.find(shown, "Morning Glory Dew", 1, true), "ignored items don't count")
+    test.assertEqual(nil, string.find(shown, "Major Healing Potion", 1, true))
+    test.assertContains(shown, "Ignoring 2 items")
+    test.assertTrue(world.database.characters.aria.ignores.universal[100] ~= nil)
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    click(world.kitCheck.rowMenu.ignore)
+    test.assertTrue(world.database.characters.aria.ignores.character[300] ~= nil, "the character's own list too")
+    test.assertContains(texts(world), "Ignoring 3 items")
+end)
+
+test.test("the Ignoring line counts only the lists that count now: a profile that leaves a list off hides its ignores", function()
+    local world = newWorld({ carry(300, 1) })
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    world.window:Show()
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    click(world.kitCheck.rowMenu.ignore)
+    test.assertContains(texts(world), "Ignoring 1 item")
+
+    local questing = world.state:CreateProfile("Questing")
+    world.state:SelectProfile(questing)
+    test.assertEqual(0, #world.state:Ignored(), "Healer isn't on in Questing")
+    test.assertEqual(nil, string.find(texts(world), "Ignoring", 1, true))
+    test.assertTrue(world.database.characters.aria.ignores[healer][200] ~= nil, "the ignore is kept")
+
+    world.state:SelectProfile("custom")
+    test.assertContains(texts(world), "Ignoring 1 item")
+end)
+
+test.test("the Ignoring line opens the ignored items, and × stops ignoring one", function()
+    local world = newWorld()
+    table.insert(world.database.universalList, carry(100, 2))
+    world.state:Ignore("universal", 100)
+    world.window:Show()
+
+    test.assertContains(texts(world), "SQUARED AWAY")
+    test.assertContains(texts(world), "Ignoring 1 item")
+    local block = world.kitCheck.ignored
+    test.assertFalse(block.rows[1]:IsShown(), "closed at first")
+    local before = world.kitCheck:Height()
+    click(block.toggle)
+    test.assertTrue(block.rows[1]:IsShown())
+    test.assertEqual("Morning Glory Dew", block.rows[1].name.text)
+    test.assertEqual("· Universal", block.rows[1].list.text)
+    test.assertTrue(world.kitCheck:Height() > before, "the window grows to fit them")
+
+    click(block.rows[1].stop)
+    test.assertFalse(world.state:IsIgnored("universal", 100))
+    test.assertFalse(block:IsShown(), "nothing ignored: no line")
+    test.assertContains(texts(world), "Morning Glory Dew")
+end)
+
+test.test("in a shared list's editor a row can be ignored, and shows dimmed until unignored", function()
     local world = newWorld()
     local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
     openMyLists(world)
+    click(world.lists.rows[1])
+    local editor = world.lists.editor
 
-    click(world.lists.rows[1].switch)
-    test.assertTrue(world.library:IsActive("aria", id))
-    test.assertTrue(world.lists.rows[1].switch.on)
-    test.assertEqual("1", world.kitCheck.listsChip.badge.count.text)
+    editor.rows[1].scripts.OnMouseUp(editor.rows[1], "RightButton")
+    local ignore
+    local index
+    for index = 1, #editor.menu.items do
+        if editor.menu.items[index]:IsVisible() and editor.menu.items[index].label.text == "Ignore on this character" then
+            ignore = editor.menu.items[index]
+        end
+    end
+    test.assertTrue(ignore ~= nil)
+    click(ignore)
 
-    click(world.lists.rows[1].switch)
-    test.assertFalse(world.library:IsActive("aria", id))
+    test.assertTrue(world.state:IsIgnored(id, 200))
+    test.assertEqual(addon.BaseEditor.IGNORED_ALPHA, editor.rows[1].alpha)
+    test.assertEqual("ignored", editor.rows[1].tag.label.text)
+    editor.rows[1].scripts.OnMouseUp(editor.rows[1], "RightButton")
+    test.assertContains(texts(world, editor.menu), "Stop ignoring")
+end)
+
+test.test("the Base kit offers ignores on both tabs: Universal and the character's own", function()
+    local world = newWorld({ carry(300, 1) })
+    table.insert(world.database.universalList, carry(100, 2))
+    world.window:Show()
+    world.window:ToggleView()
+    world.window:ShowPage("base")
+    local editor = world.window.views.base
+
+    editor.rows[1].scripts.OnMouseUp(editor.rows[1], "RightButton")
+    test.assertContains(texts(world, editor.menu), "Ignore on this character")
+    editor:CloseMenu()
+
+    editor:SelectTab("universal")
+    editor.rows[1].scripts.OnMouseUp(editor.rows[1], "RightButton")
+    test.assertContains(texts(world, editor.menu), "Ignore on this character")
+end)
+
+local function heading(headings, label)
+    local index
+    for index = 1, #headings do
+        if headings[index]:IsVisible() and headings[index].label.text == label then
+            return headings[index]
+        end
+    end
+    error("no heading " .. label)
+end
+
+test.test("the Custom Lists dropdown has plain headings, with lists a step in under each", function()
+    local world = newWorld()
+    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
+    makeList(world, "Mining", "cat4", {})
+    makeList(world, "Forge Work", smithing, {}, true)
+    world.window:Show()
+    click(world.kitCheck.listsChip)
+
+    local professions = heading(world.kitCheck.menu.headings, "PROFESSIONS")
+    local blacksmithing = heading(world.kitCheck.menu.headings, "BLACKSMITHING")
+    test.assertEqual(nil, professions.box, "no checkbox on a heading")
+    test.assertEqual(nil, professions.scripts.OnClick)
+    test.assertEqual(6, professions.points[1][4])
+    test.assertEqual(18, blacksmithing.points[1][4], "a subcategory sits a step in")
+    test.assertEqual(18, menuEntry(world, "Mining").points[1][4], "a category's list sits a step in")
+    test.assertEqual(30, menuEntry(world, "Forge Work").points[1][4], "a subcategory's list sits two steps in")
+end)
+
+test.test("a character from before the starter kit sees a one-time Universal note until it's dismissed", function()
+    local world = newWorld()
+    world.database.characters.aria.notes = { universal = true }
+    world.window:Show()
+    local before = world.kitCheck:Height()
+    world.state:Changed()
+
+    test.assertTrue(world.kitCheck.note:IsShown())
+    test.assertContains(texts(world), "a Universal list that every character shares")
+    click(world.kitCheck.note.close)
+
+    test.assertFalse(world.kitCheck.note:IsShown())
+    test.assertEqual(nil, world.database.characters.aria.notes.universal, "not shown again")
+    test.assertTrue(world.kitCheck:Height() <= before)
+end)
+
+local function openProfiles(world)
+    world.window:Show()
+    world.window:ShowPage("profiles")
+end
+
+local function profileRow(world, name)
+    local index
+    for index = 1, #world.profiles.profileRows do
+        local row = world.profiles.profileRows[index]
+        if row:IsVisible() and row.name.text == name then
+            return row
+        end
+    end
+    error("no profile row " .. name)
+end
+
+local function planRow(world, name)
+    local index
+    for index = 1, #world.profiles.listRows do
+        local row = world.profiles.listRows[index]
+        if row:IsVisible() and row.name.text == name then
+            return row
+        end
+    end
+    error("no list row " .. name)
+end
+
+test.test("Mission profiles lists the profiles but Custom, and checks the chosen one's lists, unchecked grayed", function()
+    local world = newWorld()
+    local healerId = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    local raidId = makeList(world, "Molten Core", "cat3", {})
+    local questing = world.state:CreateProfile("Questing")
+    world.state:SetChecked(questing, healerId, true)
+    world.state:SelectProfile(questing)
+    openProfiles(world)
+
+    local shown = texts(world)
+    test.assertContains(shown, "Mission profiles")
+    test.assertContains(shown, "LISTS IN QUESTING")
+    test.assertContains(shown, "ROLE")
+    test.assertContains(shown, "RAID")
+    test.assertTrue(profileRow(world, "Questing").delete:IsShown())
+    local index
+    for index = 1, #world.profiles.profileRows do
+        local row = world.profiles.profileRows[index]
+        test.assertFalse(row:IsVisible() and row.name.text == "Custom", "Custom isn't a profile here")
+    end
+    local healer, raid = planRow(world, "Healer"), planRow(world, "Molten Core")
+    test.assertTrue(healer.box.check:IsShown())
+    test.assertFalse(raid.box.check:IsShown())
+    test.assertEqual(addon.Theme.COLORS.text[1], healer.name.color[1])
+    test.assertEqual(addon.Theme.COLORS.faint[1], raid.name.color[1], "unchecked lists are grayed out")
+
+    click(raid)
+    test.assertTrue(world.library:IsActive("aria", raidId), "checking the picked profile's list switches it on")
+    test.assertTrue(raid.box.check:IsShown())
+end)
+
+test.test("with only Custom, Mission profiles asks for a first profile", function()
+    local world = newWorld()
+    makeList(world, "Healer", "cat1", {}, true)
+    openProfiles(world)
+
+    test.assertEqual(nil, world.profiles.chosen)
+    test.assertContains(texts(world), "No profiles yet.")
+    test.assertEqual(nil, string.find(texts(world), "LISTS IN CUSTOM", 1, true))
+    test.assertTrue(world.profiles.newButton:IsShown())
+end)
+
+test.test("the planner's heading checkboxes switch a category's lists in the chosen profile", function()
+    local world = newWorld()
+    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
+    local mining = makeList(world, "Mining", "cat4", {})
+    local forge = makeList(world, "Forge Work", smithing, {})
+    local crafting = world.state:CreateProfile("Crafting")
+    openProfiles(world)
+    click(profileRow(world, "Crafting"))
+
+    click(heading(world.profiles.headings, "BLACKSMITHING"))
+    test.assertTrue(world.state:IsChecked(crafting, forge))
+    test.assertFalse(world.state:IsChecked(crafting, mining), "a subcategory covers only its own")
+    test.assertTrue(heading(world.profiles.headings, "PROFESSIONS").box.mixed:IsShown())
+
+    click(heading(world.profiles.headings, "PROFESSIONS"))
+    test.assertTrue(world.state:IsChecked(crafting, mining), "mixed: all on")
+    test.assertTrue(heading(world.profiles.headings, "PROFESSIONS").box.check:IsShown())
+    test.assertFalse(world.state:IsChecked("custom", mining), "only the chosen profile changes")
+end)
+
+test.test("New profile makes one, ready to check lists; it starts with nothing checked", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", {}, true)
+    openProfiles(world)
+
+    click(world.profiles.newButton)
+    local box = world.profiles.newBox
+    test.assertTrue(box:IsShown())
+    test.assertTrue(box.placeholder:IsShown())
+    box:SetText("H")
+    box.scripts.OnTextChanged(box)
+    test.assertFalse(box.placeholder:IsShown(), "typing hides the placeholder")
+    box:SetText("")
+    box.scripts.OnTextChanged(box)
+    test.assertTrue(box.placeholder:IsShown())
+    box:SetText("Custom")
+    box.scripts.OnEnterPressed(box)
+    test.assertContains(texts(world), "There's already a profile called that.")
+    box:SetText("Healing Dungeon")
+    box.scripts.OnEnterPressed(box)
+
+    test.assertFalse(box:IsShown())
+    test.assertContains(texts(world), "LISTS IN HEALING DUNGEON")
+    test.assertFalse(planRow(world, "Healer").box.check:IsShown())
+    local id = world.profiles.chosen
+    click(planRow(world, "Healer"))
+    test.assertTrue(world.state:IsChecked(id, healer))
+    test.assertEqual("custom", world.database.characters.aria.selectedProfile,
+        "setting a profile up doesn't pick it")
+end)
+
+test.test("the pencil renames a profile and the bin deletes it after asking", function()
+    local world = newWorld()
+    local questing = world.state:CreateProfile("Questing")
+    world.state:SelectProfile(questing)
+    openProfiles(world)
+
+    click(profileRow(world, "Questing").rename)
+    local box = world.profiles.renameBox
+    test.assertTrue(box:IsShown())
+    box:SetText("Leveling")
+    box.scripts.OnEnterPressed(box)
+    test.assertEqual("Leveling", profileRow(world, "Leveling").name.text)
+    test.assertEqual("Leveling", world.kitCheck.profilePicker.label.text)
+
+    click(profileRow(world, "Leveling").delete)
+    test.assertTrue(world.profiles.confirm:IsShown())
+    test.assertContains(texts(world, world.profiles.confirm), "Delete Leveling?")
+    test.assertContains(texts(world, world.profiles.confirm), "The Kit check goes back to Custom.")
+    click(world.profiles.confirm.ok)
+
+    test.assertEqual(1, #world.database.characters.aria.profiles)
+    test.assertEqual("Custom", world.kitCheck.profilePicker.label.text)
+    test.assertContains(texts(world), "No profiles yet.")
+end)
+
+test.test("stopping using a list takes it out of every profile", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", {}, true)
+    local questing = world.state:CreateProfile("Questing")
+    world.state:SetChecked(questing, id, true)
+
+    world.state:Unlink(id)
+
+    test.assertFalse(world.state:IsChecked("custom", id))
+    test.assertFalse(world.state:IsChecked(questing, id))
+    world.state:Link(id)
+    test.assertFalse(world.state:IsChecked(questing, id), "linked again, it starts unchecked")
 end)
 
 test.test("with no lists, My lists says how to start, and New list opens the dialog", function()
@@ -382,7 +745,7 @@ test.test("clicking a list opens it in the full editor, and ‹ goes back", func
     local editor = world.lists.editor
     test.assertEqual(id, world.lists.editing)
     test.assertContains(texts(world), "Healer")
-    test.assertContains(texts(world), "Role · off")
+    test.assertEqual("Role", world.lists.editor.subheading.text)
     test.assertContains(texts(world), "Nothing yet. Add what this list needs on top of your Base loadout.")
 
     -- Add, count, mode, extras, replace with Undo, remove: the base list's
@@ -403,6 +766,9 @@ test.test("clicking a list opens it in the full editor, and ‹ goes back", func
     test.assertEqual("limit", items[2].mode)
     world.cursor.item = 100
     editor.rows[1].scripts.OnReceiveDrag(editor.rows[1])
+    test.assertEqual("Dropped Morning Glory Dew on Major Healing Potion", editor.dropPopup.text.text,
+        "a list's editor asks too")
+    click(editor.dropPopup.replace)
     test.assertEqual(100, items[1].itemID)
     click(editor.notice.undo)
     test.assertEqual(200, items[1].itemID)
@@ -410,7 +776,7 @@ test.test("clicking a list opens it in the full editor, and ‹ goes back", func
     test.assertEqual(1, #items)
     typeIn(editor, "300")
     test.assertContains(texts(world), "Already on Healer.")
-    test.assertEqual(0, #world.database.characters.aria.baseList, "the base list is untouched")
+    test.assertEqual(0, #world.database.characters.aria.characterList, "the base list is untouched")
 
     click(editor.backButton)
     test.assertEqual(nil, world.lists.editing)
@@ -490,7 +856,49 @@ test.test("Add existing on My lists opens the library browser", function()
     click(world.lists.addExistingButton)
 
     test.assertEqual("library", world.window.model.page)
-    test.assertContains(texts(world), "Every modifier on your account.")
+    test.assertTrue(world.browser.help:IsVisible())
+end)
+
+test.test("a ? beside the Mission profiles, My lists and Library headings explains the page on hover", function()
+    local world = newWorld()
+    local tooltip = { lines = {} }
+    function tooltip:SetOwner() self.lines = {} end
+    function tooltip:SetText(text) self.title = text end
+    function tooltip:AddLine(text, _, _, _, wrap)
+        table.insert(self.lines, text)
+        self.wrap = wrap
+    end
+    function tooltip:Show() self.shown = true end
+    function tooltip:Hide() self.shown = false end
+    world.environment.GameTooltip = tooltip
+
+    local function hover(button)
+        test.assertTrue(button:IsVisible(), "the ? is shown")
+        test.assertEqual(addon.Theme.TEXTURES.help, button.icon.texture)
+        button.scripts.OnEnter(button)
+        test.assertTrue(tooltip.shown)
+        test.assertTrue(tooltip.wrap, "the explanation wraps")
+        local text = table.concat(tooltip.lines, "\n")
+        button.scripts.OnLeave(button)
+        test.assertFalse(tooltip.shown)
+        return text
+    end
+
+    openProfiles(world)
+    test.assertContains(hover(world.profiles.help), "saved set of your lists")
+    test.assertEqual("Mission profiles", tooltip.title)
+    openMyLists(world)
+    test.assertContains(hover(world.lists.help), "on top of its Base loadout")
+    test.assertContains(texts(world), "Right-click for more list options.")
+    openLibrary(world)
+    local library = hover(world.browser.help)
+    test.assertContains(library, "Use list:")
+    test.assertContains(library, "Make a copy:")
+    test.assertEqual(9, #tooltip.lines, "five points, a blank line between each")
+    test.assertEqual(" ", tooltip.lines[2])
+    test.assertContains(library, "The trash can deletes")
+    test.assertEqual(nil, string.find(library, "Not used", 1, true))
+    test.assertEqual(nil, string.find(texts(world), "Every modifier", 1, true), "no intro text beside the heading")
 end)
 
 test.test("the browser lists every list by name with category, item count and users", function()
@@ -537,7 +945,7 @@ test.test("an edit on one character's list shows for the other, live", function(
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3")
     world.state:Link(id)
-    world.state:SetActive(id, true)
+    world.state:SetChecked("custom", id, true)
     local bryn = addon.CarryState.Create({ base = {}, library = world.library, characterKey = "bryn" })
 
     bryn:ListEditor(id):Add(300)
@@ -614,9 +1022,9 @@ test.test("each library button explains itself in a short tooltip", function()
     local row = browserRow(world, "Fishing")
 
     row.linkButton.scripts.OnEnter(row.linkButton)
-    test.assertEqual("Share this list. Edits change it for every character using it.", tooltip.text)
+    test.assertEqual("Add this list to My lists. Updates are shared with all characters using this list.", tooltip.text)
     row.copyButton.scripts.OnEnter(row.copyButton)
-    test.assertEqual("Copy it to My lists. Edits change only your copy.", tooltip.text)
+    test.assertEqual("Create your own copy of this list that is not shared with your other characters.", tooltip.text)
     row.copyButton.scripts.OnLeave(row.copyButton)
     test.assertFalse(tooltip.shown)
 end)
@@ -781,7 +1189,7 @@ test.test("Stop using removes the list here only; the library keeps it as not us
     click(listMenuButton(world, "Stop using"))
 
     test.assertFalse(world.library:IsLinked("aria", id))
-    test.assertEqual(nil, world.database.characters.aria.activeLists[id])
+    test.assertEqual(nil, world.database.characters.aria.profiles[1].lists[id])
     test.assertContains(texts(world), "No lists yet.")
     openLibrary(world)
     test.assertEqual("Not used", browserRow(world, "Healer").used.text)
@@ -793,24 +1201,56 @@ test.test("Delete in the library asks first, naming every user, then removes it 
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3")
     world.state:Link(id)
-    world.state:SetActive(id, true)
+    world.state:SetChecked("custom", id, true)
     openLibrary(world)
 
     click(browserRow(world, "Molten Core").deleteButton)
     local confirm = world.browser.confirm
     test.assertTrue(confirm:IsShown())
     test.assertEqual("Delete Molten Core?", confirm.title.text)
-    test.assertContains(confirm.body.text, "Used by Aria, Brin Hollowmere.")
     click(confirm.cancel)
-    test.assertTrue(world.database.lists[id] ~= nil)
+    test.assertTrue(world.library:IsLinked("aria", id), "Cancel changes nothing")
 
     click(browserRow(world, "Molten Core").deleteButton)
+    click(confirm.ok)
+    test.assertFalse(world.library:IsLinked("aria", id), "the first step takes it off this character")
+    test.assertTrue(confirm:IsShown(), "then asks about the others")
+    test.assertEqual("Delete this from Brin Hollowmere?", confirm.title.text)
+    test.assertEqual("Yes, delete from all characters", confirm.ok.label.text)
+    test.assertTrue(confirm.ok.width > 84, "the long label fits")
     click(confirm.ok)
 
     test.assertEqual(nil, world.database.lists[id])
     test.assertEqual(nil, world.database.characters.bryn.linkedLists[id], "even a character not logged in")
-    test.assertEqual(nil, world.database.characters.aria.activeLists[id])
+    test.assertEqual(nil, world.database.characters.aria.profiles[1].lists[id])
     test.assertContains(texts(world), "No lists in the library yet.")
+end)
+
+test.test("Delete on a list this character doesn't use asks only about the others; Cancel keeps it for them", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Fishing", "cat4")
+    openLibrary(world)
+
+    click(browserRow(world, "Fishing").deleteButton)
+    local confirm = world.browser.confirm
+    test.assertEqual("Delete this from Brin Hollowmere?", confirm.title.text)
+    click(confirm.cancel)
+    test.assertTrue(world.database.characters.bryn.linkedLists[id])
+
+    world.state:Link(id)
+    click(browserRow(world, "Fishing").deleteButton)
+    click(confirm.ok)
+    click(confirm.cancel)
+    test.assertFalse(world.library:IsLinked("aria", id), "off this character")
+    test.assertTrue(world.database.characters.bryn.linkedLists[id], "still on the other")
+
+    local own = makeList(world, "Mine Only", "cat1")
+    click(browserRow(world, "Mine Only").deleteButton)
+    test.assertEqual("Delete Mine Only?", confirm.title.text)
+    test.assertContains(confirm.body.text, "No other character uses it.")
+    click(confirm.ok)
+    test.assertEqual(nil, world.database.lists[own], "nobody else: deleted after one step")
+    test.assertFalse(confirm:IsShown())
 end)
 
 test.test("Settings lists characters with Forget, never for the one playing now; the library doesn't", function()
@@ -887,7 +1327,7 @@ test.test("Make a copy instead swaps the shared list for a copy of your own, and
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3", { carry(300, 2) })
     world.state:Link(id)
-    world.state:SetActive(id, true)
+    world.state:SetChecked("custom", id, true)
     world.window:EditList(id)
 
     click(world.lists.editor.linkButton)
@@ -932,7 +1372,7 @@ test.test("the editor's ⋯ menu deletes the list after asking, and goes back to
     test.assertContains(texts(world), "No lists yet.")
 end)
 
-test.test("deleting a shared list from the editor names every character using it", function()
+test.test("deleting a shared list from the editor asks in two steps, like the Library's trash can", function()
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3")
     world.state:Link(id)
@@ -941,10 +1381,35 @@ test.test("deleting a shared list from the editor names every character using it
 
     click(editor.moreButton)
     chooseMenu(editor, "Delete list…")
-
-    test.assertContains(editor.confirm.body.text, "Used by Aria, Brin Hollowmere.")
+    test.assertEqual("Delete Molten Core?", editor.confirm.title.text)
     click(editor.confirm.clear)
+    test.assertTrue(editor.confirm:IsShown(), "then asks about the others")
+    test.assertEqual("Delete this from Brin Hollowmere?", editor.confirm.title.text)
+    test.assertEqual("Yes, delete from all characters", editor.confirm.clear.label.text)
+    test.assertTrue(editor.confirm.clear.width > 84, "the long label fits")
+    click(editor.confirm.cancel)
+    test.assertFalse(world.library:IsLinked("aria", id), "Cancel: off this character")
+    test.assertTrue(world.database.characters.bryn.linkedLists[id], "still on the other")
+    test.assertEqual(nil, world.lists.editing, "back to the overview")
+
+    world.state:Link(id)
+    world.window:EditList(id)
+    click(editor.moreButton)
+    chooseMenu(editor, "Delete list…")
+    click(editor.confirm.clear)
+    click(editor.confirm.clear)
+    test.assertEqual(nil, world.database.lists[id], "Yes: gone everywhere")
     test.assertEqual(nil, world.database.characters.bryn.linkedLists[id])
+
+    local other = otherCharacter(world, "Onyxia", "cat3")
+    world.state:Link(other)
+    world.window:EditList(other)
+    click(editor.moreButton)
+    chooseMenu(editor, "Delete list…")
+    click(editor.confirm.clear)
+    editor.confirm.scripts.OnHide(editor.confirm)
+    test.assertFalse(world.library:IsLinked("aria", other), "closed unanswered: as Cancel")
+    test.assertTrue(world.database.characters.bryn.linkedLists[other])
 end)
 
 test.test("the library's Used by names show in class colors", function()
@@ -1211,4 +1676,151 @@ test.test("Settings lists the excluded places with remove buttons, shared across
     test.assertEqual(1, #world.database.exclusions)
     test.assertEqual("All of Ironforge", rows[1].name.text)
     test.assertFalse(rows[2]:IsShown())
+end)
+
+test.test("+ on a category adds a subcategory under it, shown a step in", function()
+    local world = newWorld()
+    world.window:OpenSettings()
+    local card = world.categories
+
+    test.assertFalse(card.subBox:IsShown())
+    click(categoryRow(world, "Professions").addSub)
+    test.assertTrue(card.subBox:IsShown())
+    card.subBox:SetText("Blacksmithing")
+    card.subBox.scripts.OnEnterPressed(card.subBox)
+
+    test.assertFalse(card.subBox:IsShown())
+    local row = categoryRow(world, "Blacksmithing")
+    test.assertEqual(card.rows[5], row, "right after its category")
+    test.assertEqual(16 + addon.CategorySettings.INDENT, row.points[1][4])
+    test.assertFalse(row.addSub:IsShown(), "no subcategories under a subcategory")
+    test.assertEqual("cat4", world.library:Category(row.categoryId).parentId)
+
+    click(categoryRow(world, "Professions").addSub)
+    card.subBox:SetText("blacksmithing")
+    card.subBox.scripts.OnEnterPressed(card.subBox)
+    test.assertEqual("There's already a category called that.", card.problem.text)
+    card.subBox.scripts.OnEscapePressed(card.subBox)
+    test.assertFalse(card.subBox:IsShown())
+end)
+
+test.test("a subcategory renames with the pencil, and deleting it moves its lists up", function()
+    local world = newWorld()
+    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
+    local id = makeList(world, "Forge Work", smithing)
+    world.window:OpenSettings()
+    local card = world.categories
+
+    click(categoryRow(world, "Blacksmithing").rename)
+    card.renameBox:SetText("Smithing")
+    card.renameBox.scripts.OnEnterPressed(card.renameBox)
+    categoryRow(world, "Smithing")
+    test.assertEqual("1 list", categoryRow(world, "Professions").count.text, "a category counts its subcategories")
+
+    click(categoryRow(world, "Smithing").delete)
+    test.assertEqual("Its list moves up to Professions, on every character.", card.confirm.body.text)
+    click(card.confirm.ok)
+    test.assertEqual("cat4", world.database.lists[id].categoryId)
+end)
+
+test.test("deleting a category with subcategories says they go too", function()
+    local world = newWorld()
+    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
+    world.window:OpenSettings()
+    local card = world.categories
+
+    click(categoryRow(world, "Professions").delete)
+    test.assertEqual("Its subcategory goes too.", card.confirm.body.text)
+
+    makeList(world, "Forge Work", smithing)
+    click(categoryRow(world, "Professions").delete)
+    test.assertEqual("Its list moves to Uncategorized, on every character. Its subcategory goes too.",
+        card.confirm.body.text)
+    click(card.confirm.ok)
+    test.assertEqual(nil, world.library:Category(smithing))
+end)
+
+test.test("My lists, Change category, the New list dialog and the browser show the tree", function()
+    local world = newWorld()
+    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
+    makeList(world, "Forge Work", smithing)
+    makeList(world, "Daily Carry", "cat4")
+    openMyLists(world)
+
+    local shown = texts(world)
+    test.assertContains(shown, "PROFESSIONS")
+    test.assertContains(shown, "BLACKSMITHING")
+    local headings = world.lists.headings
+    test.assertEqual("PROFESSIONS", headings[1].text)
+    test.assertEqual("BLACKSMITHING", headings[2].text)
+    test.assertEqual(12, headings[2].points[1][4], "a subcategory heading sits a step in")
+
+    click(myListsRow(world, "Daily Carry"), "RightButton")
+    click(listMenuButton(world, "Change category…"))
+    click(listMenuButton(world, "Professions › Blacksmithing"))
+    test.assertEqual(smithing, world.database.lists[world.library:All(smithing)[1].id].categoryId)
+
+    world.dialog:Show()
+    local chips = {}
+    local index
+    for index = 1, #world.dialog.chips do
+        if world.dialog.chips[index]:IsShown() then
+            table.insert(chips, world.dialog.chips[index].label.text)
+        end
+    end
+    test.assertEqual("Role,Dungeon,Raid,Professions,Professions › Blacksmithing,Other", table.concat(chips, ","))
+    world.dialog:Hide()
+
+    openLibrary(world)
+    local tabs = {}
+    for index = 1, #world.browser.tabs do
+        if world.browser.tabs[index]:IsVisible() then
+            table.insert(tabs, world.browser.tabs[index].label.text)
+        end
+    end
+    test.assertEqual("All,Role,Dungeon,Raid,Professions,Other", table.concat(tabs, ","), "no tab for a subcategory")
+    click(world.browser.tabs[1])
+    test.assertTrue(world.browser.rows[2]:IsVisible(), "All lists every list")
+end)
+
+test.test("a category's Library tab shows each subcategory as a closed group first, then its own lists", function()
+    local world = newWorld()
+    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
+    world.library:AddSubcategory("cat4", "Alchemy")
+    makeList(world, "Forge Work", smithing)
+    makeList(world, "Daily Carry", smithing)
+    makeList(world, "Mining", "cat4")
+    openLibrary(world)
+    click(world.browser.tabs[5])
+
+    local group = world.browser.groups[1]
+    test.assertEqual("BLACKSMITHING", group.label.text)
+    test.assertEqual("2 lists", group.count.text)
+    test.assertEqual("ALCHEMY", world.browser.groups[2].label.text)
+    test.assertEqual("0 lists", world.browser.groups[2].count.text)
+    test.assertEqual(addon.Theme.TEXTURES.chevronRight, group.chevron.texture, "closed to start")
+    test.assertEqual(nil, string.find(texts(world), "Forge Work", 1, true))
+    test.assertTrue(world.browser.rows[1]:IsVisible())
+    local visibleRows = 0
+    local index
+    for index = 1, #world.browser.rows do
+        if world.browser.rows[index]:IsVisible() then
+            visibleRows = visibleRows + 1
+        end
+    end
+    test.assertEqual(1, visibleRows, "only Mining, directly in Professions")
+    test.assertTrue(world.browser.rows[1].points[1][5] < group.points[1][5], "the category's own lists come after its groups")
+    test.assertTrue(world.browser.ownLabel:IsShown())
+    test.assertEqual("LISTS IN PROFESSIONS", world.browser.ownLabel.text)
+    test.assertTrue(world.browser.rows[1].points[1][5] < world.browser.ownLabel.points[1][5], "under its label")
+
+    click(group)
+    test.assertEqual(addon.Theme.TEXTURES.chevron, group.chevron.texture)
+    local shown = texts(world)
+    test.assertContains(shown, "Forge Work")
+    test.assertContains(shown, "Daily Carry")
+    test.assertEqual(16, world.browser.rows[1].points[1][4], "a group's lists sit a step in")
+
+    click(group)
+    test.assertEqual(nil, string.find(texts(world), "Forge Work", 1, true), "closed again")
 end)

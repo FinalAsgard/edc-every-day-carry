@@ -3,15 +3,19 @@ local _, addon = ...
 -- The Base loadout page of the expanded view, drawn as in the canvas: the
 -- add box, then the Carry and Limit rows (icon, name, count box, remove).
 --
+-- On the Base kit page (no `target`), a switch at the top picks between two
+-- lists: Universal, shared by every character, and the character's own.
+--
 -- The same editor serves a modifier list (My lists): it edits whatever
 -- list `target` gives, and names it in its heading and messages.
 --
 -- Items are added by dragging, or by typing an item ID (or an item's exact
 -- name, when the game has seen it) into the add box and pressing Enter.
 -- Shift-click isn't used: in the bags it splits stacks. Dragging an item
--- onto the add box or the list's empty space adds it; onto a row, it
--- replaces that row's item. Either way the item
--- goes back to the bag (ClearCursor). Remove, replace and clear show a short
+-- onto the add box or the list's empty space adds it; onto a row, a small
+-- popup asks whether to add it as a new row or replace that row's item
+-- (an item already on the list flashes its row instead). Either way the
+-- item goes back to the bag (ClearCursor). Remove, replace and clear show a short
 -- notice with Undo.
 local Theme = addon.Theme
 
@@ -22,13 +26,21 @@ local BaseEditor = {
     MESSAGE_SECONDS = 4,
     NOTICE_SECONDS = 6,
     PLACEHOLDER = "Drag an item here, or type an item ID or name and press Enter",
-    HINT = "Right-click an item for more: allow extras, move between Carry and Limit, remove.",
+    HINT = "Drop an item on a row to replace it · right-click for more",
+    ALREADY = "Already on this list.",
     SECTION_HEADING = 22,
     -- The widest a row's name gets (the row is 660; the count, remove and
     -- tag need the rest).
     NAME_WIDTH = 430,
+    MENU_WIDTH = 190,
+    IGNORED_ALPHA = 0.45,
     SECTION_GAP = 18,
     EMPTY = "Nothing yet. Add the things you always want to carry.",
+    UNIVERSAL_EMPTY = "Nothing yet. Add what every character always carries, or never should.",
+    TAB_WIDTH = 110,
+    HELP = "What you always carry, whichever Mission profile is picked.\n\n"
+        .. "Universal: shared by every character on your account.\n\n"
+        .. "The tab with your character's name: this character only.",
 }
 addon.BaseEditor = BaseEditor
 
@@ -37,9 +49,11 @@ View.__index = View
 
 -- options: environment, state (CarryState), itemInfo (ItemInfo),
 -- characterName (function -> the character's name). For a modifier list:
---   target     function -> the EditableList to edit (default: the base list)
+--   target     function -> the EditableList to edit (default: the Base
+--              kit, with its Universal | character switch)
 --   title      function -> the heading (default "Base loadout")
---   subtitle   function -> the text beside it (default "<name> only · always on")
+--   subtitle   function -> the text beside it (the Base loadout has none:
+--              its ? explains it)
 --   label      function -> how messages name the list (default "your Base
 --              loadout")
 --   clearLabel the ⋯ menu's clear action (default "Clear base list…")
@@ -52,6 +66,8 @@ View.__index = View
 --              after the subtitle (a list's category), or nil for none
 --   moreActions function -> more { label, action } for the ⋯ menu, after
 --              the clear action (a list's Delete)
+--   listId     function -> the list's library id, for "Ignore on this
+--              character" (the Base kit's Universal tab has its own)
 function BaseEditor.Create(options)
     local view = setmetatable({
         environment = options.environment,
@@ -65,16 +81,17 @@ function BaseEditor.Create(options)
             return "Base loadout"
         end,
         subtitle = options.subtitle,
-        label = options.label or function()
-            return "your Base loadout"
-        end,
-        clearLabel = options.clearLabel or "Clear base list…",
-        emptyText = options.emptyText or BaseEditor.EMPTY,
+        label = options.label,
+        clearLabel = options.clearLabel,
+        emptyText = options.emptyText,
+        -- The Base kit's tab: "universal" or "character".
+        tab = "character",
         onBack = options.onBack,
         banner = options.banner,
         bannerLink = options.bannerLink,
         moreActions = options.moreActions,
         subtitleMenu = options.subtitleMenu,
+        listId = options.listId,
         rows = {},
     }, View)
     view.state:OnChange(function()
@@ -90,12 +107,94 @@ function View:CreateFrame(frameType, parent)
     return self.environment.CreateFrame(frameType, nil, parent)
 end
 
+-- Whether this is the Base kit page's Universal tab.
+function View:OnUniversal()
+    return self.target == nil and self.tab == "universal"
+end
+
 -- The list being edited (an EditableList) and its entries.
 function View:Target()
     if self.target ~= nil then
         return self.target()
     end
+    if self.tab == "universal" then
+        return self.state:UniversalList()
+    end
     return self.state:BaseList()
+end
+
+-- The ⋯ menu's clear action and the empty list's text.
+function View:ClearLabel()
+    if self.clearLabel ~= nil then
+        return self.clearLabel
+    end
+    return self:OnUniversal() and "Clear Universal list…" or "Clear base list…"
+end
+
+function View:EmptyText()
+    if self.emptyText ~= nil then
+        return self.emptyText
+    end
+    return self:OnUniversal() and BaseEditor.UNIVERSAL_EMPTY or BaseEditor.EMPTY
+end
+
+-- Switches the Base kit page to tab `tab` ("universal" or "character").
+function View:SelectTab(tab)
+    if self.target ~= nil or self.tab == tab then
+        return
+    end
+    self:Retarget()
+    self.tab = tab
+    self:Refresh()
+end
+
+-- Universal | <Character>: a segmented switch at the top of the Base kit
+-- page. The chosen side is filled dark red; the other is plain text.
+function View:BuildTabs(page)
+    local switch = self:CreateFrame("Frame", page)
+    switch:SetSize(BaseEditor.TAB_WIDTH * 2 + 4, 28)
+    switch:SetPoint("RIGHT", self.moreButton, "LEFT", -8, 0)
+    Theme.Fill(switch, "raised")
+    Theme.Border(switch, "border")
+    switch.buttons = {}
+    local keys = { "universal", "character" }
+    local index
+    for index = 1, #keys do
+        local key = keys[index]
+        local button = self:CreateFrame("Button", switch)
+        button:SetSize(BaseEditor.TAB_WIDTH, 24)
+        button:SetPoint("LEFT", switch, "LEFT", 2 + (index - 1) * BaseEditor.TAB_WIDTH, 0)
+        button.fill = Theme.Fill(button, "primary")
+        button.label = Theme.Text(button, "", "semibold", 12, "label")
+        button.label:SetPoint("LEFT", button, "LEFT", 8, 0)
+        button.label:SetPoint("RIGHT", button, "RIGHT", -8, 0)
+        button.label:SetWordWrap(false)
+        button.key = key
+        button:SetScript("OnClick", function()
+            self:SelectTab(key)
+        end)
+        switch.buttons[key] = button
+    end
+    self.tabs = switch
+end
+
+function View:RefreshTabs()
+    if self.tabs == nil then
+        return
+    end
+    local name = self.characterName()
+    self.tabs.buttons.universal.label:SetText("Universal")
+    self.tabs.buttons.character.label:SetText(name ~= nil and name ~= "" and name or "Character")
+    local key, button
+    for key, button in pairs(self.tabs.buttons) do
+        if key == self.tab then
+            button.fill:Show()
+            button.label:SetTextColor(Theme.Color("onPrimary"))
+        else
+            button.fill:Hide()
+            button.label:SetTextColor(Theme.Color("label"))
+        end
+    end
 end
 
 function View:Entries()
@@ -114,6 +213,7 @@ function View:Retarget()
         end
     end
     self:CloseMenu()
+    self:CloseDropPopup()
     self:HideNotice()
     self:Message("")
     self.highlighted = nil
@@ -129,7 +229,12 @@ end
 -- "your Base loadout", or a modifier list's name; "Your Base loadout" with
 -- `capital`.
 function View:Label(capital)
-    local label = self.label() or ""
+    local label
+    if self.label ~= nil then
+        label = self.label() or ""
+    else
+        label = self:OnUniversal() and "the Universal list" or "your Base loadout"
+    end
     if capital then
         return string.upper(string.sub(label, 1, 1)) .. string.sub(label, 2)
     end
@@ -300,6 +405,12 @@ function View:Build(parent)
     end
     self.subheading = Theme.Text(page, "", "regular", 12, "label")
     self.subheading:SetPoint("BOTTOMLEFT", self.heading, "BOTTOMRIGHT", 10, 1)
+    if self.target == nil then
+        -- The Base loadout page: a ? explains its two tabs.
+        self.help = Theme.HelpButton(self:CreateFrame("Button", page), self.environment, "Base loadout",
+            BaseEditor.HELP)
+        self.help:SetPoint("LEFT", self.heading, "RIGHT", 6, 0)
+    end
     if self.subtitleMenu ~= nil then
         -- A small pencil after the subtitle opens its menu.
         local pencil = self:CreateFrame("Button", page)
@@ -350,6 +461,9 @@ function View:Build(parent)
         self:OpenListMenu()
     end)
     self.moreButton = more
+    if self.target == nil then
+        self:BuildTabs(page)
+    end
 
     self:BuildAddBox(page)
 
@@ -389,7 +503,7 @@ function View:Build(parent)
     self.limitHeading = Theme.Text(list, "", "semibold", 12, "label")
     self.limitHint = Theme.Text(list, "carry at most this many", "regular", 11, "label")
     self.limitHint:SetPoint("LEFT", self.limitHeading, "RIGHT", 8, 0)
-    self.empty = Theme.Text(list, self.emptyText, "regular", 12, "muted")
+    self.empty = Theme.Text(list, "", "regular", 12, "muted")
 
     self:BuildNotice(page)
     self:BuildConfirm(page)
@@ -508,9 +622,41 @@ function View:Row(index)
         end
     end)
 
+    -- Left of the bin: move the row to the other section. A Carry row shows
+    -- the circle with a slash (Move to Limit), a Limit row the circle with
+    -- a plus (Move to Carry).
+    local modeButton = self:CreateFrame("Button", row)
+    modeButton:SetSize(28, 28)
+    modeButton:SetPoint("RIGHT", row.removeButton, "LEFT", -2, 0)
+    modeButton.icon = Theme.Texture(modeButton, "ARTWORK", Theme.TEXTURES.limit, "label")
+    modeButton.icon:SetSize(14, 14)
+    modeButton.icon:SetPoint("CENTER", modeButton, "CENTER", 0, 0)
+    modeButton:SetScript("OnEnter", function()
+        modeButton.icon:SetVertexColor(Theme.Color("text"))
+        local tooltip = self.environment.GameTooltip
+        if type(tooltip) == "table" and modeButton.tooltip ~= nil then
+            pcall(tooltip.SetOwner, tooltip, modeButton, "ANCHOR_TOP")
+            pcall(tooltip.SetText, tooltip, modeButton.tooltip)
+            pcall(tooltip.Show, tooltip)
+        end
+    end)
+    modeButton:SetScript("OnLeave", function()
+        modeButton.icon:SetVertexColor(Theme.Color("label"))
+        local tooltip = self.environment.GameTooltip
+        if type(tooltip) == "table" and type(tooltip.Hide) == "function" then
+            pcall(tooltip.Hide, tooltip)
+        end
+    end)
+    modeButton:SetScript("OnClick", function()
+        if row.itemID ~= nil then
+            self:SetMode(row.itemID, row.mode == "limit" and "carry" or "limit")
+        end
+    end)
+    row.modeButton = modeButton
+
     local countBox = self:CreateFrame("EditBox", row)
     countBox:SetSize(52, 28)
-    countBox:SetPoint("RIGHT", row.removeButton, "LEFT", -16, 0)
+    countBox:SetPoint("RIGHT", modeButton, "LEFT", -12, 0)
     countBox:SetAutoFocus(false)
     countBox:SetNumeric(true)
     countBox:SetMaxLetters(4)
@@ -572,6 +718,13 @@ function View:Section(heading, hint, title, entries, y, rowIndex)
         row.itemID = entry.itemID
         row.mode = entry.mode
         row.icon:SetTexture(icon)
+        if entry.mode == "limit" then
+            row.modeButton.icon:SetTexture(Theme.TEXTURES.carry)
+            row.modeButton.tooltip = "Move to Carry"
+        else
+            row.modeButton.icon:SetTexture(Theme.TEXTURES.limit)
+            row.modeButton.tooltip = "Move to Limit (Never)"
+        end
         row.name:SetText(itemName)
         -- The name is as wide as its text, so the tag sits right after it,
         -- but never runs under the count box.
@@ -598,6 +751,16 @@ function View:Section(heading, hint, title, entries, y, rowIndex)
         else
             row.tag.label:SetText("")
             row.tag:Hide()
+        end
+        -- Ignored on this character: dimmed, with "ignored" as its tag.
+        row.ignored = self:IsIgnored(entry.itemID)
+        if row.ignored then
+            row.tag.label:SetText("ignored")
+            row.tag:SetWidth(54)
+            row.tag:Show()
+            row:SetAlpha(BaseEditor.IGNORED_ALPHA)
+        else
+            row:SetAlpha(1)
         end
         local edge = entry.itemID == self.highlighted and "highlight" or "divider"
         local side
@@ -645,11 +808,12 @@ function View:Refresh()
             self.linkButton:Hide()
         end
     end
+    self:RefreshTabs()
+    self.empty:SetText(self:EmptyText())
     if self.subtitle ~= nil then
         self.subheading:SetText(self.subtitle() or "")
     else
-        local name = self.characterName()
-        self.subheading:SetText((name ~= nil and name ~= "" and (name .. " only · ") or "") .. "always on")
+        self.subheading:SetText("")
     end
     local carry, limit = {}, {}
     local index
@@ -690,7 +854,7 @@ function View:BuildMenu()
     catcher:Hide()
 
     local menu = self:CreateFrame("Frame", catcher)
-    menu:SetSize(160, 1)
+    menu:SetSize(BaseEditor.MENU_WIDTH, 1)
     menu:SetFrameStrata("FULLSCREEN_DIALOG")
     menu:EnableMouse(true)
     menu:EnableKeyboard(true)
@@ -738,10 +902,26 @@ function View:MenuItem(index)
     return item
 end
 
+-- The list's id for ignores: Universal's or the character list's on the
+-- Base kit, the library id for a modifier list.
+function View:ListId()
+    if self.target == nil then
+        return self:OnUniversal() and addon.Ignores.UNIVERSAL or addon.Ignores.CHARACTER
+    end
+    return self.listId ~= nil and self.listId() or nil
+end
+
+-- Whether this character ignores `itemID` on the list being edited.
+function View:IsIgnored(itemID)
+    local listId = self:ListId()
+    return listId ~= nil and self.state:IsIgnored(listId, itemID)
+end
+
 -- The actions for a row, in menu order: { label, action, checked }.
 function View:MenuActions(row)
     local itemID = row.itemID
     local actions = {}
+
     if row.mode ~= "limit" then
         local allow = not row.allowExtras
         table.insert(actions, { "Allow extras", function()
@@ -750,12 +930,25 @@ function View:MenuActions(row)
     end
     if row.mode == "limit" then
         table.insert(actions, { "Move to Carry", function()
-            self:Target():SetMode(itemID, "carry")
+            self:SetMode(itemID, "carry")
         end })
     else
         table.insert(actions, { "Move to Limit", function()
-            self:Target():SetMode(itemID, "limit")
+            self:SetMode(itemID, "limit")
         end })
+    end
+    -- Any of the character's lists can skip an item for this character.
+    local listId = self:ListId()
+    if listId ~= nil and self.state:CanIgnore(listId) then
+        if self.state:IsIgnored(listId, itemID) then
+            table.insert(actions, { "Stop ignoring", function()
+                self.state:Unignore(listId, itemID)
+            end })
+        else
+            table.insert(actions, { "Ignore on this character", function()
+                self.state:Ignore(listId, itemID)
+            end })
+        end
     end
     table.insert(actions, { "Remove", function()
         self:Remove(itemID)
@@ -773,7 +966,7 @@ end
 -- ⋯ by the heading: actions on the whole list.
 function View:OpenListMenu()
     local actions = {
-        { self.clearLabel, function()
+        { self:ClearLabel(), function()
             self:ConfirmClear()
         end },
     }
@@ -867,30 +1060,132 @@ function View:DropAdd()
     return true
 end
 
--- An item dropped on a row: replace that row's item.
+-- An item dropped on a row: an item already on the list flashes its row;
+-- anything else opens the popup asking Add or Replace.
 function View:DropOn(row)
     local itemID = self:CursorItem()
     if itemID == nil then
         return false
     end
     self:ReleaseCursor()
-    local oldItemID = row.itemID
-    if oldItemID == nil then
+    local outcome = addon.DropResolution.Resolve(self:Entries(), row.itemID, itemID)
+    if outcome == "duplicate" then
+        self:Message(BaseEditor.ALREADY)
+        self:Highlight(itemID)
+    elseif outcome == "add" then
         self:AddItem(itemID)
-        return true
+    else
+        self:OpenDropPopup(row, row.itemID, itemID)
     end
-    if itemID == oldItemID then
-        return true
+    return true
+end
+
+-- The drop popup's choices. Each closes the popup first; the row's item
+-- may have changed meanwhile, so the edits report what happened.
+function View:DropAddNew()
+    local popup = self.dropPopup
+    local itemID = popup and popup.droppedItemID
+    self:CloseDropPopup()
+    if itemID ~= nil then
+        self:AddItem(itemID)
+    end
+end
+
+function View:DropReplace()
+    local popup = self.dropPopup
+    local oldItemID, itemID = popup and popup.targetItemID, popup and popup.droppedItemID
+    self:CloseDropPopup()
+    if itemID == nil or oldItemID == nil then
+        return
     end
     local ok, reason = self:Target():Replace(oldItemID, itemID)
     if ok then
         self:Message("")
         self:Notice("Replaced " .. self.itemInfo:Name(oldItemID) .. " → " .. self.itemInfo:Name(itemID))
     elseif reason == "duplicate" then
-        self:Message("Already on " .. self:Label() .. ", so it can't replace another row.")
+        self:Message(BaseEditor.ALREADY)
         self:Highlight(itemID)
     end
-    return true
+end
+
+-- "Dropped X on Y" with Add as new row (accent, Enter) and Replace.
+-- Escape or a click anywhere else cancels.
+function View:BuildDropPopup()
+    local environment = self.environment
+    local catcher = self:CreateFrame("Button", environment.UIParent)
+    catcher:SetAllPoints(environment.UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:CloseDropPopup()
+    end)
+    catcher:Hide()
+
+    local popup = self:CreateFrame("Frame", catcher)
+    popup:SetSize(320, 74)
+    popup:SetFrameStrata("FULLSCREEN_DIALOG")
+    popup:EnableMouse(true)
+    popup:EnableKeyboard(true)
+    popup:SetScript("OnKeyDown", function(_, key)
+        if key == "ESCAPE" then
+            self:CloseDropPopup()
+        elseif key == "ENTER" then
+            self:DropAddNew()
+        end
+    end)
+    Theme.Fill(popup, "menu")
+    Theme.Border(popup, "border")
+    popup.text = Theme.Text(popup, "", "regular", 12, "text")
+    popup.text:SetPoint("TOPLEFT", popup, "TOPLEFT", 14, -12)
+    popup.text:SetPoint("RIGHT", popup, "RIGHT", -14, 0)
+    popup.text:SetJustifyH("LEFT")
+    popup.text:SetWordWrap(false)
+
+    local function button(label, width)
+        local b = self:CreateFrame("Button", popup)
+        b:SetSize(width, 28)
+        b.label = Theme.Text(b, label, "semibold", 12, "text")
+        b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+        return b
+    end
+    popup.add = button("Add as new row", 130)
+    popup.add:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT", -12, 10)
+    Theme.Primary(popup.add, popup.add.label)
+    popup.add:SetScript("OnClick", function()
+        self:DropAddNew()
+    end)
+    popup.replace = button("Replace", 84)
+    popup.replace:SetPoint("RIGHT", popup.add, "LEFT", -8, 0)
+    Theme.Fill(popup.replace, "raised")
+    popup.replace:SetScript("OnClick", function()
+        self:DropReplace()
+    end)
+
+    self.dropPopup, self.dropCatcher = popup, catcher
+end
+
+-- Opens the popup under `row` for dropping droppedItemID on targetItemID.
+function View:OpenDropPopup(row, targetItemID, droppedItemID)
+    self:CloseMenu()
+    if self.dropPopup == nil then
+        self:BuildDropPopup()
+    end
+    local popup = self.dropPopup
+    popup.targetItemID, popup.droppedItemID = targetItemID, droppedItemID
+    popup.text:SetText("Dropped " .. self.itemInfo:Name(droppedItemID) .. " on " .. self.itemInfo:Name(targetItemID))
+    popup:ClearAllPoints()
+    popup:SetPoint("TOPRIGHT", row, "BOTTOMRIGHT", 0, -2)
+    self.dropCatcher:Show()
+    popup:Show()
+end
+
+function View:CloseDropPopup()
+    if self.dropCatcher ~= nil then
+        self.dropCatcher:Hide()
+    end
+    if self.dropPopup ~= nil then
+        self.dropPopup.targetItemID, self.dropPopup.droppedItemID = nil, nil
+    end
 end
 
 -- Makes `frame` take a dropped item with `drop` (dragging releases on it,
@@ -983,6 +1278,14 @@ function View:HideNotice()
     end
 end
 
+-- Moves a row to Carry or Limit, with "Moved X to Limit · Undo".
+function View:SetMode(itemID, mode)
+    local name = self.itemInfo:Name(itemID)
+    if self:Target():SetMode(itemID, mode) then
+        self:Notice("Moved " .. name .. " to " .. (mode == "limit" and "Limit" or "Carry"))
+    end
+end
+
 function View:Remove(itemID)
     local name = self.itemInfo:Name(itemID)
     if self:Target():Remove(itemID) then
@@ -1003,10 +1306,9 @@ function View:BuildConfirm(page)
     confirm.title:SetPoint("TOPLEFT", confirm, "TOPLEFT", 16, -16)
     confirm.body = Theme.Text(confirm, "", "regular", 12, "muted")
     confirm.body:SetPoint("TOPLEFT", confirm.title, "BOTTOMLEFT", 0, -8)
-    local function button(label, fill, x)
+    local function button(label, fill)
         local b = self:CreateFrame("Button", confirm)
         b:SetSize(84, 28)
-        b:SetPoint("BOTTOMRIGHT", confirm, "BOTTOMRIGHT", x, 14)
         if fill ~= nil then
             Theme.Fill(b, fill)
         end
@@ -1014,20 +1316,34 @@ function View:BuildConfirm(page)
         b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
         return b
     end
-    confirm.clear = button("Clear", nil, -14)
+    confirm.clear = button("Clear", nil)
+    confirm.clear:SetPoint("BOTTOMRIGHT", confirm, "BOTTOMRIGHT", -14, 14)
     Theme.Primary(confirm.clear, confirm.clear.label)
-    confirm.cancel = button("Cancel", "raised", -104)
+    confirm.cancel = button("Cancel", "raised")
+    confirm.cancel:SetPoint("RIGHT", confirm.clear, "LEFT", -6, 0)
     confirm.clear:SetScript("OnClick", function()
-        confirm:Hide()
         local action = confirm.action
-        confirm.action = nil
+        confirm.action, confirm.cancelAction = nil, nil
+        confirm:Hide()
         if action ~= nil then
             action()
         end
     end)
     confirm.cancel:SetScript("OnClick", function()
-        confirm.action = nil
+        local cancelAction = confirm.cancelAction
+        confirm.action, confirm.cancelAction = nil, nil
         confirm:Hide()
+        if cancelAction ~= nil then
+            cancelAction()
+        end
+    end)
+    -- Closed without an answer (the window went away): as Cancel.
+    confirm:SetScript("OnHide", function()
+        local cancelAction = confirm.cancelAction
+        confirm.action, confirm.cancelAction = nil, nil
+        if cancelAction ~= nil then
+            cancelAction()
+        end
     end)
     confirm:Hide()
     self.confirm = confirm
@@ -1048,10 +1364,21 @@ function View:ConfirmClear()
 end
 
 -- Asks `title` / `body`; the primary button (`okLabel`) runs `action`.
-function View:Confirm(title, body, okLabel, action)
+-- `onCancel` runs on Cancel, or when the question closes unanswered.
+function View:Confirm(title, body, okLabel, action, onCancel)
     self.confirm.title:SetText(title)
     self.confirm.body:SetText(body)
     self.confirm.clear.label:SetText(okLabel)
+    -- Wide enough for a long label ("Yes, delete from all characters"),
+    -- with the panel growing to fit.
+    local width = self.confirm.clear.label:GetStringWidth()
+    if type(width) ~= "number" or width <= 0 then
+        width = 7 * string.len(okLabel)
+    end
+    width = math.max(84, math.floor(width + 28))
+    self.confirm.clear:SetWidth(width)
+    self.confirm:SetWidth(math.max(320, width + 84 + 6 + 28 + 32))
     self.confirm.action = action
+    self.confirm.cancelAction = onCancel
     self.confirm:Show()
 end

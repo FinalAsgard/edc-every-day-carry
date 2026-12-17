@@ -11,8 +11,10 @@ local _, addon = ...
 --   over        how many items are over a limit
 --   excluded    the player is in an excluded place (no button there)
 --   putAway     right-clicked away since the last rest entry
+--   profile     the selected Mission Profile's name (optional)
 -- Returns { shown, glow, lines }: whether the button shows, whether it
--- pulses red, and its tooltip lines.
+-- pulses red, and its tooltip lines (the title names the profile:
+-- "EDC – Kit check · Questing").
 local LauncherState = {
     TITLE = "EDC – Kit check",
     HINT = "Right-click to hide until your next rested area",
@@ -37,6 +39,13 @@ function LauncherState.CountsText(short, over)
     return table.concat(parts, " · ")
 end
 
+function LauncherState.Title(profile)
+    if type(profile) == "string" and profile ~= "" then
+        return LauncherState.TITLE .. " · " .. profile
+    end
+    return LauncherState.TITLE
+end
+
 function LauncherState.Evaluate(facts)
     local wrong = (facts.short or 0) > 0 or (facts.over or 0) > 0
     -- Always there in a rested area, except in an excluded place. The
@@ -46,6 +55,7 @@ function LauncherState.Evaluate(facts)
     return {
         shown = shown,
         glow = shown and wrong,
-        lines = { LauncherState.TITLE, LauncherState.CountsText(facts.short, facts.over), LauncherState.HINT },
+        lines = { LauncherState.Title(facts.profile), LauncherState.CountsText(facts.short, facts.over),
+            LauncherState.HINT },
     }
 end

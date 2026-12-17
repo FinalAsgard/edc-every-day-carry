@@ -15,6 +15,8 @@ Core/Identity.lua
 Adapters/ClientProfile.lua
 Adapters/Client.lua
 Core/CharacterKey.lua
+Core/Profiles.lua
+Core/Ignores.lua
 Core/Persistence.lua
 Core/Lifecycle.lua
 Core/LibraryCheck.lua
@@ -24,6 +26,7 @@ Core/Probe.lua
 Core/WindowModel.lua
 Core/Requirement.lua
 Core/ListEditing.lua
+Core/DropResolution.lua
 Core/EditableList.lua
 Core/CarrySummary.lua
 Core/Library.lua
@@ -32,12 +35,15 @@ Core/CarryState.lua
 Core/LauncherState.lua
 Core/AutoOpenPolicy.lua
 Core/Exclusions.lua
+Core/StarterKit.lua
 Core/OutlineAllocation.lua
 Core/TooltipLine.lua
 Core/BankSnapshot.lua
 Core/QuoteDeck.lua
 Core/QuoteTiming.lua
 Data/Quotes.lua
+Data/StarterKit_Forever.lua
+Data/StarterKit_Retail.lua
 Adapters/Theme.lua
 Adapters/BagScanner.lua
 Adapters/ItemInfo.lua
@@ -45,6 +51,7 @@ Adapters/ItemTooltip.lua
 Adapters/KitCheck.lua
 Adapters/BaseEditor.lua
 Adapters/MyLists.lua
+Adapters/MissionProfiles.lua
 Adapters/NewListDialog.lua
 Adapters/LibraryBrowser.lua
 Adapters/CategorySettings.lua

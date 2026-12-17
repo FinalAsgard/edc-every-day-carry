@@ -36,39 +36,66 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 
 ## Lists
 
-- **Base list**: each character has exactly one. It is always active, belongs to that character only, and is not in the library. It can be cleared but not unlinked or deleted.
+- **Base kit**: two lists, always active, shown as two tabs on the Base loadout page behind a segmented switch (**Universal** | **\<Character name\>**). The chosen tab is filled dark red so it stands out. Each tab is the full list editor.
+  - **Universal**: one list for the whole account, shared by every character. Editing it on one character changes it for all. It is stored apart from the library, so it never shows in the library browser or My lists and can't be linked, unlinked or deleted. It can be cleared.
+  - **\<Character\>** (the character list): each character has exactly one. It belongs to that character only and is not in the library. It can be cleared but not unlinked or deleted. Saved data from before the split moves each character's old base list here unchanged, and Universal starts empty.
 - **Modifier lists**: these live in an **account-wide library** and are **linked** to characters, not copied. Editing a list changes it for every character that links it.
 - The library browser offers **Use list** (link the shared list) and **Make a copy** (a new list for this character only, starting from the same items; it opens in the editor), each with a one-line tooltip. Editing a list that other characters use shows a gold "Shared with …" line under its name, and My lists marks it "shared".
-- **Categories**: player-managed and account-wide. Defaults: **Role**, **Dungeon**, **Raid**, **Professions**, **Other**. Added, renamed and deleted in Settings. A list's category is chosen when it's created ("New list" asks for name and category, with "+ New category") and can be changed later. Deleting a category moves its lists to **Uncategorized**, shown last.
-- The expanded view's side panel: **Base loadout**, **My lists**, **Library**, then **Settings** and the add-on version at the bottom. **My lists** shows this character's lists grouped by category with on/off switches, "New list" and "Add existing". A list's right-click menu offers Rename, Change category and Unlink. The library browser can be filtered by category.
-- A new list starts **off**, linked to the character that made it, and opens in the editor so it can be filled in.
-- Modifiers are toggled on and off per character and **stay on until turned off**. The window always shows which are active.
-- **Unlink** removes a list from this character only, and is the default action in the editor.
-- **Delete** lives in the library browser. It asks for confirmation and names every character that uses the list, then removes it everywhere.
+- **Categories**: player-managed and account-wide. Defaults: **Role**, **Dungeon**, **Raid**, **Professions**, **Other**, plus **Junk** from the starter kit. Added, renamed and deleted in Settings. A list's category is chosen when it's created ("New list" asks for name and category, with "+ New category") and can be changed later. Deleting a category moves its lists to **Uncategorized**, shown last.
+- **Subcategories**: one level deep under a category (Professions › Blacksmithing). A list sits either directly in a category or in one of its subcategories. They're added (with + on a category), renamed and deleted in Settings › List categories, and names only need to be unique within their category. Deleting a subcategory moves its lists up to its category. Deleting a category moves its own and its subcategories' lists to Uncategorized and removes its subcategories. The New list dialog and Change category show the tree ("Professions › Blacksmithing"). The library browser has a tab per top-level category only: a category's tab lists its subcategories first, each a collapsible group (closed to start, with its list count), then, after a gap and a "Lists in <category>" label, the lists directly in the category. My lists and the Lists dropdown show a subcategory's heading a step in, under its category's. In the Lists dropdown each list also sits a step in under its heading, so a subcategory's lists are two steps in.
+- The expanded view's side panel: **Base loadout**, **Mission profiles**, **My lists**, **Library**, then **Settings** and the add-on version at the bottom. **My lists** manages lists only: this character's lists grouped by category, "New list" and "Add existing", with no on/off switches. A list's right-click menu offers Rename, Change category and Unlink. The library browser can be filtered by category.
+  - A **?** icon beside the Base loadout, Mission profiles, My lists and Library headings explains that page only, in a tooltip on hover, with a blank line between points. Base loadout: always carried whichever profile is picked; Universal is shared by every character, the named tab is this character only. This replaces its old "<name> only · always on" subtitle. Library: what the page holds, Use list, Make a copy, Used by, and the trash can. This replaces the old intro text beside the heading.
+  - My lists' bottom hint reads "Click a list to edit its items. Right-click for more list options."
+  - The Library's button tooltips: Use list, "Add this list to My lists. Updates are shared with all characters using this list."; Make a copy, "Create your own copy of this list that is not shared with your other characters."
+- **Mission profiles**: each character has named profiles (Questing, Crafting, Healing Dungeon, …). Each is a saved set of the character's linked lists, and the profile picked on the Kit check decides which modifier lists are active. Profiles belong to one character.
+  - **Custom** is always there and can't be renamed or deleted. It's the profile for picking lists one by one from the Kit check's Lists dropdown. Deleting the picked profile picks Custom.
+  - The **Mission profiles** page lists the profiles on the left, with "New profile" and a pencil (rename) and bin (delete, after asking) on each. **Custom isn't listed there**: to the player it isn't a profile but the Kit check's "pick lists by hand" choice, set from its Lists dropdown. With no profiles yet, the page asks for a first one. A check marks the one picked on the Kit check. Clicking a profile shows its plan on the right: every linked list under its category heading, each with a checkbox. Unchecked lists are grayed out.
+  - **Group checkboxes**: each category and subcategory heading in the Mission profiles planner has a checkbox (the Kit check's Custom Lists dropdown keeps plain headings, to stay uncluttered) that turns every list under it on or off (a category's covers its subcategories' lists too). It shows a mixed mark when only some are on; clicking a mixed heading turns them all on. Single lists can still be toggled afterwards, and the heading follows. Setting a profile up here doesn't pick it.
+  - Saved data from before profiles gets **Custom**, picked, holding exactly the lists that were switched on, so nothing changes. The starter kit then adds Questing and Crafting to try (see below).
+- A new list starts **unchecked in every profile**, linked to the character that made it, and opens in the editor so it can be filled in. A newly linked list starts unchecked too.
+- **Unlink** removes a list from this character only, and from every one of its profiles. It's the default action in the editor.
+- **Ignore on this character**: on any of its lists (Universal, its own list or a linked list), one character can ignore one item. It's in the right-click menu of the list editor's rows and of the Kit check's rows. The ignore covers that character and that list only: a shared list stays the same for everyone else, and an item that's also on another active list still counts from that one.
+  - An ignored item isn't short, missing or over, and gets no bag outline or corner marker.
+  - An ignore set while the item **isn't carried** ends by itself once the item is picked up (checked after every bag scan). One set while it **is carried** stays until it's removed.
+  - In the list's editor, ignored rows show dimmed with an "ignored" tag, and their right-click menu offers "Stop ignoring".
+  - Ignores for a list that's deleted are dropped.
+- **Delete** lives in the library browser (the trash can) and in the list editor's ⋯ menu (Delete list…). Both work the same way, in up to two steps. If this character uses the list, "Delete <list>?" first takes it off this character. If other characters use it, "Delete this from <their names>?" follows, and "Yes, delete from all characters" removes it everywhere; Cancel leaves it with them. A list this character doesn't use asks only the second question, and one no other character uses is deleted after the first. In the editor, closing the window during the second question counts as Cancel.
 - **Rename** and **Change category** apply everywhere.
 - Lists no character uses are **kept** and marked "not used".
+- **Starter kit**: EDC ships starter content per client (Forever and Retail have separate data files), so a new character opens a working kit. It's set up once per account and once per character, and never duplicated.
+  - **Universal defaults**: a few things to bring (Hearthstone and other basics) and things to leave behind (Never rows), added to the Universal list.
+  - **A brand-new character** also gets a starter character list (low-level food, drink, bandages and potions), the **Questing**, **Crafting** and **Custom** profiles, and starts on Questing.
+  - **Junk** category: starter Junk lists (Cloth, Raw Food) of Never rows, linked to every character. Questing checks them, so loot clutter shows up as Leave behind. A list that carries a Junk item (Cooking carrying raw meat) beats Junk's Never.
+  - **Sample profession lists**, each profession in its own subcategory of Professions even with one list (Professions › Fishing, › Mining, › Herbalism, › Leatherworking, › Skinning, and › Blacksmithing with Blacksmith Daily Carry and Forge Work), wait in the Library, linked to no one, for Use list or Make a copy. Daily Carry marks the hammer Never; Forge Work carries it and wins when both are on. Crafting starts with nothing checked.
+  - **Starting ignores**: the kit's Carry rows on the lists it gives a character (Universal, the starter character list apart from food and drink, Junk) start ignored on that character, and each clears itself the first time the item is in the bags. Library-only lists get no automatic ignores.
+  - **A character from before the starter kit** keeps its own list and stays on Custom with its lists unchanged. It gets the Universal defaults (starting ignored), the Junk lists and the example profiles to try, plus a one-time note about Universal.
 - **Forget character** in the browser removes a character that was deleted in-game from all "used by" lists.
 
 ## Items
 
 - A row tracks **one exact item** (by item ID), with no alternates.
 - You add an item by **dragging** it onto the list, or by typing its **item ID** into the add box and pressing Enter. An exact item name works too once the game has loaded that item. A true search by partial name isn't possible: the game can't look up items it hasn't loaded. Shift-click isn't used: in the bags it already splits stacks.
-- Dropping an item **onto an existing row replaces** that row's item, keeping its mode, count, flags and position. A short "Replaced X → Y · Undo" notice appears.
+- Dropping an item **onto an existing row asks** first: a small popup anchored to the row reads "Dropped *X* on *Y*", with **Add as new row** (accent, the default for Enter) and **Replace** (neutral). Escape or clicking away cancels and changes nothing.
+  - **Add** appends the item as a new row, as a drop on the add box or empty space does.
+  - **Replace** puts the item in that row, keeping its mode, count, flags and position. A short "Replaced X → Y · Undo" notice appears.
+  - Dropping an item that's **already on the list** opens no popup: its row flashes, with a short "Already on this list" note.
 - A new row starts at **count 1**. Counts are **item counts**, not stacks. Type a count, or roll the mouse wheel over the box to step it by one (down stops at 1 on Carry rows and at 0, Never, on Limit rows).
-- Each row is in one of two **modes**. The row's right-click menu moves it between the sections ("Move to Limit" / "Move to Carry"). There's no on-row mode control, and a one-line hint at the bottom of the editor says right-click has more options:
+- Each row is in one of two **modes**. A button left of the bin moves it to the other section: a circle with a slash (Move to Limit) on Carry rows, a circle with a plus (Move to Carry) on Limit rows. The right-click menu has the same actions. A row moved to Limit starts at 0 (**Never**); one moved back to Carry from Never starts at 1.
   - **Carry**: bring exactly N. The item is short below N and over above N.
   - **Limit**: carry at most N. Anything from 0 to N is fine, and above N is over. A limit of 0 displays as **Never**.
+- A one-line hint at the bottom of the editor reads "Drop an item on a row to replace it · right-click for more".
 - The right-click menu on a row offers:
   - **Allow extras** (Carry rows only, off by default): there is no maximum, so the item is never flagged as over. The count displays as `N+`.
   - **Allow any rank** (Retail only, hidden on Forever): every crafting-quality rank of the item counts toward the row. This needs a spike first: likely matching by item name among items that have a crafting quality, checked against the current Retail quality system.
 
 ## Combining the active lists
 
-For each item, across the base list plus every active modifier:
+For each item, across the Universal list, the character list and every list the picked Mission Profile checks (in that order), leaving out the items this character ignores on each list:
 
 - **Minimum needed** = the highest Carry count. Limits never create a need.
 - **Maximum allowed** = the highest of all counts, Carry and Limit together. If any active Carry entry allows extras, there is no maximum.
 - So a modifier can only add needs or loosen limits, never tighten them.
+- The list that decided a bound is named in the bag tooltip line: "Universal", the character's name, or a modifier's name. On a tie the earlier list decides: Universal, then the character list, then the modifiers.
 
 ## What counts as carried
 
@@ -87,11 +114,12 @@ For each item, across the base list plus every active modifier:
 ## Launcher button
 
 - A **round button** with the crosshair icon (gunmetal fill, accent crosshair), the same size and look as the Kit check's header icon.
-- It **appears on entering any rested area** (`IsResting()` and `PLAYER_UPDATE_RESTING`), including logging in there, and leaves when you leave rest. There is no list of cities.
+- It **appears on entering any rested area** (`IsResting()` and `PLAYER_UPDATE_RESTING`), including logging in there, and leaves when you leave rest. There is no list of cities. **Resting in a sleeping bag doesn't count**: out in the wild there's nowhere to restock, so the button stays hidden and the Kit check doesn't open by itself. EDC spots it by the bag's own "Resting" buff (Forever spell 1331671; an inn doesn't give it), checked on `UNIT_AURA` for the player. `/edc probe auras` lists the buffs, and `/edc probe rest` shows "camping".
 - **Clicking it opens the Kit check from the button.** The window is anchored so that its round header icon sits exactly where the button was, and it grows out from there. Clicking the header icon, ✕ or Escape steps down: from an expanded page (the editor or Settings) it returns to the Kit check, and from the Kit check it folds the window back into the button. ✕ and "Moving out" close the window and put the button away until the next rested area.
 - Outside rested areas, the window can still be opened with `/edc`, `/everydaycarry` or the minimap button. Folding it there just closes it.
 - It can be dragged; the window follows it. The position is saved, and "Lock button and window" pins both.
-- **Red glow**: while something is short or over a limit and the window is folded, the button pulses red slowly (about 2.4 s a cycle). Its tooltip says "EDC – Kit check" and "4 short · 2 to leave behind". When nothing is wrong there is no glow.
+- **Layering**: the window is a normal panel (MEDIUM strata, toplevel). The bank, bags and other game windows can cover it, and clicking it or opening it brings it to the front. The button and the moving-out quote card sit one step up (HIGH), so the window still grows from underneath the button. Menus, confirms and dialogs sit above all of them.
+- **Red glow**: while something is short or over a limit and the window is folded, the button pulses red slowly (about 2.4 s a cycle). Its tooltip says "EDC – Kit check · Questing" (the picked profile) and "4 short · 2 to leave behind". When nothing is wrong there is no glow.
 
 ## Kit check (compact view)
 
@@ -99,9 +127,13 @@ For each item, across the base list plus every active modifier:
 - It never opens by itself in combat; it waits until combat ends.
 - **Suppression**: after it opens by itself or is dismissed, it won't open by itself again for 10 minutes, or until the player has been out of rested areas for more than 2 minutes, whichever comes first. The button still appears and glows. Clicking the button and the commands always open it.
 - **Contents**:
-  - The header: **Base** (always on), then one **Lists** dropdown with a count badge (gray at 0, gold at 1+) and the active list names beside it. The dropdown lists this character's lists under category headings, with checkboxes, and ends with "New list…".
+  - The header: the **profile picker** front and center, labeled "Mission:" and the picked Mission Profile's name. Its dropdown lists the character's profiles with Custom always last, and no checkboxes, since only one is picked: the picked one is filled, and clicking a name picks it and closes the dropdown; picking one switches its lists in at once, and the rows, bag outlines, corner markers and button glow follow.
+  - Only while **Custom** is picked, a **Lists** dropdown with a count badge (gray at 0, gold at 1+) sits beside the picker. It lists this character's lists under category headings, with checkboxes that edit Custom, and ends with "New list…".
   - **Still need**: missing and short Carry items, as `have / need`, with the bank hint.
   - **Leave behind**: every item over its maximum, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras have no maximum, so they never appear here.
+  - Right-clicking a Still need or Leave behind row offers "Ignore on this character", on the list that decided it.
+  - A character from before the starter kit sees a one-time note under the items introducing the Universal list, with × to dismiss it for good.
+  - **Ignoring N items**: a dim line under the items (or under Squared away), shown only while something is ignored on a list that counts right now (Universal, the character's own list, and the picked profile's lists). Ignores on lists the profile leaves off are kept but not counted. Clicking it shows or hides the ignored items, each with its list's name and an × that stops ignoring it.
 - **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". In an excluded place the window doesn't open by itself and the button doesn't glow; the button still appears. Exclusions are account-wide and can be removed in settings.
 - `/edc`, `/everydaycarry` and the minimap button open the window at any time, always on the Kit check. `/edc settings` opens it on Settings.
 

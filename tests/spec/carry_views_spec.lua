@@ -6,8 +6,11 @@ local addon = test.newAddon(
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
+    "Core/DropResolution.lua",
     "Core/EditableList.lua",
     "Core/CarrySummary.lua",
+    "Core/Profiles.lua",
+    "Core/Ignores.lua",
     "Core/Library.lua",
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
@@ -24,7 +27,7 @@ local NAMES = { [100] = "Morning Glory Dew", [200] = "Major Healing Potion", [30
 
 -- A window with both views over `base`, in a client where `loaded` items are
 -- cached. Returns a world table for the specs.
-local function newWorld(base, loaded)
+local function newWorld(base, loaded, universal)
     local timers = {}
     -- The item being dragged; ClearCursor drops it back in the bag.
     local cursor = { cleared = 0 }
@@ -67,6 +70,7 @@ local function newWorld(base, loaded)
     local itemInfo = addon.ItemInfo.Create(environment)
     local state = addon.CarryState.Create({
         base = base or {},
+        universal = universal,
         nameOf = function(itemID)
             return itemInfo:Name(itemID)
         end,
@@ -186,7 +190,9 @@ test.test("the editor shows the base list with names, counts and the character",
 
     local shown = texts(world)
     test.assertContains(shown, "Base loadout")
-    test.assertContains(shown, "Aria only · always on")
+    test.assertEqual(nil, string.find(shown, "always on", 1, true), "the ? explains it instead")
+    test.assertTrue(world.editor.help:IsVisible())
+    test.assertContains(world.editor.help.helpText, "Universal: shared by every character")
     test.assertContains(shown, "CARRY · 2")
     test.assertEqual("Morning Glory Dew", world.editor.rows[1].name.text)
     test.assertEqual("20", world.editor.rows[1].countBox.text)
@@ -400,7 +406,7 @@ test.test("the editor shows Carry and Limit rows in separate sections, with the 
     test.assertContains(shown, "CARRY · 2")
     test.assertContains(shown, "LIMIT · 1")
     test.assertContains(shown, "carry at most this many")
-    test.assertContains(shown, addon.BaseEditor.HINT)
+    test.assertContains(shown, "Drop an item on a row to replace it · right-click for more")
     test.assertEqual("Morning Glory Dew", world.editor.rows[1].name.text)
     test.assertEqual("Elixir of the Mongoose", world.editor.rows[2].name.text)
     test.assertEqual("Major Healing Potion", world.editor.rows[3].name.text)
@@ -437,7 +443,7 @@ test.test("the Limit heading appears only with Limit rows", function()
     test.assertEqual(nil, string.find(texts(world), "LIMIT", 1, true))
 end)
 
-test.test("right-click moves a row to Limit and back, keeping its count", function()
+test.test("right-click moves a row to Limit (at Never) and back (at 1)", function()
     local base = { carry(100, 20), carry(200, 5) }
     local world = newWorld(base)
     openEditor(world)
@@ -449,7 +455,7 @@ test.test("right-click moves a row to Limit and back, keeping its count", functi
 
     test.assertFalse(world.editor.menuCatcher:IsShown())
     test.assertEqual("limit", base[2].mode)
-    test.assertEqual(5, base[2].count)
+    test.assertEqual(0, base[2].count, "moved to Limit: Never")
     test.assertContains(texts(world), "CARRY · 1")
     test.assertContains(texts(world), "LIMIT · 1")
 
@@ -457,7 +463,55 @@ test.test("right-click moves a row to Limit and back, keeping its count", functi
     test.assertEqual("Move to Carry,Remove", menuLabels(world))
     choose(world, "Move to Carry")
     test.assertEqual("carry", base[2].mode)
-    test.assertEqual(5, base[2].count)
+    test.assertEqual(1, base[2].count)
+end)
+
+test.test("the button left of the bin moves a row between Carry and Limit", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+    local button = world.editor.rows[2].modeButton
+    test.assertEqual(addon.Theme.TEXTURES.limit, button.icon.texture, "a Carry row: the circle with a slash")
+    test.assertEqual("Move to Limit (Never)", button.tooltip)
+
+    button.scripts.OnClick(button, "LeftButton")
+    test.assertEqual("limit", base[2].mode)
+    test.assertEqual(0, base[2].count)
+    test.assertContains(texts(world), "Never")
+    local limitRow = world.editor.rows[2]
+    test.assertEqual(200, limitRow.itemID)
+    test.assertEqual(addon.Theme.TEXTURES.carry, limitRow.modeButton.icon.texture, "a Limit row: the circle with a plus")
+    test.assertEqual("Move to Carry", limitRow.modeButton.tooltip)
+
+    limitRow.modeButton.scripts.OnClick(limitRow.modeButton, "LeftButton")
+    test.assertEqual("carry", base[2].mode)
+    test.assertEqual(1, base[2].count)
+end)
+
+test.test("a mode change offers Undo, which puts back the old mode and count", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+    local button = world.editor.rows[2].modeButton
+    button.scripts.OnClick(button, "LeftButton")
+    test.assertEqual(0, base[2].count)
+    test.assertTrue(world.editor.notice:IsShown())
+    test.assertContains(world.editor.notice.text.text, "to Limit")
+
+    world.editor.notice.undo.scripts.OnClick(world.editor.notice.undo, "LeftButton")
+    test.assertEqual("carry", base[2].mode)
+    test.assertEqual(5, base[2].count, "the old count is back")
+end)
+
+test.test("the Base loadout's chosen tab is filled dark red", function()
+    local world = newWorld({ carry(100, 1) })
+    openEditor(world)
+    local tabs = world.editor.tabs
+    test.assertTrue(tabs ~= nil, "the Base loadout has tabs")
+    local chosen = tabs.buttons[world.editor.tab]
+    test.assertTrue(chosen.fill:IsShown())
+    test.assertEqual(addon.Theme.COLORS.primary[1], chosen.fill.color[1])
+    test.assertEqual(addon.Theme.COLORS.onPrimary[1], chosen.label.color[1])
 end)
 
 test.test("right-clicking the icon opens the menu too; clicking elsewhere closes it", function()
@@ -623,14 +677,80 @@ test.test("dropping with nothing on the cursor does nothing", function()
     test.assertEqual(0, world.cursor.cleared)
 end)
 
-test.test("dropping onto a row replaces its item in place, with an Undo notice", function()
+local function popupShown(world)
+    return world.editor.dropCatcher ~= nil and world.editor.dropCatcher:IsShown() and world.editor.dropPopup:IsShown()
+end
+
+local function click(button)
+    button.scripts.OnClick(button, "LeftButton")
+end
+
+test.test("dropping onto a row asks Add or Replace in a popup by that row, changing nothing yet", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    drop(world, world.editor.rows[2], 250)
+
+    test.assertTrue(popupShown(world))
+    test.assertEqual(nil, world.cursor.item, "the item went back to the bag")
+    test.assertEqual("Dropped Thing 250 on Major Healing Potion", world.editor.dropPopup.text.text)
+    test.assertEqual(world.editor.rows[2], world.editor.dropPopup.points[1][2], "anchored to the row")
+    test.assertEqual("Add as new row", world.editor.dropPopup.add.label.text)
+    test.assertEqual("Replace", world.editor.dropPopup.replace.label.text)
+    test.assertEqual(2, #base)
+    test.assertEqual(200, base[2].itemID)
+end)
+
+test.test("Add as new row (or Enter) appends a Carry row of 1 and leaves the row alone", function()
+    local base = { carry(100, 20), limit(200, 0) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    drop(world, world.editor.rows[2], 250)
+    click(world.editor.dropPopup.add)
+
+    test.assertFalse(popupShown(world))
+    test.assertEqual(3, #base)
+    test.assertEqual(200, base[2].itemID)
+    test.assertEqual(250, base[3].itemID)
+    test.assertEqual("carry", base[3].mode)
+    test.assertEqual(1, base[3].count)
+
+    drop(world, world.editor.rows[1], 350)
+    world.editor.dropPopup.scripts.OnKeyDown(world.editor.dropPopup, "ENTER")
+    test.assertFalse(popupShown(world))
+    test.assertEqual(350, base[4].itemID)
+end)
+
+test.test("Escape or a click elsewhere cancels the popup and changes nothing", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    drop(world, world.editor.rows[1], 250)
+    world.editor.dropPopup.scripts.OnKeyDown(world.editor.dropPopup, "ESCAPE")
+    test.assertFalse(popupShown(world))
+
+    drop(world, world.editor.rows[1], 250)
+    click(world.editor.dropCatcher)
+    test.assertFalse(popupShown(world))
+
+    test.assertEqual(2, #base)
+    test.assertEqual(100, base[1].itemID)
+    test.assertFalse(world.editor.notice:IsShown())
+end)
+
+test.test("Replace swaps the row's item in place, with an Undo notice", function()
     local base = { carry(100, 20), carry(200, 5), limit(300, 0) }
     local world = newWorld(base)
     openEditor(world)
     world.state:SetAllowExtras(200, true)
 
     drop(world, world.editor.rows[2], 250)
+    click(world.editor.dropPopup.replace)
 
+    test.assertFalse(popupShown(world))
     test.assertEqual(250, base[2].itemID)
     test.assertEqual(5, base[2].count)
     test.assertTrue(base[2].allowExtras)
@@ -643,21 +763,29 @@ test.test("dropping onto a row replaces its item in place, with an Undo notice",
     test.assertEqual("DIALOG", world.editor.notice.strata)
 
     drop(world, world.editor.rows[3].iconButton, 350)
+    click(world.editor.dropPopup.replace)
     test.assertEqual(350, base[3].itemID)
     test.assertEqual("limit", base[3].mode)
 end)
 
-test.test("a replace that would make a duplicate is refused with a message", function()
+test.test("dropping an item already on the list opens no popup: its row flashes", function()
     local base = { carry(100, 20), carry(200, 5) }
     local world = newWorld(base)
     openEditor(world)
 
     drop(world, world.editor.rows[1], 200)
 
+    test.assertFalse(popupShown(world))
+    test.assertEqual(2, #base)
     test.assertEqual(100, base[1].itemID)
     test.assertEqual(200, base[2].itemID)
-    test.assertContains(texts(world), "Already on your Base loadout")
+    test.assertContains(texts(world), "Already on this list.")
+    test.assertEqual(200, world.editor.highlighted, "the existing row is picked out")
     test.assertFalse(world.editor.notice:IsShown())
+
+    drop(world, world.editor.rows[1], 100)
+    test.assertFalse(popupShown(world), "a row's own item is already there too")
+    test.assertEqual(100, world.editor.highlighted)
 end)
 
 test.test("Undo after a replace restores the row; the notice then goes", function()
@@ -666,6 +794,7 @@ test.test("Undo after a replace restores the row; the notice then goes", functio
     openEditor(world)
 
     drop(world, world.editor.rows[1], 150)
+    click(world.editor.dropPopup.replace)
     local undo = world.editor.notice.undo
     undo.scripts.OnClick(undo, "LeftButton")
 
@@ -830,4 +959,78 @@ test.test("Still need rows show the bank hint, with its age on hover; never befo
     test.assertEqual("(3 in bank)", world.kitCheck.rows[2].bank.text.text, "short of the 8 needed")
     test.assertEqual("Bank seen 1 h ago", world.kitCheck.rows[1].bank.age)
     test.assertEqual(addon.KitCheck.CountText(12, 20), world.kitCheck.rows[2].count.text, "the bank never counts as carried")
+end)
+
+local function tab(world, key)
+    local button = world.editor.tabs.buttons[key]
+    button.scripts.OnClick(button, "LeftButton")
+end
+
+test.test("the Base kit page switches between Universal and the character's own list", function()
+    local base, universal = { carry(100, 20) }, { carry(200, 1) }
+    local world = newWorld(base, nil, universal)
+    openEditor(world)
+
+    test.assertTrue(world.editor.tabs:IsVisible())
+    test.assertEqual("Universal", world.editor.tabs.buttons.universal.label.text)
+    test.assertEqual("Aria", world.editor.tabs.buttons.character.label.text)
+    test.assertTrue(world.editor.tabs.buttons.character.fill:IsShown(), "the character's tab is first chosen")
+    test.assertEqual("Morning Glory Dew", world.editor.rows[1].name.text)
+
+    tab(world, "universal")
+    test.assertTrue(world.editor.tabs.buttons.universal.fill:IsShown())
+    test.assertFalse(world.editor.tabs.buttons.character.fill:IsShown())
+    test.assertEqual("Major Healing Potion", world.editor.rows[1].name.text)
+    test.assertTrue(world.editor.rows[2] == nil or not world.editor.rows[2]:IsShown())
+
+    typeIn(world, "300")
+    test.assertEqual(2, #universal, "adds go to Universal")
+    test.assertEqual(300, universal[2].itemID)
+    test.assertEqual(1, #base)
+
+    tab(world, "character")
+    test.assertEqual("Morning Glory Dew", world.editor.rows[1].name.text)
+end)
+
+test.test("the Universal tab is the full list editor: counts, modes, Undo and Clear", function()
+    local universal = { carry(100, 2), carry(200, 1) }
+    local world = newWorld({}, nil, universal)
+    openEditor(world)
+    tab(world, "universal")
+
+    world.editor.rows[1].countBox:SetFocus()
+    world.editor.rows[1].countBox:SetText("5")
+    world.editor.rows[1].countBox:ClearFocus()
+    test.assertEqual(5, universal[1].count)
+    world.editor.rows[2].scripts.OnMouseUp(world.editor.rows[2], "RightButton")
+    test.assertEqual("Move to Limit", world.editor.menu.items[2].label.text)
+    world.editor.menu.items[2].scripts.OnClick(world.editor.menu.items[2])
+    test.assertEqual("limit", universal[2].mode)
+
+    world.editor.moreButton.scripts.OnClick(world.editor.moreButton)
+    test.assertEqual("Clear Universal list…", world.editor.menu.items[1].label.text)
+    world.editor.menu.items[1].scripts.OnClick(world.editor.menu.items[1])
+    world.editor.confirm.clear.scripts.OnClick(world.editor.confirm.clear)
+    test.assertEqual(0, #universal)
+    test.assertEqual("Cleared the Universal list", world.editor.notice.text.text)
+    world.editor.notice.undo.scripts.OnClick(world.editor.notice.undo, "LeftButton")
+    test.assertEqual(2, #universal)
+end)
+
+test.test("Universal items show on the Kit check like the character's own", function()
+    local world = newWorld({ carry(100, 2) }, nil, { carry(200, 3) })
+    world.state:SetCounts({ [100] = 2 })
+    world.window:Show()
+
+    test.assertContains(texts(world), "STILL NEED · 1")
+    test.assertEqual("Major Healing Potion", world.kitCheck.rows[1].name.text)
+end)
+
+test.test("a Base kit with only Universal items isn't called empty", function()
+    local world = newWorld({}, nil, { carry(200, 1) })
+    world.state:SetCounts({ [200] = 1 })
+    world.window:Show()
+
+    local shown = texts(world)
+    test.assertContains(shown, "Every item on your Base loadout is on target.")
 end)

@@ -6,6 +6,8 @@ local MANIFEST_FILES = {
     "Adapters/ClientProfile.lua",
     "Adapters/Client.lua",
     "Core/CharacterKey.lua",
+    "Core/Profiles.lua",
+    "Core/Ignores.lua",
     "Core/Persistence.lua",
     "Core/Lifecycle.lua",
     "Core/LibraryCheck.lua",
@@ -15,6 +17,7 @@ local MANIFEST_FILES = {
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
+    "Core/DropResolution.lua",
     "Core/EditableList.lua",
     "Core/CarrySummary.lua",
     "Core/Library.lua",
@@ -23,12 +26,15 @@ local MANIFEST_FILES = {
     "Core/LauncherState.lua",
     "Core/AutoOpenPolicy.lua",
     "Core/Exclusions.lua",
+    "Core/StarterKit.lua",
     "Core/OutlineAllocation.lua",
     "Core/TooltipLine.lua",
     "Core/BankSnapshot.lua",
     "Core/QuoteDeck.lua",
     "Core/QuoteTiming.lua",
     "Data/Quotes.lua",
+    "Data/StarterKit_Forever.lua",
+    "Data/StarterKit_Retail.lua",
     "Adapters/Theme.lua",
     "Adapters/BagScanner.lua",
     "Adapters/ItemInfo.lua",
@@ -36,6 +42,7 @@ local MANIFEST_FILES = {
     "Adapters/KitCheck.lua",
     "Adapters/BaseEditor.lua",
     "Adapters/MyLists.lua",
+    "Adapters/MissionProfiles.lua",
     "Adapters/NewListDialog.lua",
     "Adapters/LibraryBrowser.lua",
     "Adapters/CategorySettings.lua",
@@ -238,13 +245,17 @@ local function registerBootstrapTest(variant)
         fire(world, "PLAYER_LOGIN")
 
         local database = world.environment[variant.savedVariables]
-        test.assertEqual(2, database.schemaVersion)
+        test.assertEqual(3, database.schemaVersion)
         test.assertEqual(expectedKey, addon.characterKey)
         local character = database.characters[expectedKey]
         test.assertEqual(variant.client == "Forever" and "Aria Stormwind" or "Thrall-Area52", character.displayName)
         test.assertEqual("MAGE", character.class)
         test.assertEqual(1000, character.lastSeen)
-        test.assertEqual(0, #character.baseList)
+        -- A brand-new character gets its client's starter kit.
+        local kit = addon.STARTER_KITS[variant.client == "Forever" and "forever" or "retail"]
+        test.assertEqual(#kit.character, #character.characterList)
+        test.assertEqual("Questing", addon.Profiles.Selected(character).name)
+        test.assertTrue(database.starterKit.applied)
         test.assertEqual(other, world.environment[otherName])
         test.assertEqual(nil, other.characters, "the other build's saved data is untouched")
         test.assertEqual(0, #world.messages)
@@ -292,7 +303,7 @@ test.test("a missing library is reported once and saved data still starts", func
     test.assertContains(world.messages[1], "[EDC]")
     test.assertContains(world.messages[1], "Missing libraries: LibDataBroker-1.1, LibDBIcon-1.0.")
     test.assertContains(world.messages[1], "tools/Fetch-Libraries.ps1")
-    test.assertEqual(2, world.environment.EveryDayCarryDB.schemaVersion)
+    test.assertEqual(3, world.environment.EveryDayCarryDB.schemaVersion)
 end)
 
 test.test("without LibStub every library is reported missing, without errors", function()
@@ -331,6 +342,33 @@ test.test("/edc and /everydaycarry are registered, and /edcdev for the Dev build
     local dev = loggedIn("EveryDayCarryDev_Mainline.toc", "EveryDayCarryDev")
     test.assertEqual("/edcdev", dev.environment.SLASH_EDCDEV1)
     test.assertEqual("/everydaycarrydev", dev.environment.SLASH_EDCDEV2)
+end)
+
+test.test("only the Dev build has resetkit, and it asks for confirm before resetting", function()
+    local world, addon = loggedIn()
+    test.assertEqual(nil, addon.router.commands.resetkit, "not in the release build")
+
+    local dev, devAddon = loggedIn("EveryDayCarryDev_Camelot.toc", "EveryDayCarryDev")
+    test.assertTrue(devAddon.router.commands.resetkit.hidden)
+    local database = devAddon.persistence:GetDatabase()
+    local before = database.starterKit.lists.junkCloth
+    database.lists[before].name = "Old Cloth"
+    devAddon.router:Execute("resetkit")
+    test.assertEqual("Old Cloth", database.lists[before].name, "nothing changes without confirm")
+    test.assertContains(dev.messages[#dev.messages], "resetkit confirm")
+
+    devAddon.carry.counts = { [6948] = 1 }
+    devAddon.router:Execute("resetkit confirm")
+    test.assertFalse(devAddon.Ignores.IsIgnored(database.characters["aria stormwind"], "universal", 6948),
+        "a starter item already in the bags isn't left ignored")
+    test.assertTrue(devAddon.Ignores.IsIgnored(database.characters["aria stormwind"], "universal", 279981),
+        "one not carried still waits")
+    local id, list
+    for id, list in pairs(database.lists) do
+        test.assertTrue(list.name ~= "Old Cloth", "the old starter lists are gone")
+    end
+    test.assertEqual("Cloth", database.lists[database.starterKit.lists.junkCloth].name, "and made again")
+    test.assertContains(dev.messages[#dev.messages], "Starter kit set up again")
 end)
 
 test.test("/edc toggles the window and /edc settings opens Settings", function()

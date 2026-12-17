@@ -94,9 +94,16 @@ function ListEditing.SetMode(entries, itemID, mode)
     if mode ~= "carry" and mode ~= "limit" then
         return nil, "invalid mode"
     end
+    if entries[index].mode == mode then
+        return true
+    end
     entries[index].mode = mode
     if mode == "limit" then
+        -- A row moved to Limit starts at Never; raise it from there.
         entries[index].allowExtras = false
+        entries[index].count = 0
+    elseif (entries[index].count or 0) < 1 then
+        entries[index].count = 1
     end
     return true
 end

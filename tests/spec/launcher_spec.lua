@@ -2,6 +2,8 @@ local test = require("tests.test_helper")
 local FakeFrames = require("tests.fake_frames")
 
 local addon = test.newAddon(
+    "Core/Profiles.lua",
+    "Core/Ignores.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
@@ -35,6 +37,12 @@ local function newWorld(options)
         IsResting = function()
             return rest.resting
         end,
+        -- The buffs on the player, by spell ID.
+        C_UnitAuras = {
+            GetPlayerAuraBySpellID = function(spellId)
+                return rest.auras ~= nil and rest.auras[spellId] or nil
+            end,
+        },
         -- Timers wait until a spec runs them.
         C_Timer = {
             After = function(_, callback)
@@ -62,10 +70,10 @@ local function newWorld(options)
     end
     local database = addon.Persistence.NewDatabase()
     database.characters.aria = addon.Persistence.NewCharacter("Aria")
-    database.characters.aria.baseList = options.base or {}
+    database.characters.aria.characterList = options.base or {}
     local settings = addon.SettingsModel.Create(options.saved or {})
     local state = addon.CarryState.Create({
-        base = database.characters.aria.baseList,
+        base = database.characters.aria.characterList,
         library = addon.Library.Create(database),
         characterKey = "aria",
     })
@@ -116,6 +124,51 @@ test.test("the button shows at login in a rested area, and on walking in; it hid
     setResting(world, true)
     test.assertTrue(world.button:IsShown(), "walking in or hearthing")
     test.assertEqual("PLAYER_UPDATE_RESTING", world.launcher.events[1].event)
+end)
+
+test.test("resting in a sleeping bag doesn't count: no button, no auto-open, until back in town", function()
+    local world = newWorld({ resting = true })
+    test.assertTrue(world.button:IsShown())
+    local camp = addon.LauncherButton.CAMP_AURAS[1]
+
+    -- Lying down in the bag: the game reports the buff, maybe before rest.
+    world.rest.auras = { [camp] = { name = "Resting" } }
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "UNIT_AURA", "player")
+    test.assertFalse(world.launcher.resting)
+    test.assertContains(table.concat(world.launcher:ProbeLines(), "\n"), "camping true")
+    setResting(world, true)
+    test.assertFalse(world.launcher.resting, "still camping")
+
+    -- Another unit's buffs, or one that changes nothing, are ignored.
+    local events = #world.launcher.events
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "UNIT_AURA", "target")
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "UNIT_AURA", "player")
+    test.assertEqual(events, #world.launcher.events)
+
+    -- Getting up in a town (the bag's buff goes) counts again.
+    world.rest.auras = nil
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "UNIT_AURA", "player")
+    test.assertTrue(world.launcher.resting)
+end)
+
+test.test("the sleeping bag shows by buff index on clients without GetPlayerAuraBySpellID", function()
+    local world = newWorld({ resting = true })
+    local camp = addon.LauncherButton.CAMP_AURAS[1]
+    world.environment.C_UnitAuras = {
+        GetAuraDataByIndex = function(_, index)
+            return ({ { spellId = 2481 }, { spellId = camp } })[index]
+        end,
+    }
+    test.assertTrue(world.launcher:IsCamping())
+    world.environment.C_UnitAuras = nil
+    world.environment.UnitBuff = function(_, index)
+        if index == 1 then
+            return "Resting", 133662, 0, nil, 0, 0, "player", false, false, camp
+        end
+    end
+    test.assertTrue(world.launcher:IsCamping())
+    world.environment.UnitBuff = nil
+    test.assertFalse(world.launcher:IsCamping(), "without an aura API, never camping")
 end)
 
 test.test("it listens for rest changes and loading screens", function()
@@ -233,11 +286,14 @@ test.test("the tooltip shows the counts, or Squared away", function()
     world.state:SetCounts({ [200] = 3 })
 
     world.button.scripts.OnEnter(world.button)
-    test.assertEqual("EDC – Kit check", shown[1])
+    test.assertEqual("EDC – Kit check · Custom", shown[1], "the title names the profile")
     test.assertEqual("1 short · 1 to leave behind", shown[2])
 
     world.state:SetCounts({ [100] = 2, [200] = 1 })
     test.assertEqual("Squared away", shown[2], "an open tooltip follows the bags")
+
+    world.state:SelectProfile(world.state:CreateProfile("Questing"))
+    test.assertEqual("EDC – Kit check · Questing", shown[1], "and follows a profile switch")
 end)
 
 test.test("the Button in rested areas setting hides and shows it; /edc still works", function()
@@ -344,7 +400,7 @@ end)
 test.test("the button stays until the window has grown into place; folding brings it back first", function()
     local world = newWorld({ resting = true })
     advance(world, 1)
-    test.assertEqual("DIALOG", world.button.strata, "above the window")
+    test.assertEqual("HIGH", world.button.strata, "one step above the window")
     local finish
     world.window.Animate = function(_, grow, done)
         finish = { grow = grow, done = done }

@@ -2,7 +2,8 @@ local _, addon = ...
 
 -- The My lists page of the expanded view, drawn as in the canvas (board
 -- 4b): this character's lists grouped by category, each row with its item
--- count, an on/off switch and a chevron. Clicking a row opens the list in
+-- count and a chevron. It manages lists only: which are on is set by the
+-- Mission Profiles. Clicking a row opens the list in
 -- the same editor as the base list, with ‹ back to the overview. "New list"
 -- opens the New list dialog; "Add existing" opens the library browser.
 -- Right-clicking a row opens its menu: Rename, Change category (both apply
@@ -14,7 +15,9 @@ local MyLists = {
     ROW_GAP = 4,
     GROUP_HEADING = 24,
     GROUP_GAP = 10,
-    HINT = "Click a list to edit its items. Right-click to rename it, move it or stop using it.",
+    HINT = "Click a list to edit its items. Right-click for more list options.",
+    HELP = "The lists this character uses on top of its Base loadout.\n\n"
+        .. "Turn them on and off with a Mission profile.",
     MENU_WIDTH = 220,
     MENU_ROW = 26,
     MENU_PAD = 6,
@@ -58,6 +61,9 @@ function MyLists.Create(options)
         target = function()
             return view:EditingList()
         end,
+        listId = function()
+            return view.editing
+        end,
         title = function()
             local list = view.editing and view.state:List(view.editing)
             return list and list.name or ""
@@ -67,7 +73,7 @@ function MyLists.Create(options)
             if list == nil then
                 return ""
             end
-            return view:CategoryName(list) .. " · " .. (view.state:IsActive(view.editing) and "on" or "off")
+            return view:CategoryName(list)
         end,
         label = function()
             local list = view.editing and view.state:List(view.editing)
@@ -87,7 +93,7 @@ function MyLists.Create(options)
                 view:CopyInstead()
             end,
         },
-        -- The pencil after "Raid · on": pick the list's category.
+        -- The pencil after "Raid": pick the list's category.
         subtitleMenu = function()
             return view:CategoryActions(view.editing)
         end,
@@ -149,8 +155,10 @@ function View:BuildOverview(page)
 
     self.heading = Theme.Text(overview, "My lists", "semibold", 17, "text")
     self.heading:SetPoint("TOPLEFT", overview, "TOPLEFT", 20, -18)
+    self.help = Theme.HelpButton(self:CreateFrame("Button", overview), self.environment, "My lists", MyLists.HELP)
+    self.help:SetPoint("LEFT", self.heading, "RIGHT", 6, 0)
     self.count = Theme.Text(overview, "", "regular", 12, "label")
-    self.count:SetPoint("BOTTOMLEFT", self.heading, "BOTTOMRIGHT", 10, 1)
+    self.count:SetPoint("LEFT", self.help, "RIGHT", 6, 0)
     self.newButton = self:NewListButton(overview)
     self.newButton:SetPoint("TOPRIGHT", overview, "TOPRIGHT", -20, -12)
     -- "Add existing": a quiet text button beside New list.
@@ -205,15 +213,6 @@ function View:Build(parent)
     return page
 end
 
--- A switch track and knob, drawn on or off.
-local function drawSwitch(switch, on)
-    switch.on = on
-    switch.track:SetVertexColor(Theme.Color(on and "switchOn" or "raised"))
-    switch.knob:SetVertexColor(Theme.Color(on and "text" or "faint"))
-    switch.knob:ClearAllPoints()
-    switch.knob:SetPoint("LEFT", switch, "LEFT", on and 17 or 3, 0)
-end
-
 function View:Row(index)
     local row = self.rows[index]
     if row ~= nil then
@@ -242,19 +241,6 @@ function View:Row(index)
         end
     end)
 
-    local switch = self:CreateFrame("Button", row)
-    switch:SetSize(32, 18)
-    switch:SetPoint("RIGHT", row.chevron, "LEFT", -10, 0)
-    switch.track = Theme.Texture(switch, "BACKGROUND", Theme.TEXTURES.pill, "raised")
-    switch.track:SetAllPoints(switch)
-    switch.knob = Theme.Texture(switch, "ARTWORK", Theme.TEXTURES.circle, "faint")
-    switch.knob:SetSize(12, 12)
-    switch:SetScript("OnClick", function()
-        if row.listId ~= nil then
-            self.state:SetActive(row.listId, not switch.on)
-        end
-    end)
-    row.switch = switch
     self.rows[index] = row
     return row
 end
@@ -282,7 +268,7 @@ function View:Refresh()
         return
     end
     local groups = self.state:Groups()
-    local total, on = 0, 0
+    local total = 0
     local y, rowIndex, headingIndex = 0, 1, 1
     local groupIndex
     for groupIndex = 1, #groups do
@@ -293,7 +279,8 @@ function View:Refresh()
         local heading = self:Heading(headingIndex)
         heading:SetText(string.upper(group.name))
         heading:ClearAllPoints()
-        heading:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -y - 6)
+        -- A subcategory's heading sits a step in, under its category's.
+        heading:SetPoint("TOPLEFT", self.list, "TOPLEFT", 12 * (group.depth or 0), -y - 6)
         heading:Show()
         headingIndex = headingIndex + 1
         y = y + MyLists.GROUP_HEADING
@@ -305,7 +292,6 @@ function View:Refresh()
             row.name:SetText(entry.list.name)
             local shared = #self.state:SharedWith(entry.id) > 0
             row.items:SetText(itemsText(#entry.list.items) .. (shared and " · shared" or ""))
-            drawSwitch(row.switch, entry.active)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -y)
             row:SetPoint("RIGHT", self.list, "RIGHT", 0, 0)
@@ -313,9 +299,6 @@ function View:Refresh()
             y = y + MyLists.ROW_HEIGHT + MyLists.ROW_GAP
             rowIndex = rowIndex + 1
             total = total + 1
-            if entry.active then
-                on = on + 1
-            end
         end
     end
     local index
@@ -331,7 +314,7 @@ function View:Refresh()
         self.count:SetText("")
     else
         self.empty:Hide()
-        self.count:SetText(on .. " of " .. total .. " on")
+        self.count:SetText(total .. (total == 1 and " list" or " lists"))
     end
     self.list.contentHeight = y
     self.list:SetHeight(math.max(1, y))
@@ -366,26 +349,45 @@ function View:ShowOverview()
     end
 end
 
--- "Delete <name>?" for the list being edited, naming every character that
--- uses it; Delete removes it from all of them and goes back to the overview.
+-- Delete list… for the list being edited, the same two steps as the
+-- Library's trash can. "Delete <name>?" takes it off this character; when
+-- other characters use it, "Delete this from <names>?" follows, and "Yes,
+-- delete from all characters" deletes it everywhere. Cancel there (or
+-- closing the window) leaves it with them, off this character. One no
+-- other character uses is deleted after the first step. Either way My
+-- lists goes back to the overview.
 function View:ConfirmDelete()
     local id = self.editing
     local list = id ~= nil and self.state:List(id) or nil
     if list == nil then
         return
     end
-    local users = self.state.library:UsedBy(id)
-    local body = "It comes out of your library. This can't be undone."
-    if #users > 1 then
-        body = "Used by " .. table.concat(users, ", ") .. ". It comes off all of them. This can't be undone."
+    local others = self.state.library:UsedBy(id, self.state.characterKey)
+    if #others == 0 then
+        self.editor:Confirm("Delete " .. list.name .. "?", "No other character uses it. This can't be undone.",
+            "Delete", function()
+                self.state:DeleteList(id)
+            end)
+        return
     end
-    self.editor:Confirm("Delete " .. list.name .. "?", body, "Delete", function()
-        self.state:DeleteList(id)
-    end)
+    self.editor:Confirm("Delete " .. list.name .. "?",
+        "It comes off " .. (self.state.characterName or "this character") .. ".", "Delete", function()
+            -- Off this character either way; the editor stays up for the
+            -- second question, then goes.
+            self.editor:Confirm("Delete this from " .. table.concat(others, ", ") .. "?",
+                "It's deleted for every character. This can't be undone.", "Yes, delete from all characters",
+                function()
+                    self.state:DeleteList(id)
+                end,
+                function()
+                    self.state:Unlink(id)
+                end)
+        end)
 end
 
 -- "Make a copy instead": the shared list being edited becomes a copy of
--- this character's own (same name, items and on/off), and the copy opens.
+-- this character's own (same name and items, checked in the same
+-- profiles), and the copy opens.
 function View:CopyInstead()
     if self.editing == nil then
         return nil
@@ -571,7 +573,8 @@ function View:SubmitRename()
     return true
 end
 
--- Every category for list `id`, Uncategorized last, the current one
+-- Every category and subcategory for list `id` in tree order
+-- ("Professions › Blacksmithing"), Uncategorized last, the current one
 -- checked: { label, action, checked } (also as [1], [2], [3] for the
 -- editor's menu). Choosing one moves the list on every character.
 function View:CategoryActions(id)
@@ -589,10 +592,10 @@ function View:CategoryActions(id)
         local checked = categoryId == current
         table.insert(actions, { label, action, checked, label = label, action = action, checked = checked })
     end
-    local categories = self.state:Categories()
+    local categories = self.state:CategoryTree()
     local index
     for index = 1, #categories do
-        add(categories[index].name, categories[index].id)
+        add(categories[index].label, categories[index].id)
     end
     add(addon.Library.UNCATEGORIZED, nil)
     return actions

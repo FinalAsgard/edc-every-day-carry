@@ -1,21 +1,26 @@
 local _, addon = ...
 
--- The List categories card on the Settings page: every category in order
--- with its list count, a pencil to rename it and a bin to delete it, and a
--- box to add one at the end. Categories are shared by every character.
--- Deleting one that holds lists asks first; its lists move to Uncategorized,
--- which isn't listed here (it can't be renamed or deleted).
+-- The List categories card on the Settings page: every category in order,
+-- each followed by its subcategories (a step in), with its list count, a
+-- pencil to rename it and a bin to delete it, and a box to add one at the
+-- end. A category's + opens a box under it to add a subcategory (one level
+-- deep). Categories are shared by every character. Deleting one that holds
+-- lists (or subcategories) asks first: a subcategory's lists move up to its
+-- category, and a category's lists, its subcategories' included, move to
+-- Uncategorized, which isn't listed here (it can't be renamed or deleted).
 local Theme = addon.Theme
 
 local CategorySettings = {
     LABEL = "List categories",
-    HINT = "Shared by every character. Deleting one moves its lists to Uncategorized.",
+    HINT = "Shared by every character. + adds a subcategory under a category.",
     ROW_HEIGHT = 30,
     TOP = 56,
+    INDENT = 18,
     PROBLEMS = {
         ["empty name"] = "Give the category a name.",
         ["too long"] = "Keep it to 24 letters.",
         taken = "There's already a category called that.",
+        ["too deep"] = "Subcategories can't have their own.",
     },
 }
 addon.CategorySettings = CategorySettings
@@ -98,6 +103,22 @@ function View:Build(parent, width, overlay)
     rename:Hide()
     self.renameBox = rename
 
+    -- The new-subcategory box, moved under the category it's for.
+    local sub = nameBox(self, card)
+    sub:SetScript("OnEnterPressed", function()
+        self:SubmitSubcategory()
+    end)
+    sub:SetScript("OnEscapePressed", function()
+        self:CancelSubcategory()
+    end)
+    sub:SetScript("OnTextChanged", function()
+        self:Problem("")
+    end)
+    sub.placeholder = Theme.Text(sub, "New subcategory", "regular", 12, "faint")
+    sub.placeholder:SetPoint("LEFT", sub, "LEFT", 8, 0)
+    sub:Hide()
+    self.subBox = sub
+
     -- Add: a box and a button at the bottom.
     local add = nameBox(self, card)
     add:SetScript("OnEnterPressed", function()
@@ -152,8 +173,16 @@ function View:Row(index)
             self:StartRename(row.categoryId)
         end
     end)
+    -- + Add a subcategory (top-level categories only).
+    row.addSub = iconButton(self, row, Theme.TEXTURES.plus)
+    row.addSub:SetPoint("RIGHT", row.rename, "LEFT", -2, 0)
+    row.addSub:SetScript("OnClick", function()
+        if row.categoryId ~= nil then
+            self:StartSubcategory(row.categoryId)
+        end
+    end)
     row.count = Theme.Text(row, "", "regular", 11, "label")
-    row.count:SetPoint("RIGHT", row.rename, "LEFT", -8, 0)
+    row.count:SetPoint("RIGHT", row.addSub, "LEFT", -8, 0)
     self.rows[index] = row
     return row
 end
@@ -166,7 +195,11 @@ function View:Refresh()
     if self.card == nil then
         return
     end
-    local categories = self.state:Categories()
+    local categories = self.state:CategoryTree()
+    if self.addingUnder ~= nil and self.state.library:Category(self.addingUnder) == nil then
+        self:CancelSubcategory()
+        return
+    end
     local y = CategorySettings.TOP
     local index
     for index = 1, #categories do
@@ -175,8 +208,14 @@ function View:Refresh()
         row.categoryId = category.id
         row.name:SetText(category.name)
         row.count:SetText(listsText(self.state:CategoryCount(category.id)))
+        if category.depth == 0 then
+            row.addSub:Show()
+        else
+            row.addSub:Hide()
+        end
+        local indent = CategorySettings.INDENT * category.depth
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", self.card, "TOPLEFT", 16, -y)
+        row:SetPoint("TOPLEFT", self.card, "TOPLEFT", 16 + indent, -y)
         row:SetPoint("RIGHT", self.card, "RIGHT", -16, 0)
         row:Show()
         if self.renaming == category.id then
@@ -189,6 +228,17 @@ function View:Refresh()
             row.name:Show()
         end
         y = y + CategorySettings.ROW_HEIGHT
+        -- The new-subcategory box goes after the category's last
+        -- subcategory.
+        local nextCategory = categories[index + 1]
+        local parentId = category.parentId or category.id
+        if self.addingUnder == parentId and (nextCategory == nil or nextCategory.parentId ~= parentId) then
+            self.subBox:ClearAllPoints()
+            self.subBox:SetPoint("TOPLEFT", self.card, "TOPLEFT", 16 + CategorySettings.INDENT - 8, -y - 3)
+            self.subBox:SetPoint("RIGHT", self.card, "RIGHT", -16, 0)
+            self.subBox:Show()
+            y = y + CategorySettings.ROW_HEIGHT
+        end
     end
     for index = #categories + 1, #self.rows do
         self.rows[index].categoryId = nil
@@ -219,12 +269,53 @@ function View:Refresh()
 end
 
 function View:ShowPlaceholder()
-    local text = self.addBox:GetText()
-    if text == nil or text == "" then
-        self.addBox.placeholder:Show()
-    else
-        self.addBox.placeholder:Hide()
+    local boxes = { self.addBox, self.subBox }
+    local index
+    for index = 1, #boxes do
+        local text = boxes[index]:GetText()
+        if text == nil or text == "" then
+            boxes[index].placeholder:Show()
+        else
+            boxes[index].placeholder:Hide()
+        end
     end
+end
+
+-- + on a category: a box under it for a subcategory's name.
+function View:StartSubcategory(parentId)
+    if self.state.library:Category(parentId) == nil then
+        return
+    end
+    self:CancelRename()
+    self.addingUnder = parentId
+    self.subBox:SetText("")
+    self:Problem("")
+    self:Refresh()
+    self.subBox:SetFocus()
+end
+
+function View:SubmitSubcategory()
+    if self.addingUnder == nil then
+        return nil
+    end
+    local id, reason = self.state:AddSubcategory(self.addingUnder, self.subBox:GetText() or "")
+    if id == nil then
+        self:Problem(CategorySettings.ProblemText(reason))
+        return nil
+    end
+    self:CancelSubcategory()
+    return id
+end
+
+function View:CancelSubcategory()
+    self.addingUnder = nil
+    if self.subBox ~= nil then
+        self.subBox:SetText("")
+        self.subBox:ClearFocus()
+        self.subBox:Hide()
+    end
+    self:Problem("")
+    self:Refresh()
 end
 
 function View:Problem(text)
@@ -253,6 +344,11 @@ function View:StartRename(id)
     local category = self.state.library:Category(id)
     if category == nil then
         return
+    end
+    if self.addingUnder ~= nil then
+        self.addingUnder = nil
+        self.subBox:ClearFocus()
+        self.subBox:Hide()
     end
     self.renaming = id
     self.renameBox:SetText(category.name)
@@ -284,14 +380,18 @@ function View:CancelRename()
     self:Refresh()
 end
 
--- Delete: at once when empty; otherwise asks, saying where the lists go.
+-- Delete: at once when empty; otherwise asks, saying where the lists go
+-- (a subcategory's up to its category, a category's to Uncategorized) and
+-- that a category's subcategories go too.
 function View:Delete(id)
-    local category = self.state.library:Category(id)
+    local library = self.state.library
+    local category = library:Category(id)
     if category == nil then
         return
     end
     local count = self.state:CategoryCount(id)
-    if count == 0 then
+    local subs = category.parentId == nil and #library:Subcategories(id) or 0
+    if count == 0 and subs == 0 then
         self.state:DeleteCategory(id)
         return
     end
@@ -300,8 +400,19 @@ function View:Delete(id)
     end
     self.confirm.categoryId = id
     self.confirm.title:SetText("Delete " .. category.name .. "?")
-    self.confirm.body:SetText((count == 1 and "Its list moves" or ("Its " .. count .. " lists move"))
-        .. " to Uncategorized, on every character.")
+    local body
+    if category.parentId ~= nil then
+        local parent = library:Category(category.parentId)
+        body = (count == 1 and "Its list moves" or ("Its " .. count .. " lists move"))
+            .. " up to " .. (parent and parent.name or "its category") .. ", on every character."
+    else
+        body = subs == 1 and "Its subcategory goes too." or (subs > 1 and ("Its " .. subs .. " subcategories go too.") or "")
+        if count > 0 then
+            body = (count == 1 and "Its list moves" or ("Its " .. count .. " lists move"))
+                .. " to Uncategorized, on every character." .. (body ~= "" and (" " .. body) or "")
+        end
+    end
+    self.confirm.body:SetText(body)
     self.confirm:Show()
 end
 

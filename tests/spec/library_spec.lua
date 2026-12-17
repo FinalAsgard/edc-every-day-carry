@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Persistence.lua", "Core/Library.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/Persistence.lua", "Core/Library.lua")
 
 local function newLibrary(keys)
     local database = addon.Persistence.NewDatabase()
@@ -80,24 +80,24 @@ test.test("link refuses an unknown list or character", function()
     test.assertEqual("unknown character", select(2, library:Link("nobody", id)))
 end)
 
-test.test("setActive needs a link, and each character has its own state", function()
+test.test("checking a list needs a link, and each character has its own profiles", function()
     local library = newLibrary({ "aria", "bryn" })
     local id = library:CreateList("Molten Core", "aria", "cat3")
 
-    test.assertEqual("not linked", select(2, library:SetActive("bryn", id, true)))
-    test.assertTrue(library:SetActive("aria", id, true))
+    test.assertEqual("not linked", select(2, addon.Profiles.SetChecked(library:Character("bryn"), "custom", id, true)))
+    test.assertTrue(addon.Profiles.SetChecked(library:Character("aria"), "custom", id, true))
     library:Link("bryn", id)
 
     test.assertTrue(library:IsActive("aria", id))
     test.assertFalse(library:IsActive("bryn", id), "switching on for one character leaves the other off")
-    test.assertTrue(library:SetActive("aria", id, false))
+    test.assertTrue(addon.Profiles.SetChecked(library:Character("aria"), "custom", id, false))
     test.assertFalse(library:IsActive("aria", id))
 end)
 
-test.test("the active state is saved with the character and stays until switched off", function()
+test.test("a checked list is saved with the character and stays on until unchecked", function()
     local library, database = newLibrary()
     local id = library:CreateList("Healer", "aria", "cat1")
-    library:SetActive("aria", id, true)
+    addon.Profiles.SetChecked(library:Character("aria"), "custom", id, true)
 
     local reloaded = addon.Library.Create(addon.Persistence.Repair(database))
 
@@ -110,8 +110,8 @@ test.test("linked lists sort by name, and Active holds only the ones on", functi
     local tank = library:CreateList("tank", "aria", "cat1")
     local healer = library:CreateList("Healer", "aria", "cat1")
     library:CreateList("Fishing", "aria", "cat4")
-    library:SetActive("aria", tank, true)
-    library:SetActive("aria", healer, true)
+    addon.Profiles.SetChecked(library:Character("aria"), "custom", tank, true)
+    addon.Profiles.SetChecked(library:Character("aria"), "custom", healer, true)
 
     local linked = library:Linked("aria")
     test.assertEqual("Fishing,Healer,tank", linked[1].list.name .. "," .. linked[2].list.name .. "," .. linked[3].list.name)
@@ -126,7 +126,7 @@ test.test("groups follow the category order, skip empty ones, and put Uncategori
     local healer = library:CreateList("Healer", "aria", "cat1")
     library:CreateList("Odds", "aria", nil)
     library:CreateList("Fishing", "aria", "cat4")
-    library:SetActive("aria", healer, true)
+    addon.Profiles.SetChecked(library:Character("aria"), "custom", healer, true)
     database.lists[library:CreateList("Gone", "aria", "cat5")].categoryId = "cat99"
 
     local groups = library:Groups("aria")
@@ -264,13 +264,13 @@ test.test("unlink stops one character using a list, clears its state, and leaves
     local library, database = newLibrary({ "aria", "bryn" })
     local id = library:CreateList("Molten Core", "aria", "cat3")
     library:Link("bryn", id)
-    library:SetActive("aria", id, true)
-    library:SetActive("bryn", id, true)
+    addon.Profiles.SetChecked(library:Character("aria"), "custom", id, true)
+    addon.Profiles.SetChecked(library:Character("bryn"), "custom", id, true)
 
     test.assertTrue(library:Unlink("aria", id))
 
     test.assertFalse(library:IsLinked("aria", id))
-    test.assertEqual(nil, database.characters.aria.activeLists[id])
+    test.assertEqual(nil, database.characters.aria.profiles[1].lists[id])
     test.assertTrue(library:IsActive("bryn", id), "the other character keeps it, on")
     test.assertEqual("not linked", select(2, library:Unlink("aria", id)))
     library:Unlink("bryn", id)
@@ -283,7 +283,7 @@ test.test("delete removes a list everywhere and returns who used it", function()
     database.characters.bryn.displayName = "Bryn"
     local id = library:CreateList("Molten Core", "aria", "cat3")
     library:Link("bryn", id)
-    library:SetActive("bryn", id, true)
+    addon.Profiles.SetChecked(library:Character("bryn"), "custom", id, true)
 
     local users = library:DeleteList(id)
 
@@ -291,7 +291,7 @@ test.test("delete removes a list everywhere and returns who used it", function()
     test.assertEqual(nil, database.lists[id])
     test.assertEqual(nil, database.characters.aria.linkedLists[id])
     test.assertEqual(nil, database.characters.bryn.linkedLists[id])
-    test.assertEqual(nil, database.characters.bryn.activeLists[id])
+    test.assertEqual(nil, database.characters.bryn.profiles[1].lists[id])
     test.assertEqual("unknown list", select(2, library:DeleteList(id)))
 end)
 
@@ -428,4 +428,168 @@ test.test("Uncategorized shows only while it holds lists", function()
     test.assertTrue(filters[#filters].name ~= "Uncategorized")
     test.assertEqual("Role", library:Groups("aria")[1].name)
     test.assertEqual(1, #library:Groups("aria"))
+end)
+
+test.test("the Universal list lives apart from the library: never listed, linked or deleted", function()
+    local library, database = newLibrary({ "aria" })
+    table.insert(database.universalList, { itemID = 5, mode = "carry", count = 1, allowExtras = false, anyRank = false })
+
+    test.assertEqual(0, #library:All(), "the library browser doesn't show it")
+    test.assertEqual(0, #library:Groups("aria"), "My lists doesn't show it")
+    test.assertEqual(nil, library:Get("universalList"))
+    test.assertEqual(nil, (library:Link("aria", "universalList")))
+    test.assertEqual(nil, (library:DeleteList("universalList")))
+    test.assertEqual(1, #database.universalList)
+end)
+
+-- "id>parent:name" (or "id:name" at the top) for the tree order.
+local function treeText(library)
+    local parts = {}
+    local ordered = library:CategoryTree()
+    local index
+    for index = 1, #ordered do
+        parts[index] = string.rep("-", ordered[index].depth) .. ordered[index].label
+    end
+    return table.concat(parts, ",")
+end
+
+test.test("subcategories sit one level under a category, in tree order", function()
+    local library = newLibrary()
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    local mining = library:AddSubcategory("cat4", " Mining ")
+    library:AddSubcategory("cat1", "Healer")
+
+    test.assertEqual("cat4", library:Category(smithing).parentId)
+    test.assertEqual("Mining", library:Category(mining).name)
+    test.assertEqual("Role,-Role › Healer,Dungeon,Raid,Professions,-Professions › Blacksmithing,"
+        .. "-Professions › Mining,Other", treeText(library))
+    test.assertEqual("Professions › Blacksmithing", library:CategoryLabel(smithing))
+end)
+
+test.test("a subcategory can't have subcategories, and needs a real parent", function()
+    local library = newLibrary()
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+
+    test.assertEqual("too deep", select(2, library:AddSubcategory(smithing, "Weapons")))
+    test.assertEqual("unknown category", select(2, library:AddSubcategory("nope", "Weapons")))
+end)
+
+test.test("subcategory names are unique within their parent only", function()
+    local library = newLibrary()
+    local gear = library:AddSubcategory("cat4", "Gear")
+
+    test.assertEqual("taken", select(2, library:AddSubcategory("cat4", "gear ")))
+    test.assertTrue(library:AddSubcategory("cat3", "Gear") ~= nil, "another parent may use it")
+    test.assertTrue(library:AddSubcategory("cat4", "Raid") ~= nil, "a top-level name is fine under a parent")
+    test.assertTrue(library:AddSubcategory("cat4", "Uncategorized") ~= nil)
+    test.assertTrue(library:AddCategory("Gear") ~= nil, "and a sub's name is fine at the top")
+    local other = library:AddSubcategory("cat4", "Tools")
+    test.assertEqual("taken", select(2, library:RenameCategory(other, "GEAR")))
+    test.assertTrue(library:RenameCategory(gear, "Kit"))
+    test.assertEqual("Professions › Kit", library:CategoryLabel(gear))
+end)
+
+test.test("deleting a subcategory moves its lists up to the parent", function()
+    local library, database = newLibrary()
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    local id = library:CreateList("Forge Work", "aria", smithing)
+
+    test.assertEqual(1, library:CategoryCount("cat4"), "a category counts its subcategories' lists")
+    test.assertEqual(1, library:DeleteCategory(smithing))
+    test.assertEqual("cat4", database.lists[id].categoryId)
+    test.assertEqual(nil, library:Category(smithing))
+end)
+
+test.test("deleting a top-level category takes its subcategories, and all their lists go to Uncategorized", function()
+    local library, database = newLibrary()
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    local own = library:CreateList("Daily Carry", "aria", "cat4")
+    local sub = library:CreateList("Forge Work", "aria", smithing)
+    local other = library:CreateList("Molten Core", "aria", "cat3")
+
+    test.assertEqual(2, library:DeleteCategory("cat4"))
+    test.assertEqual(nil, database.lists[own].categoryId)
+    test.assertEqual(nil, database.lists[sub].categoryId)
+    test.assertEqual("cat3", database.lists[other].categoryId)
+    test.assertEqual(nil, library:Category(smithing))
+    test.assertEqual("Role,Dungeon,Raid,Other", treeText(library))
+end)
+
+test.test("Tree gives category › subcategory › lists, with Uncategorized last", function()
+    local library = newLibrary({ "aria", "bryn" })
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    library:CreateList("Forge Work", "aria", smithing)
+    library:CreateList("Anvil", "aria", smithing)
+    library:CreateList("Daily Carry", "aria", "cat4")
+    library:CreateList("Loose", "aria", nil)
+    library:CreateList("Bryn's", "bryn", "cat1")
+
+    local tree = library:Tree("aria")
+    test.assertEqual(6, #tree, "every category, then Uncategorized")
+    test.assertEqual("Professions", tree[4].name)
+    test.assertEqual("Daily Carry", tree[4].lists[1].list.name)
+    test.assertEqual("Blacksmithing", tree[4].children[1].name)
+    test.assertEqual("Professions › Blacksmithing", tree[4].children[1].label)
+    test.assertEqual("Anvil", tree[4].children[1].lists[1].list.name, "lists by name")
+    test.assertEqual("Forge Work", tree[4].children[1].lists[2].list.name)
+    test.assertEqual(0, #tree[1].lists, "Bryn's list isn't Aria's")
+    test.assertEqual("Uncategorized", tree[6].name)
+
+    test.assertEqual(1, #library:Tree()[1].lists, "without a character, every list")
+end)
+
+test.test("Groups show a category, then its subcategories, leaving out empty ones", function()
+    local library = newLibrary()
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    library:AddSubcategory("cat4", "Mining")
+    library:CreateList("Forge Work", "aria", smithing)
+
+    local groups = library:Groups("aria")
+    test.assertEqual(2, #groups)
+    test.assertEqual("Professions", groups[1].name)
+    test.assertEqual(0, groups[1].depth)
+    test.assertEqual(0, #groups[1].lists, "the parent heads its subcategory even with no lists of its own")
+    test.assertEqual("Blacksmithing", groups[2].name)
+    test.assertEqual(1, groups[2].depth)
+    test.assertEqual("Forge Work", groups[2].lists[1].list.name)
+end)
+
+test.test("filtering the library by a category includes its subcategories' lists", function()
+    local library = newLibrary()
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    library:CreateList("Forge Work", "aria", smithing)
+    library:CreateList("Daily Carry", "aria", "cat4")
+
+    test.assertEqual(2, #library:All("cat4"))
+    test.assertEqual(1, #library:All(smithing))
+    local filters = library:Filters()
+    test.assertEqual("Professions › Blacksmithing", filters[5].label)
+    test.assertEqual(1, filters[5].depth)
+    test.assertEqual("Professions › Blacksmithing", select(2, library:CategoryOf(library:All(smithing)[1].list)))
+end)
+
+test.test("deleting a list drops every character's ignores on it, so a reused id starts clean", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    local id = library:CreateList("Raid", "aria", "cat3")
+    library:Link("bryn", id)
+    addon.Ignores.Ignore(database.characters.aria, id, 100, 1)
+    addon.Ignores.Ignore(database.characters.bryn, id, 200, 0)
+    addon.Ignores.Ignore(database.characters.aria, "universal", 300, 0)
+
+    library:DeleteList(id)
+
+    test.assertEqual(nil, database.characters.aria.ignores[id])
+    test.assertEqual(nil, database.characters.bryn.ignores[id])
+    test.assertTrue(addon.Ignores.IsIgnored(database.characters.aria, "universal", 300), "others stay")
+    local again = library:CreateList("Fishing", "aria", "cat4")
+    test.assertEqual(id, again, "the id is reused")
+    test.assertFalse(addon.Ignores.IsIgnored(database.characters.aria, again, 100))
+end)
+
+test.test("unlinking keeps the character's ignores on the list", function()
+    local library, database = newLibrary()
+    local id = library:CreateList("Raid", "aria", "cat3")
+    addon.Ignores.Ignore(database.characters.aria, id, 100, 1)
+    library:Unlink("aria", id)
+    test.assertTrue(addon.Ignores.IsIgnored(database.characters.aria, id, 100))
 end)

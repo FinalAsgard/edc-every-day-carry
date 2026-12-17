@@ -1,15 +1,20 @@
 local _, addon = ...
 
--- The compact view, drawn as in the canvas: the header shows Base (always
--- on) and one Lists chip (a count badge, gray at 0 and gold at 1+, with the
--- active list names beside it), then Still need and Leave behind, or
--- Squared away. The chip opens a dropdown of this character's lists under
--- category headings, each with a checkbox, ending with "New list…". It
--- only switches lists on and off and starts new ones; renaming, deleting
--- and stopping using a list happen on My lists. It
--- redraws when the carry state changes (edits, bag changes, lists switched
--- on or off, an item's data arriving), and tells the window its height so
--- the window fits it.
+-- The compact view, drawn as in the canvas: the header shows the Mission
+-- Profile picker, and on Custom a Lists chip (a count badge, gray at 0 and
+-- gold at 1+), then Still need and Leave behind, or Squared away. The
+-- picker opens a dropdown of this character's profiles; picking one sets
+-- which lists are on. The Lists chip opens a dropdown of this character's
+-- lists under category headings, each with a checkbox that edits Custom,
+-- ending with "New list…". Profiles are set up on the Mission profiles
+-- page; renaming, deleting and stopping using a list happen on My lists. It
+-- Right-clicking a Still need or Leave behind row offers "Ignore on this
+-- character" on the list that decided it. While anything is ignored, a dim "Ignoring N items" line sits
+-- under the items; clicking it shows the ignored items, each with an ×
+-- that stops ignoring it. It
+-- redraws when the carry state changes (edits, bag changes, a profile
+-- picked, lists checked, an item's data arriving), and tells the window
+-- its height so the window fits it.
 local Theme = addon.Theme
 
 local KitCheck = {
@@ -18,17 +23,32 @@ local KitCheck = {
     ROW_GAP = 6,
     SQUARED_HEIGHT = 230,
     LISTS_CHIP_WIDTH = 84,
+    PROFILE_WIDTH = 210,
     MENU_WIDTH = 260,
     MENU_ROW = 32,
     MENU_HEADING = 24,
     PLACE_HEADING = "DON'T OPEN HERE BY ITSELF",
     FOOTER_HEIGHT = 48,
+    IGNORED_LINE = 26,
+    IGNORED_ROW = 28,
+    IGNORE = "Ignore on this character",
+    UNIVERSAL_NOTE = "New: a Universal list that every character shares, always on. It's on the Base loadout page.",
+    NOTE_HEIGHT = 52,
     MOVING_OUT = "Moving out",
 }
 addon.KitCheck = KitCheck
 
 local View = {}
 View.__index = View
+
+local function drawCheckbox(box, on)
+    box.fill:SetVertexColor(Theme.Color(on and "soft" or "input"))
+    if on then
+        box.check:Show()
+    else
+        box.check:Hide()
+    end
+end
 
 -- options: environment, state (CarryState), itemInfo (ItemInfo),
 -- onNewList (function: open the New list dialog), exclusions (Exclusions
@@ -62,19 +82,9 @@ function View:CreateFrame(frameType, parent)
     return self.environment.CreateFrame(frameType, nil, parent)
 end
 
--- The "Base" chip: always on, so it carries a lock.
+-- The profile picker front and center, then the Lists chip (Custom only).
 function View:BuildChips(page)
-    local chip = self:CreateFrame("Frame", page)
-    chip:SetSize(64, 26)
-    chip:SetPoint("TOPLEFT", page, "TOPLEFT", 16, 0)
-    Theme.Fill(chip, "raised")
-    Theme.Border(chip, "border")
-    local lock = Theme.Texture(chip, "ARTWORK", Theme.TEXTURES.lock, "muted")
-    lock:SetSize(11, 11)
-    lock:SetPoint("LEFT", chip, "LEFT", 10, 0)
-    local label = Theme.Text(chip, addon.CarryState.BASE, "semibold", 12, "text")
-    label:SetPoint("LEFT", lock, "RIGHT", 6, 0)
-    self.baseChip = chip
+    self:BuildProfilePicker(page)
     self:BuildListsChip(page)
     local divider = Theme.Texture(page, "BORDER", nil, "divider")
     divider:SetHeight(1)
@@ -82,11 +92,146 @@ function View:BuildChips(page)
     divider:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, -KitCheck.CHIPS_HEIGHT)
 end
 
--- "Lists", a count badge and a chevron; then the active names, muted.
+-- The selected profile's name and a chevron.
+function View:BuildProfilePicker(page)
+    local picker = self:CreateFrame("Button", page)
+    picker:SetSize(KitCheck.PROFILE_WIDTH, 26)
+    picker:SetPoint("TOPLEFT", page, "TOPLEFT", 16, 0)
+    Theme.Fill(picker, "raised")
+    Theme.Border(picker, "border")
+    -- "Mission:" then the picked profile's name.
+    picker.prefix = Theme.Text(picker, "Mission:", "regular", 12, "label")
+    picker.prefix:SetPoint("LEFT", picker, "LEFT", 10, 0)
+    picker.label = Theme.Text(picker, "", "semibold", 12, "text")
+    picker.label:SetPoint("LEFT", picker.prefix, "RIGHT", 5, 0)
+    picker.label:SetPoint("RIGHT", picker, "RIGHT", -24, 0)
+    picker.label:SetJustifyH("LEFT")
+    picker.label:SetWordWrap(false)
+    local chevron = Theme.Texture(picker, "ARTWORK", Theme.TEXTURES.chevron, "label")
+    chevron:SetSize(10, 10)
+    chevron:SetPoint("RIGHT", picker, "RIGHT", -8, 0)
+    picker:SetScript("OnClick", function()
+        self:ToggleProfileMenu()
+    end)
+    self.profilePicker = picker
+end
+
+-- The profile dropdown: one row per profile, Custom always last. Only one
+-- is picked at a time, so there are no checkboxes: the picked one is
+-- filled; clicking a name picks it and closes the dropdown.
+function View:BuildProfileMenu()
+    local catcher = self:CreateFrame("Button", self.environment.UIParent)
+    catcher:SetAllPoints(self.environment.UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:CloseProfileMenu()
+    end)
+    catcher:Hide()
+    local menu = self:CreateFrame("Frame", catcher)
+    menu:SetWidth(KitCheck.MENU_WIDTH)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:EnableMouse(true)
+    menu:EnableKeyboard(true)
+    menu:SetScript("OnKeyDown", function(_, key)
+        if key == "ESCAPE" then
+            self:CloseProfileMenu()
+        end
+    end)
+    Theme.Fill(menu, "menu")
+    Theme.Border(menu, "iconEdge")
+    menu.items = {}
+    self.profileMenu, self.profileCatcher = menu, catcher
+end
+
+function View:FillProfileMenu()
+    local menu = self.profileMenu
+    local profiles = {}
+    local custom
+    local all = self.state:Profiles()
+    local position
+    for position = 1, #all do
+        if all[position].custom then
+            custom = all[position]
+        else
+            table.insert(profiles, all[position])
+        end
+    end
+    if custom ~= nil then
+        table.insert(profiles, custom)
+    end
+    local y = 6
+    local index
+    for index = 1, #profiles do
+        local profile = profiles[index]
+        local item = menu.items[index]
+        if item == nil then
+            item = self:MenuButton(menu)
+            item.box:Hide()
+            item.label:ClearAllPoints()
+            item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
+            item:SetScript("OnLeave", function()
+                if not item.picked then
+                    item.fill:Hide()
+                end
+            end)
+            item:SetScript("OnClick", function()
+                if item.profileId ~= nil then
+                    self:CloseProfileMenu()
+                    self.state:SelectProfile(item.profileId)
+                end
+            end)
+            menu.items[index] = item
+        end
+        item.profileId = profile.id
+        item.picked = profile.selected == true
+        item.label:SetText(profile.name)
+        item.items:SetText("")
+        if item.picked then
+            item.fill:Show()
+            Theme.Font(item.label, "semibold", 12, "text")
+        else
+            item.fill:Hide()
+            Theme.Font(item.label, "regular", 12, "soft")
+        end
+        item:ClearAllPoints()
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
+        item:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
+        item:Show()
+        y = y + KitCheck.MENU_ROW
+    end
+    for index = #profiles + 1, #menu.items do
+        menu.items[index].profileId = nil
+        menu.items[index]:Hide()
+    end
+    menu:SetHeight(y + 6)
+end
+
+function View:ToggleProfileMenu()
+    if self.profileMenu ~= nil and self.profileCatcher:IsShown() then
+        self:CloseProfileMenu()
+        return
+    end
+    if self.profileMenu == nil then
+        self:BuildProfileMenu()
+    end
+    self:FillProfileMenu()
+    self.profileMenu:ClearAllPoints()
+    self.profileMenu:SetPoint("TOPLEFT", self.profilePicker, "BOTTOMLEFT", 0, -4)
+    self.profileCatcher:Show()
+end
+
+function View:CloseProfileMenu()
+    if self.profileCatcher ~= nil then
+        self.profileCatcher:Hide()
+    end
+end
+
+-- "Lists", a count badge and a chevron: Custom's lists, picked one by one.
 function View:BuildListsChip(page)
     local chip = self:CreateFrame("Button", page)
     chip:SetSize(KitCheck.LISTS_CHIP_WIDTH, 26)
-    chip:SetPoint("LEFT", self.baseChip, "RIGHT", 6, 0)
+    chip:SetPoint("LEFT", self.profilePicker, "RIGHT", 6, 0)
     Theme.Fill(chip, "surface")
     Theme.Border(chip, "border")
     chip.label = Theme.Text(chip, "Lists", "regular", 12, "text")
@@ -105,19 +250,25 @@ function View:BuildListsChip(page)
         self:ToggleListsMenu()
     end)
     self.listsChip = chip
-
-    self.activeNames = Theme.Text(page, "", "regular", 11, "label")
-    self.activeNames:SetPoint("LEFT", chip, "RIGHT", 8, 0)
-    self.activeNames:SetPoint("RIGHT", page, "RIGHT", self.exclusions ~= nil and -44 or -16, 0)
     if self.exclusions ~= nil then
         self:BuildPlaceButton(page)
     end
-    self.activeNames:SetJustifyH("LEFT")
-    self.activeNames:SetWordWrap(false)
 end
 
--- The badge and names for the lists switched on.
+-- The picker's profile name; on Custom, the Lists chip and its badge for
+-- the lists checked.
 function View:RefreshChips()
+    local profile = self.state:SelectedProfile()
+    self.profilePicker.label:SetText(profile ~= nil and profile.name or addon.Profiles.CUSTOM_NAME)
+    if self.profileMenu ~= nil and self.profileCatcher:IsShown() then
+        self:FillProfileMenu()
+    end
+    if profile ~= nil and not self.state:IsCustomSelected() then
+        self.listsChip:Hide()
+        self:CloseListsMenu()
+        return
+    end
+    self.listsChip:Show()
     local names = self.state:ActiveNames()
     local badge = self.listsChip.badge
     badge.count:SetText(tostring(#names))
@@ -128,14 +279,13 @@ function View:RefreshChips()
         badge.fill:SetVertexColor(Theme.Color("raised"))
         badge.count:SetTextColor(Theme.Color("label"))
     end
-    self.activeNames:SetText(table.concat(names, " · "))
     if self.menu ~= nil and self.menuCatcher:IsShown() then
         self:FillListsMenu()
     end
 end
 
 -- The Lists dropdown: under the chip, closed by clicking elsewhere or
--- Escape. Switching a list on or off keeps it open.
+-- Escape. Checking a list on or off keeps it open.
 function View:BuildListsMenu()
     local environment = self.environment
     local catcher = self:CreateFrame("Button", environment.UIParent)
@@ -200,15 +350,6 @@ function View:MenuButton(menu)
     item.items = Theme.Text(item, "", "regular", 11, "label")
     item.items:SetPoint("RIGHT", item, "RIGHT", -8, 0)
     return item
-end
-
-local function drawCheckbox(box, on)
-    box.fill:SetVertexColor(Theme.Color(on and "soft" or "input"))
-    if on then
-        box.check:Show()
-    else
-        box.check:Hide()
-    end
 end
 
 -- ⋯ at the end of the chips row: "Don't open here by itself", for this
@@ -335,6 +476,17 @@ function View:ClosePlaceMenu()
 end
 
 
+-- A category heading with a checkbox: every list under it, on or off in
+-- Custom. Mixed (some on) turns them all on.
+-- A category or subcategory heading in the Lists dropdown: just its name.
+function View:GroupHeading(menu)
+    local heading = self:CreateFrame("Frame", menu)
+    heading:SetHeight(KitCheck.MENU_HEADING)
+    heading.label = Theme.Text(heading, "", "semibold", 11, "label")
+    heading.label:SetPoint("LEFT", heading, "LEFT", 8, 0)
+    return heading
+end
+
 -- Lays the dropdown out: a heading per category, a row per list.
 function View:FillListsMenu()
     local menu = self.menu
@@ -346,12 +498,14 @@ function View:FillListsMenu()
         local group = groups[groupIndex]
         local heading = menu.headings[headingIndex]
         if heading == nil then
-            heading = Theme.Text(menu, "", "semibold", 11, "label")
+            heading = self:GroupHeading(menu)
             menu.headings[headingIndex] = heading
         end
-        heading:SetText(string.upper(group.name))
+        heading.label:SetText(string.upper(group.name))
         heading:ClearAllPoints()
-        heading:SetPoint("TOPLEFT", menu, "TOPLEFT", 14, -y - 8)
+        -- A subcategory's heading sits a step in, under its category's.
+        heading:SetPoint("TOPLEFT", menu, "TOPLEFT", 6 + 12 * (group.depth or 0), -y)
+        heading:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
         heading:Show()
         headingIndex = headingIndex + 1
         y = y + KitCheck.MENU_HEADING
@@ -363,7 +517,7 @@ function View:FillListsMenu()
                 item = self:MenuButton(menu)
                 item:SetScript("OnClick", function()
                     if item.listId ~= nil then
-                        self.state:SetActive(item.listId, not item.active)
+                        self.state:SetChecked(addon.Profiles.CUSTOM_ID, item.listId, not item.active)
                     end
                 end)
                 menu.items[itemIndex] = item
@@ -374,7 +528,8 @@ function View:FillListsMenu()
             item.items:SetText(count .. (count == 1 and " item" or " items"))
             drawCheckbox(item.box, entry.active)
             item:ClearAllPoints()
-            item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
+            -- A step in from its heading: under a subcategory, two.
+            item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6 + 12 * ((group.depth or 0) + 1), -y)
             item:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
             item:Show()
             y = y + KitCheck.MENU_ROW
@@ -430,7 +585,8 @@ end
 function View:BuildSquaredAway(page)
     local squared = self:CreateFrame("Frame", page)
     squared:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -KitCheck.CHIPS_HEIGHT)
-    squared:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
+    squared:SetPoint("RIGHT", page, "RIGHT", 0, 0)
+    squared:SetHeight(KitCheck.SQUARED_HEIGHT)
     local ring = Theme.Texture(squared, "ARTWORK", Theme.TEXTURES.ring, "gold")
     ring:SetSize(64, 64)
     ring:SetPoint("TOP", squared, "TOP", 0, -36)
@@ -480,6 +636,8 @@ function View:Build(parent)
     self:BuildChips(page)
     self:BuildSquaredAway(page)
     self:BuildNeed(page)
+    self:BuildIgnored(page)
+    self:BuildNote(page)
     if self.onMovingOut ~= nil then
         self:BuildFooter(page)
     end
@@ -515,6 +673,12 @@ function View:Row(index)
     local list = self.need.list
     row = self:CreateFrame("Button", list)
     row:SetHeight(KitCheck.ROW_HEIGHT)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    row:SetScript("OnClick", function(_, mouseButton)
+        if mouseButton == "RightButton" then
+            self:OpenRowMenu(row)
+        end
+    end)
     Theme.Fill(row, "surface")
     Theme.Border(row, "divider")
     row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -595,6 +759,7 @@ function View:Section(heading, title, items, countText, y, rowIndex)
         local row = self:Row(rowIndex)
         local name, icon = self.itemInfo:Get(item.itemID)
         row.itemID = item.itemID
+        row.sourceId = item.sourceId
         row.icon:SetTexture(icon)
         row.name:SetText(name)
         row.source:SetText(item.source or "")
@@ -634,9 +799,9 @@ function View:Refresh()
     if summary.allSet then
         need:Hide()
         self.squared:Show()
-        if #summary.activeLists > 1 then
+        if #summary.activeLists > 0 then
             self.squared.body:SetText("Every item on your active lists is on target.")
-        elseif #self.state.base == 0 then
+        elseif self.state:BaseKitEmpty() then
             self.squared.body:SetText("Your Base loadout is empty.\n✎ opens the editor to add what you always carry.")
         else
             self.squared.body:SetText("Every item on your Base loadout is on target.")
@@ -654,6 +819,7 @@ function View:Refresh()
         local index
         for index = rowIndex, #self.rows do
             self.rows[index].itemID = nil
+            self.rows[index].sourceId = nil
             self.rows[index]:Hide()
         end
         local view = math.min(y, KitCheck.MAX_HEIGHT)
@@ -664,6 +830,8 @@ function View:Refresh()
         Theme.ClampScroll(need.scroll, y, view)
         self.contentHeight = view
     end
+    self:RefreshIgnored()
+    self:RefreshNote()
     if self.onLayout ~= nil then
         self.onLayout()
     end
@@ -674,8 +842,234 @@ function View:Height()
     if self.summary == nil then
         self:Refresh()
     end
-    if self.summary == nil or self.summary.allSet then
-        return KitCheck.CHIPS_HEIGHT + KitCheck.SQUARED_HEIGHT + self:FooterHeight()
+    return self:ItemsHeight() + (self.ignoredHeight or 0) + (self.noteHeight or 0) + self:FooterHeight()
+end
+
+-- The one-time note about Universal, under the items: dismissed with ×.
+function View:BuildNote(page)
+    local note = self:CreateFrame("Frame", page)
+    note:SetHeight(KitCheck.NOTE_HEIGHT - 8)
+    Theme.Fill(note, "raised")
+    Theme.Border(note, "border")
+    note.text = Theme.Text(note, KitCheck.UNIVERSAL_NOTE, "regular", 11, "muted")
+    note.text:SetPoint("LEFT", note, "LEFT", 12, 0)
+    note.text:SetPoint("RIGHT", note, "RIGHT", -36, 0)
+    note.text:SetJustifyH("LEFT")
+    local close = self:CreateFrame("Button", note)
+    close:SetSize(22, 22)
+    close:SetPoint("RIGHT", note, "RIGHT", -8, 0)
+    close.icon = Theme.Texture(close, "ARTWORK", Theme.TEXTURES.close, "faint")
+    close.icon:SetSize(10, 10)
+    close.icon:SetPoint("CENTER", close, "CENTER", 0, 0)
+    close:SetScript("OnEnter", function()
+        close.icon:SetVertexColor(Theme.Color("text"))
+    end)
+    close:SetScript("OnLeave", function()
+        close.icon:SetVertexColor(Theme.Color("faint"))
+    end)
+    close:SetScript("OnClick", function()
+        self.state:DismissUniversalNote()
+    end)
+    note.close = close
+    note:Hide()
+    self.note = note
+end
+
+function View:RefreshNote()
+    if not self.state:UniversalNote() then
+        self.noteHeight = 0
+        self.note:Hide()
+        return
     end
-    return KitCheck.CHIPS_HEIGHT + 12 + self.contentHeight + 6 + self:FooterHeight()
+    self.note:ClearAllPoints()
+    self.note:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -(self:ItemsHeight() + (self.ignoredHeight or 0)))
+    self.note:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
+    self.note:Show()
+    self.noteHeight = KitCheck.NOTE_HEIGHT
+end
+
+-- The header and the items (or Squared away), above the ignored line.
+function View:ItemsHeight()
+    if self.summary == nil or self.summary.allSet then
+        return KitCheck.CHIPS_HEIGHT + KitCheck.SQUARED_HEIGHT
+    end
+    return KitCheck.CHIPS_HEIGHT + 12 + self.contentHeight + 6
+end
+
+-- The row menu: "Ignore on this character", on the row's deciding list.
+function View:OpenRowMenu(row)
+    if row.itemID == nil or row.sourceId == nil or not self.state:CanIgnore(row.sourceId) then
+        return false
+    end
+    if self.rowMenu == nil then
+        local catcher = self:CreateFrame("Button", self.environment.UIParent)
+        catcher:SetAllPoints(self.environment.UIParent)
+        catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+        catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        catcher:SetScript("OnClick", function()
+            self:CloseRowMenu()
+        end)
+        catcher:Hide()
+        local menu = self:CreateFrame("Frame", catcher)
+        menu:SetSize(200, KitCheck.MENU_ROW + 8)
+        menu:SetFrameStrata("FULLSCREEN_DIALOG")
+        menu:EnableMouse(true)
+        menu:EnableKeyboard(true)
+        menu:SetScript("OnKeyDown", function(_, key)
+            if key == "ESCAPE" then
+                self:CloseRowMenu()
+            end
+        end)
+        Theme.Fill(menu, "menu")
+        Theme.Border(menu, "iconEdge")
+        local item = self:MenuButton(menu)
+        item.box:Hide()
+        item.label:ClearAllPoints()
+        item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
+        item.label:SetText(KitCheck.IGNORE)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4)
+        item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
+        item:SetScript("OnClick", function()
+            local target = self.rowMenu.target
+            self:CloseRowMenu()
+            if target ~= nil then
+                self.state:Ignore(target.listId, target.itemID)
+            end
+        end)
+        menu.ignore = item
+        self.rowMenu, self.rowCatcher = menu, catcher
+    end
+    self.rowMenu.target = { listId = row.sourceId, itemID = row.itemID }
+    self.rowMenu:ClearAllPoints()
+    self.rowMenu:SetPoint("TOPRIGHT", row, "BOTTOMRIGHT", 0, -2)
+    self.rowCatcher:Show()
+    return true
+end
+
+function View:CloseRowMenu()
+    if self.rowCatcher ~= nil then
+        self.rowCatcher:Hide()
+        self.rowMenu.target = nil
+    end
+end
+
+-- "Ignoring N items" under the items, and the ignored items it opens.
+function View:BuildIgnored(page)
+    local block = self:CreateFrame("Frame", page)
+    block:SetPoint("LEFT", page, "LEFT", 16, 0)
+    block:SetPoint("RIGHT", page, "RIGHT", -16, 0)
+    block:SetHeight(1)
+    local toggle = self:CreateFrame("Button", block)
+    toggle:SetHeight(KitCheck.IGNORED_LINE - 6)
+    toggle:SetPoint("TOPLEFT", block, "TOPLEFT", 0, 0)
+    toggle.label = Theme.Text(toggle, "", "regular", 11, "faint")
+    toggle.label:SetPoint("LEFT", toggle, "LEFT", 0, 0)
+    toggle.chevron = Theme.Texture(toggle, "ARTWORK", Theme.TEXTURES.chevron, "faint")
+    toggle.chevron:SetSize(9, 9)
+    toggle.chevron:SetPoint("LEFT", toggle.label, "RIGHT", 6, 0)
+    toggle:SetWidth(160)
+    toggle:SetScript("OnEnter", function()
+        toggle.label:SetTextColor(Theme.Color("muted"))
+    end)
+    toggle:SetScript("OnLeave", function()
+        toggle.label:SetTextColor(Theme.Color("faint"))
+    end)
+    toggle:SetScript("OnClick", function()
+        self.ignoredOpen = not self.ignoredOpen
+        self:Refresh()
+    end)
+    block.toggle = toggle
+    block.rows = {}
+    block:Hide()
+    self.ignored = block
+end
+
+function View:IgnoredRow(index)
+    local block = self.ignored
+    local row = block.rows[index]
+    if row ~= nil then
+        return row
+    end
+    row = self:CreateFrame("Frame", block)
+    row:SetHeight(KitCheck.IGNORED_ROW)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(20, 20)
+    row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+    row:SetAlpha(0.7)
+    row.name = Theme.Text(row, "", "regular", 12, "muted")
+    row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
+    row.list = Theme.Text(row, "", "regular", 11, "faint")
+    row.list:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
+    local stop = self:CreateFrame("Button", row)
+    stop:SetSize(22, 22)
+    stop:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    stop.icon = Theme.Texture(stop, "ARTWORK", Theme.TEXTURES.close, "faint")
+    stop.icon:SetSize(10, 10)
+    stop.icon:SetPoint("CENTER", stop, "CENTER", 0, 0)
+    stop:SetScript("OnEnter", function()
+        stop.icon:SetVertexColor(Theme.Color("text"))
+        local tooltip = self.environment.GameTooltip
+        if type(tooltip) == "table" and type(tooltip.SetOwner) == "function" then
+            tooltip:SetOwner(stop, "ANCHOR_TOP")
+            tooltip:SetText("Stop ignoring", 1, 1, 1)
+            tooltip:Show()
+        end
+    end)
+    stop:SetScript("OnLeave", function()
+        stop.icon:SetVertexColor(Theme.Color("faint"))
+        addon.ItemTooltip.Hide(self.environment)
+    end)
+    stop:SetScript("OnClick", function()
+        if row.listId ~= nil then
+            self.state:Unignore(row.listId, row.itemID)
+        end
+    end)
+    row.stop = stop
+    block.rows[index] = row
+    return row
+end
+
+-- Lays the ignored line (and, open, its items) out under the items, and
+-- notes its height.
+function View:RefreshIgnored()
+    local block = self.ignored
+    local ignored = self.state:Ignored()
+    if #ignored == 0 then
+        self.ignoredOpen = false
+        self.ignoredHeight = 0
+        block:Hide()
+        return
+    end
+    block:ClearAllPoints()
+    block:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -self:ItemsHeight())
+    block:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
+    block.toggle.label:SetText("Ignoring " .. #ignored .. (#ignored == 1 and " item" or " items"))
+    local y = KitCheck.IGNORED_LINE
+    local index
+    for index = 1, #ignored do
+        local row = self:IgnoredRow(index)
+        if self.ignoredOpen then
+            local ignore = ignored[index]
+            local name, icon = self.itemInfo:Get(ignore.itemID)
+            row.listId, row.itemID = ignore.listId, ignore.itemID
+            row.icon:SetTexture(icon)
+            row.name:SetText(name)
+            row.list:SetText("· " .. ignore.listName)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", block, "TOPLEFT", 0, -y)
+            row:SetPoint("RIGHT", block, "RIGHT", 0, 0)
+            row:Show()
+            y = y + KitCheck.IGNORED_ROW
+        else
+            row.listId = nil
+            row:Hide()
+        end
+    end
+    for index = #ignored + 1, #block.rows do
+        block.rows[index].listId = nil
+        block.rows[index]:Hide()
+    end
+    block:SetHeight(y)
+    block:Show()
+    self.ignoredHeight = y + 4
 end
