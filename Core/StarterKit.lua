@@ -187,6 +187,71 @@ function StarterKit.ApplyCharacter(database, characterKey, kit, isNew)
     return true
 end
 
+-- What Reset would take away: the starter lists still in the library, and
+-- the characters with a profile named like one of the kit's. Returns
+-- { lists = { name, ... }, profiles = count }.
+function StarterKit.ResetPreview(database, kit)
+    local preview = { lists = {}, profiles = 0 }
+    local key, id
+    for key, id in pairs(state(database).lists) do
+        if database.lists[id] ~= nil then
+            table.insert(preview.lists, database.lists[id].name)
+        end
+    end
+    table.sort(preview.lists)
+    local names = {}
+    local index
+    for index = 1, #(kit and kit.profiles or {}) do
+        names[string.lower(kit.profiles[index].name)] = true
+    end
+    local _, character
+    for _, character in pairs(database.characters) do
+        for index = 1, #(character.profiles or {}) do
+            if names[string.lower(character.profiles[index].name)] then
+                preview.profiles = preview.profiles + 1
+            end
+        end
+    end
+    return preview
+end
+
+-- For testing the kit (a Dev build command): takes away what it set up so
+-- the next Apply starts fresh. Deletes the starter lists (from every
+-- character) and every character's profiles named like the kit's, and
+-- forgets that the account and each character were set up. Universal rows,
+-- character lists, categories and the player's own lists stay. Returns the
+-- preview of what went.
+function StarterKit.Reset(database, kit)
+    local preview = StarterKit.ResetPreview(database, kit)
+    local library = addon.Library.Create(database)
+    local key, id
+    for key, id in pairs(state(database).lists) do
+        if database.lists[id] ~= nil then
+            library:DeleteList(id)
+        end
+    end
+    local names = {}
+    local index
+    for index = 1, #(kit and kit.profiles or {}) do
+        names[string.lower(kit.profiles[index].name)] = true
+    end
+    local _, character
+    for _, character in pairs(database.characters) do
+        for index = #(character.profiles or {}), 1, -1 do
+            local profile = character.profiles[index]
+            if names[string.lower(profile.name)] then
+                addon.Profiles.Delete(character, profile.id)
+            end
+        end
+        character.starterKit = nil
+        if type(character.notes) == "table" then
+            character.notes.universal = nil
+        end
+    end
+    database.starterKit = nil
+    return preview
+end
+
 -- The account part, then this character's.
 function StarterKit.Apply(database, characterKey, kit, isNew)
     if kit == nil then

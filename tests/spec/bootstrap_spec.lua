@@ -344,6 +344,28 @@ test.test("/edc and /everydaycarry are registered, and /edcdev for the Dev build
     test.assertEqual("/everydaycarrydev", dev.environment.SLASH_EDCDEV2)
 end)
 
+test.test("only the Dev build has resetkit, and it asks for confirm before resetting", function()
+    local world, addon = loggedIn()
+    test.assertEqual(nil, addon.router.commands.resetkit, "not in the release build")
+
+    local dev, devAddon = loggedIn("EveryDayCarryDev_Camelot.toc", "EveryDayCarryDev")
+    test.assertTrue(devAddon.router.commands.resetkit.hidden)
+    local database = devAddon.persistence:GetDatabase()
+    local before = database.starterKit.lists.junkCloth
+    database.lists[before].name = "Old Cloth"
+    devAddon.router:Execute("resetkit")
+    test.assertEqual("Old Cloth", database.lists[before].name, "nothing changes without confirm")
+    test.assertContains(dev.messages[#dev.messages], "resetkit confirm")
+
+    devAddon.router:Execute("resetkit confirm")
+    local id, list
+    for id, list in pairs(database.lists) do
+        test.assertTrue(list.name ~= "Old Cloth", "the old starter lists are gone")
+    end
+    test.assertEqual("Cloth", database.lists[database.starterKit.lists.junkCloth].name, "and made again")
+    test.assertContains(dev.messages[#dev.messages], "Starter kit set up again")
+end)
+
 test.test("/edc toggles the window and /edc settings opens Settings", function()
     local world, addon = loggedIn()
 
