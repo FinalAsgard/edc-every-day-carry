@@ -37,6 +37,12 @@ local function newWorld(options)
         IsResting = function()
             return rest.resting
         end,
+        -- The buffs on the player, by spell ID.
+        C_UnitAuras = {
+            GetPlayerAuraBySpellID = function(spellId)
+                return rest.auras ~= nil and rest.auras[spellId] or nil
+            end,
+        },
         -- Timers wait until a spec runs them.
         C_Timer = {
             After = function(_, callback)
@@ -118,6 +124,51 @@ test.test("the button shows at login in a rested area, and on walking in; it hid
     setResting(world, true)
     test.assertTrue(world.button:IsShown(), "walking in or hearthing")
     test.assertEqual("PLAYER_UPDATE_RESTING", world.launcher.events[1].event)
+end)
+
+test.test("resting in a sleeping bag doesn't count: no button, no auto-open, until back in town", function()
+    local world = newWorld({ resting = true })
+    test.assertTrue(world.button:IsShown())
+    local camp = addon.LauncherButton.CAMP_AURAS[1]
+
+    -- Lying down in the bag: the game reports the buff, maybe before rest.
+    world.rest.auras = { [camp] = { name = "Resting" } }
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "UNIT_AURA", "player")
+    test.assertFalse(world.launcher.resting)
+    test.assertContains(table.concat(world.launcher:ProbeLines(), "\n"), "camping true")
+    setResting(world, true)
+    test.assertFalse(world.launcher.resting, "still camping")
+
+    -- Another unit's buffs, or one that changes nothing, are ignored.
+    local events = #world.launcher.events
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "UNIT_AURA", "target")
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "UNIT_AURA", "player")
+    test.assertEqual(events, #world.launcher.events)
+
+    -- Getting up in a town (the bag's buff goes) counts again.
+    world.rest.auras = nil
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "UNIT_AURA", "player")
+    test.assertTrue(world.launcher.resting)
+end)
+
+test.test("the sleeping bag shows by buff index on clients without GetPlayerAuraBySpellID", function()
+    local world = newWorld({ resting = true })
+    local camp = addon.LauncherButton.CAMP_AURAS[1]
+    world.environment.C_UnitAuras = {
+        GetAuraDataByIndex = function(_, index)
+            return ({ { spellId = 2481 }, { spellId = camp } })[index]
+        end,
+    }
+    test.assertTrue(world.launcher:IsCamping())
+    world.environment.C_UnitAuras = nil
+    world.environment.UnitBuff = function(_, index)
+        if index == 1 then
+            return "Resting", 133662, 0, nil, 0, 0, "player", false, false, camp
+        end
+    end
+    test.assertTrue(world.launcher:IsCamping())
+    world.environment.UnitBuff = nil
+    test.assertFalse(world.launcher:IsCamping(), "without an aura API, never camping")
 end)
 
 test.test("it listens for rest changes and loading screens", function()

@@ -8,7 +8,8 @@ local _, addon = ...
 --
 -- It shows on entering any rested area (IsResting and PLAYER_UPDATE_RESTING,
 -- also checked at login, on reload and after a loading screen) and hides
--- when rest ends, unless the window is open. It's always there in a rested
+-- when rest ends, unless the window is open. Resting in a sleeping bag out
+-- in the wild doesn't count: there's nowhere to restock there. It's always there in a rested
 -- area, except in an excluded place, or after a right-click (until the next
 -- rest entry). While something is short or over a limit and
 -- the window is folded, a soft red halo pulses around it. It fades in and
@@ -48,6 +49,10 @@ local LauncherButton = {
     EVENTS = { "PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
         "ZONE_CHANGED_INDOORS", "PLAYER_REGEN_ENABLED" },
     AUTO_DELAY = 1,
+    -- Buffs that mean the rest is a camp in the wild, not a town or inn:
+    -- Forever's sleeping bag "Resting" (seen with /edc probe auras; an inn
+    -- doesn't give it).
+    CAMP_AURAS = { 1331671 },
     -- Best guess: a soft open sound present on both clients.
     SOUND = 839,
 }
@@ -114,7 +119,53 @@ function View:CreateFrame(frameType, parent, name)
     return self.environment.CreateFrame(frameType, name, parent)
 end
 
--- Whether the player is resting. Best guess: IsResting exists on both
+-- Whether the player is camping: one of CAMP_AURAS is on them. Asks
+-- C_UnitAuras.GetPlayerAuraBySpellID where it exists, else reads the buffs
+-- by index (C_UnitAuras or UnitBuff); without either, never camping.
+function View:IsCamping()
+    local environment = self.environment
+    local unitAuras = type(environment.C_UnitAuras) == "table" and environment.C_UnitAuras or {}
+    local wanted = {}
+    local index
+    for index = 1, #LauncherButton.CAMP_AURAS do
+        local spellId = LauncherButton.CAMP_AURAS[index]
+        wanted[spellId] = true
+        if type(unitAuras.GetPlayerAuraBySpellID) == "function" then
+            local ok, aura = pcall(unitAuras.GetPlayerAuraBySpellID, spellId)
+            if ok and aura ~= nil then
+                return true
+            end
+        end
+    end
+    if type(unitAuras.GetPlayerAuraBySpellID) == "function" then
+        return false
+    end
+    for index = 1, 40 do
+        local spellId
+        if type(unitAuras.GetAuraDataByIndex) == "function" then
+            local ok, aura = pcall(unitAuras.GetAuraDataByIndex, "player", index, "HELPFUL")
+            if not ok or type(aura) ~= "table" then
+                return false
+            end
+            spellId = aura.spellId
+        elseif type(environment.UnitBuff) == "function" then
+            local results = { pcall(environment.UnitBuff, "player", index, "HELPFUL") }
+            if not results[1] or results[2] == nil then
+                return false
+            end
+            spellId = results[11]
+        else
+            return false
+        end
+        if wanted[spellId] then
+            return true
+        end
+    end
+    return false
+end
+
+-- Whether the player is resting in a place to restock: IsResting, but not
+-- in a sleeping bag (IsCamping). Best guess: IsResting exists on both
 -- clients; without it, never resting (the button then never shows by
 -- itself, and /edc still works).
 function View:IsResting()
@@ -123,7 +174,7 @@ function View:IsResting()
         return false
     end
     local ok, resting = pcall(isResting)
-    return ok and resting == true
+    return ok and resting == true and not self:IsCamping()
 end
 
 -- Listens for rest changes and checks rest now (login and reload).
@@ -133,6 +184,12 @@ function View:Start()
         local index
         for index = 1, #LauncherButton.EVENTS do
             pcall(self.eventFrame.RegisterEvent, self.eventFrame, LauncherButton.EVENTS[index])
+        end
+        -- Lying down in (or getting up from) a sleeping bag changes a buff.
+        if type(self.eventFrame.RegisterUnitEvent) == "function" then
+            pcall(self.eventFrame.RegisterUnitEvent, self.eventFrame, "UNIT_AURA", "player")
+        else
+            pcall(self.eventFrame.RegisterEvent, self.eventFrame, "UNIT_AURA")
         end
     end
     self:UpdateRest("start")
@@ -330,8 +387,13 @@ function View:Build()
     self.button = button
 
     local events = self:CreateFrame("Frame", environment.UIParent)
-    events:SetScript("OnEvent", function(_, event)
-        if event == "PLAYER_REGEN_ENABLED" then
+    events:SetScript("OnEvent", function(_, event, unit)
+        if event == "UNIT_AURA" then
+            -- Buffs change all the time; only a sleeping bag matters here.
+            if unit == "player" and self:IsResting() ~= self.resting then
+                self:UpdateRest(event)
+            end
+        elseif event == "PLAYER_REGEN_ENABLED" then
             if self.policy.pending then
                 self:TryAutoOpen()
             end
@@ -531,7 +593,8 @@ function View:ProbeLines()
     local lines = {
         "Launcher: " .. (verdict.shown and "shown" or "hidden") .. (verdict.glow and ", glowing" or "")
             .. "; setting " .. tostring(self.settings:Get("buttonInRestedAreas"))
-            .. ", resting " .. tostring(self.resting) .. ", put away " .. tostring(self.putAway)
+            .. ", resting " .. tostring(self.resting) .. ", camping " .. tostring(self:IsCamping())
+            .. ", put away " .. tostring(self.putAway)
             .. ", window " .. (self.window:IsShown() and "open" or "folded")
             .. ", " .. short .. " short, " .. over .. " over",
     }

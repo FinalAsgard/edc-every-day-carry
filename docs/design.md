@@ -111,7 +111,7 @@ For each item, across the Universal list, the character list and every list the 
 ## Launcher button
 
 - A **round button** with the crosshair icon (gunmetal fill, accent crosshair), the same size and look as the Kit check's header icon.
-- It **appears on entering any rested area** (`IsResting()` and `PLAYER_UPDATE_RESTING`), including logging in there, and leaves when you leave rest. There is no list of cities.
+- It **appears on entering any rested area** (`IsResting()` and `PLAYER_UPDATE_RESTING`), including logging in there, and leaves when you leave rest. There is no list of cities. **Resting in a sleeping bag doesn't count**: out in the wild there's nowhere to restock, so the button stays hidden and the Kit check doesn't open by itself. EDC spots it by the bag's own "Resting" buff (Forever spell 1331671; an inn doesn't give it), checked on `UNIT_AURA` for the player. `/edc probe auras` lists the buffs, and `/edc probe rest` shows "camping".
 - **Clicking it opens the Kit check from the button.** The window is anchored so that its round header icon sits exactly where the button was, and it grows out from there. Clicking the header icon, ✕ or Escape steps down: from an expanded page (the editor or Settings) it returns to the Kit check, and from the Kit check it folds the window back into the button. ✕ and "Moving out" close the window and put the button away until the next rested area.
 - Outside rested areas, the window can still be opened with `/edc`, `/everydaycarry` or the minimap button. Folding it there just closes it.
 - It can be dragged; the window follows it. The position is saved, and "Lock button and window" pins both.
