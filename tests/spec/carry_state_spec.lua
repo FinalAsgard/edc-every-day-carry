@@ -240,7 +240,7 @@ test.test("ignoring locks when carried; a bag scan ends an unlocked ignore once 
 
     test.assertTrue(state:Ignore("universal", 100))
     test.assertTrue(state:Ignore("universal", 200))
-    test.assertEqual("character list", select(2, state:Ignore("character", 100)))
+    test.assertEqual("not linked", select(2, state:Ignore("list99", 100)))
     test.assertTrue(state:Summary().allSet, "ignored items aren't short")
     test.assertEqual(2, #state:Ignored())
     test.assertEqual("Universal", state:Ignored()[1].listName)

@@ -391,15 +391,11 @@ local function kitRow(world, name)
     error("no Kit check row " .. name)
 end
 
-test.test("a Kit check row from a shared list offers Ignore on this character; the character's own doesn't", function()
+test.test("a Kit check row offers Ignore on this character, on the list that decided it", function()
     local world = newWorld({ carry(300, 1) })
     table.insert(world.database.universalList, carry(100, 2))
     makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
     world.window:Show()
-
-    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
-    test.assertTrue(world.kitCheck.rowCatcher == nil or not world.kitCheck.rowCatcher:IsShown(),
-        "no ignores on the character's own list")
 
     click(kitRow(world, "Morning Glory Dew"), "RightButton")
     test.assertTrue(world.kitCheck.rowCatcher:IsShown())
@@ -415,6 +411,11 @@ test.test("a Kit check row from a shared list offers Ignore on this character; t
     test.assertEqual(nil, string.find(shown, "Major Healing Potion", 1, true))
     test.assertContains(shown, "Ignoring 2 items")
     test.assertTrue(world.database.characters.aria.ignores.universal[100] ~= nil)
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    click(world.kitCheck.rowMenu.ignore)
+    test.assertTrue(world.database.characters.aria.ignores.character[300] ~= nil, "the character's own list too")
+    test.assertContains(texts(world), "Ignoring 3 items")
 end)
 
 test.test("the Ignoring line opens the ignored items, and × stops ignoring one", function()
@@ -465,7 +466,7 @@ test.test("in a shared list's editor a row can be ignored, and shows dimmed unti
     test.assertContains(texts(world, editor.menu), "Stop ignoring")
 end)
 
-test.test("the Base kit offers ignores on the Universal tab, never on the character's own", function()
+test.test("the Base kit offers ignores on both tabs: Universal and the character's own", function()
     local world = newWorld({ carry(300, 1) })
     table.insert(world.database.universalList, carry(100, 2))
     world.window:Show()
@@ -474,7 +475,7 @@ test.test("the Base kit offers ignores on the Universal tab, never on the charac
     local editor = world.window.views.base
 
     editor.rows[1].scripts.OnMouseUp(editor.rows[1], "RightButton")
-    test.assertEqual(nil, string.find(texts(world, editor.menu), "Ignore", 1, true))
+    test.assertContains(texts(world, editor.menu), "Ignore on this character")
     editor:CloseMenu()
 
     editor:SelectTab("universal")
@@ -520,6 +521,22 @@ test.test("the Custom Lists dropdown's heading checkbox switches every list unde
     click(heading(world.kitCheck.menu.headings, "PROFESSIONS"))
     click(heading(world.kitCheck.menu.headings, "PROFESSIONS"))
     test.assertFalse(world.state:IsChecked("custom", forge), "checked heading: all off")
+end)
+
+test.test("a character from before the starter kit sees a one-time Universal note until it's dismissed", function()
+    local world = newWorld()
+    world.database.characters.aria.notes = { universal = true }
+    world.window:Show()
+    local before = world.kitCheck:Height()
+    world.state:Changed()
+
+    test.assertTrue(world.kitCheck.note:IsShown())
+    test.assertContains(texts(world), "a Universal list that every character shares")
+    click(world.kitCheck.note.close)
+
+    test.assertFalse(world.kitCheck.note:IsShown())
+    test.assertEqual(nil, world.database.characters.aria.notes.universal, "not shown again")
+    test.assertTrue(world.kitCheck:Height() <= before)
 end)
 
 local function openProfiles(world)

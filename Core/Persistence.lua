@@ -243,7 +243,7 @@ local function repairProfiles(character, lists)
     end
 end
 
--- Ignores by list id ("universal" or a list in the library) and item ID,
+-- Ignores by list id ("universal", "character" or a library list) and item ID,
 -- each { locked = boolean }. Ignores for lists that are gone are dropped.
 local function repairIgnores(ignores, lists)
     local repaired = {}
@@ -253,7 +253,7 @@ local function repairIgnores(ignores, lists)
     local listId, items
     for listId, items in pairs(ignores) do
         if type(listId) == "string" and type(items) == "table"
-            and (listId == addon.Ignores.UNIVERSAL or lists[listId] ~= nil)
+            and (listId == addon.Ignores.UNIVERSAL or listId == addon.Ignores.CHARACTER or lists[listId] ~= nil)
         then
             local kept = {}
             local itemID, ignore
@@ -292,6 +292,9 @@ local function repairCharacters(characters, lists)
             if character.lastSeen ~= nil and type(character.lastSeen) ~= "number" then
                 character.lastSeen = nil
             end
+            -- Set up by the starter kit, and its one-time notes.
+            character.starterKit = character.starterKit == true or nil
+            character.notes = type(character.notes) == "table" and character.notes or nil
         end
     end
     return characters
@@ -401,6 +404,12 @@ function Persistence.Repair(database)
     database.characters = repairCharacters(database.characters, database.lists)
     database.exclusions = repairExclusions(database.exclusions)
     database.categories = repairCategories(database.categories)
+    -- The starter kit's account state: applied, and its lists by starter key.
+    if type(database.starterKit) ~= "table" then
+        database.starterKit = nil
+    elseif type(database.starterKit.lists) ~= "table" then
+        database.starterKit.lists = {}
+    end
     -- The moving-out quotes' shuffled order (QuoteDeck), account-wide.
     database.quoteDeck = tableOr(database.quoteDeck, {})
     return database
@@ -538,11 +547,13 @@ function Store:GetDatabase()
     return self.database
 end
 
--- Creates or updates this character's record on login.
+-- Creates or updates this character's record on login. Returns it, and
+-- whether it was just made (a brand-new character).
 function Store:RecordCharacter(key, displayName, class, now)
     local characters = self.database.characters
     local character = characters[key]
-    if character == nil then
+    local isNew = character == nil
+    if isNew then
         character = Persistence.NewCharacter(displayName, class)
         characters[key] = character
     end
@@ -551,5 +562,5 @@ function Store:RecordCharacter(key, displayName, class, now)
         character.class = class
     end
     character.lastSeen = now
-    return character
+    return character, isNew
 end

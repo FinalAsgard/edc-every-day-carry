@@ -9,8 +9,7 @@ local _, addon = ...
 -- ending with "New list…". Profiles are set up on the Mission profiles
 -- page; renaming, deleting and stopping using a list happen on My lists. It
 -- Right-clicking a Still need or Leave behind row offers "Ignore on this
--- character" when the deciding list is shared (Universal or a linked
--- list). While anything is ignored, a dim "Ignoring N items" line sits
+-- character" on the list that decided it. While anything is ignored, a dim "Ignoring N items" line sits
 -- under the items; clicking it shows the ignored items, each with an ×
 -- that stops ignoring it. It
 -- redraws when the carry state changes (edits, bag changes, a profile
@@ -33,6 +32,8 @@ local KitCheck = {
     IGNORED_LINE = 26,
     IGNORED_ROW = 28,
     IGNORE = "Ignore on this character",
+    UNIVERSAL_NOTE = "New: a Universal list that every character shares, always on. It's on the Base loadout page.",
+    NOTE_HEIGHT = 52,
     MOVING_OUT = "Moving out",
 }
 addon.KitCheck = KitCheck
@@ -613,6 +614,7 @@ function View:Build(parent)
     self:BuildSquaredAway(page)
     self:BuildNeed(page)
     self:BuildIgnored(page)
+    self:BuildNote(page)
     if self.onMovingOut ~= nil then
         self:BuildFooter(page)
     end
@@ -806,6 +808,7 @@ function View:Refresh()
         self.contentHeight = view
     end
     self:RefreshIgnored()
+    self:RefreshNote()
     if self.onLayout ~= nil then
         self.onLayout()
     end
@@ -816,7 +819,50 @@ function View:Height()
     if self.summary == nil then
         self:Refresh()
     end
-    return self:ItemsHeight() + (self.ignoredHeight or 0) + self:FooterHeight()
+    return self:ItemsHeight() + (self.ignoredHeight or 0) + (self.noteHeight or 0) + self:FooterHeight()
+end
+
+-- The one-time note about Universal, under the items: dismissed with ×.
+function View:BuildNote(page)
+    local note = self:CreateFrame("Frame", page)
+    note:SetHeight(KitCheck.NOTE_HEIGHT - 8)
+    Theme.Fill(note, "raised")
+    Theme.Border(note, "border")
+    note.text = Theme.Text(note, KitCheck.UNIVERSAL_NOTE, "regular", 11, "muted")
+    note.text:SetPoint("LEFT", note, "LEFT", 12, 0)
+    note.text:SetPoint("RIGHT", note, "RIGHT", -36, 0)
+    note.text:SetJustifyH("LEFT")
+    local close = self:CreateFrame("Button", note)
+    close:SetSize(22, 22)
+    close:SetPoint("RIGHT", note, "RIGHT", -8, 0)
+    close.icon = Theme.Texture(close, "ARTWORK", Theme.TEXTURES.close, "faint")
+    close.icon:SetSize(10, 10)
+    close.icon:SetPoint("CENTER", close, "CENTER", 0, 0)
+    close:SetScript("OnEnter", function()
+        close.icon:SetVertexColor(Theme.Color("text"))
+    end)
+    close:SetScript("OnLeave", function()
+        close.icon:SetVertexColor(Theme.Color("faint"))
+    end)
+    close:SetScript("OnClick", function()
+        self.state:DismissUniversalNote()
+    end)
+    note.close = close
+    note:Hide()
+    self.note = note
+end
+
+function View:RefreshNote()
+    if not self.state:UniversalNote() then
+        self.noteHeight = 0
+        self.note:Hide()
+        return
+    end
+    self.note:ClearAllPoints()
+    self.note:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -(self:ItemsHeight() + (self.ignoredHeight or 0)))
+    self.note:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
+    self.note:Show()
+    self.noteHeight = KitCheck.NOTE_HEIGHT
 end
 
 -- The header and the items (or Squared away), above the ignored line.
@@ -827,8 +873,7 @@ function View:ItemsHeight()
     return KitCheck.CHIPS_HEIGHT + 12 + self.contentHeight + 6
 end
 
--- The row menu: "Ignore on this character", for a row whose deciding list
--- is shared.
+-- The row menu: "Ignore on this character", on the row's deciding list.
 function View:OpenRowMenu(row)
     if row.itemID == nil or row.sourceId == nil or not self.state:CanIgnore(row.sourceId) then
         return false

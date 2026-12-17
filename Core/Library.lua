@@ -138,6 +138,22 @@ function Store:CreateList(name, characterKey, categoryId)
     return id
 end
 
+-- Creates an empty list in the library, linked to no character (a starter
+-- list waiting for Use list or Make a copy). Returns its id, or nil and
+-- "empty name".
+function Store:CreateLibraryList(name, categoryId)
+    if type(name) ~= "string" or trim(name) == "" then
+        return nil, "empty name"
+    end
+    local id = self:NewId()
+    self.database.lists[id] = {
+        name = trim(name),
+        categoryId = self:Category(categoryId) ~= nil and categoryId or nil,
+        items = {},
+    }
+    return id
+end
+
 -- Links list `id` to a character. Linking twice changes nothing. Returns
 -- true, or nil and "unknown list" or "unknown character".
 function Store:Link(characterKey, id)

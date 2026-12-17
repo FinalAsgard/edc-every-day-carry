@@ -5,8 +5,8 @@ local _, addon = ...
 -- name. Requirement.Build turns those sources into one requirement per
 -- item; each source is named, so minSource and maxSource say which list
 -- decided. On a tie the earlier source wins: Universal, then the character
--- list, then the modifiers in order. Items the character ignores on the
--- Universal list or a modifier (Ignores) are left out of that list only.
+-- list, then the modifiers in order. Items the character ignores on a list
+-- (Ignores) are left out of that list only.
 local ActiveRequirements = {
     BASE = "Base",
     UNIVERSAL = "Universal",
@@ -32,7 +32,8 @@ function ActiveRequirements.Sources(options)
     local sources = {
         { name = ActiveRequirements.UNIVERSAL, id = addon.Ignores.UNIVERSAL,
             entries = addon.Ignores.Filter(options.universal or {}, options.record, addon.Ignores.UNIVERSAL) },
-        { name = characterName, entries = options.character or {} },
+        { name = characterName, id = addon.Ignores.CHARACTER,
+            entries = addon.Ignores.Filter(options.character or {}, options.record, addon.Ignores.CHARACTER) },
     }
     local names = {}
     if options.library ~= nil then

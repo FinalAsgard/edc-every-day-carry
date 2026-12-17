@@ -1,13 +1,12 @@
 local _, addon = ...
 
--- "Ignore on this character": one character hides one item of a shared
--- list (the Universal list or a linked list) so it stops counting there.
--- An ignore set while the item isn't carried ends by itself once the item
--- is picked up; one set while it's carried is locked and stays until it's
--- removed. The character's own list can't have ignores. Pure Lua, working
--- on one character's saved record:
+-- "Ignore on this character": one character hides one item of a list (the
+-- Universal list, its own list or a linked list) so it stops counting
+-- there. An ignore set while the item isn't carried ends by itself once
+-- the item is picked up; one set while it's carried is locked and stays
+-- until it's removed. Pure Lua, working on one character's saved record:
 --   character.ignores  list id -> { [itemID] = { locked = true | false } }
--- The Universal list's id here is UNIVERSAL.
+-- The Universal list's id here is UNIVERSAL, the character's own CHARACTER.
 local Ignores = {
     UNIVERSAL = "universal",
     CHARACTER = "character",
@@ -22,12 +21,8 @@ local function ignores(character)
 end
 
 -- Ignores item `itemID` on list `listId`, locked when `carriedNow` > 0.
--- Returns true, or nil and "character list" (no ignores there) or "no
--- list".
+-- Returns true, or nil and "no list".
 function Ignores.Ignore(character, listId, itemID, carriedNow)
-    if listId == Ignores.CHARACTER then
-        return nil, "character list"
-    end
     if type(listId) ~= "string" or listId == "" then
         return nil, "no list"
     end

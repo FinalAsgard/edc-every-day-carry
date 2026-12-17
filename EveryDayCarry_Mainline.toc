@@ -35,12 +35,15 @@ Core/CarryState.lua
 Core/LauncherState.lua
 Core/AutoOpenPolicy.lua
 Core/Exclusions.lua
+Core/StarterKit.lua
 Core/OutlineAllocation.lua
 Core/TooltipLine.lua
 Core/BankSnapshot.lua
 Core/QuoteDeck.lua
 Core/QuoteTiming.lua
 Data/Quotes.lua
+Data/StarterKit_Forever.lua
+Data/StarterKit_Retail.lua
 Adapters/Theme.lua
 Adapters/BagScanner.lua
 Adapters/ItemInfo.lua

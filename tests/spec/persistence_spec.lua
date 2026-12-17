@@ -514,6 +514,20 @@ test.test("damaged ignores are repaired, and ignores for lists that are gone are
     test.assertEqual("table", type(database.characters.bryn.ignores))
 end)
 
+test.test("the starter kit's saved state is repaired", function()
+    local database = Persistence.NewDatabase()
+    database.starterKit = { applied = true, lists = "bad" }
+    database.characters = { aria = { displayName = "Aria", starterKit = "yes", notes = 5 } }
+    initialize(database)
+    test.assertEqual("table", type(database.starterKit.lists))
+    test.assertEqual(nil, database.characters.aria.starterKit)
+    test.assertEqual(nil, database.characters.aria.notes)
+
+    database.starterKit = "broken"
+    initialize(database)
+    test.assertEqual(nil, database.starterKit, "set up again from scratch")
+end)
+
 test.test("running the version 3 migration again changes nothing", function()
     local database = {
         schemaVersion = 2,

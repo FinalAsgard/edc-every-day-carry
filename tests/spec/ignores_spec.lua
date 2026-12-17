@@ -18,10 +18,12 @@ test.test("ignore and unignore an item on one list", function()
     test.assertEqual(0, #Ignores.Ignored(aria))
 end)
 
-test.test("the character's own list can't have ignores", function()
+test.test("every list can have ignores, the character's own included, but there must be a list", function()
     local aria = {}
-    test.assertEqual("character list", select(2, Ignores.Ignore(aria, Ignores.CHARACTER, 100, 0)))
-    test.assertEqual(0, #Ignores.Ignored(aria))
+    test.assertTrue(Ignores.Ignore(aria, Ignores.CHARACTER, 100, 0))
+    test.assertTrue(Ignores.IsIgnored(aria, Ignores.CHARACTER, 100))
+    test.assertEqual("no list", select(2, Ignores.Ignore(aria, nil, 100, 0)))
+    test.assertEqual(1, #Ignores.Ignored(aria))
 end)
 
 test.test("an ignore set while carried is locked; one set while not carried isn't", function()

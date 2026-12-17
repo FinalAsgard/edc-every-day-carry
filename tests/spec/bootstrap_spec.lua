@@ -26,12 +26,15 @@ local MANIFEST_FILES = {
     "Core/LauncherState.lua",
     "Core/AutoOpenPolicy.lua",
     "Core/Exclusions.lua",
+    "Core/StarterKit.lua",
     "Core/OutlineAllocation.lua",
     "Core/TooltipLine.lua",
     "Core/BankSnapshot.lua",
     "Core/QuoteDeck.lua",
     "Core/QuoteTiming.lua",
     "Data/Quotes.lua",
+    "Data/StarterKit_Forever.lua",
+    "Data/StarterKit_Retail.lua",
     "Adapters/Theme.lua",
     "Adapters/BagScanner.lua",
     "Adapters/ItemInfo.lua",
@@ -248,7 +251,11 @@ local function registerBootstrapTest(variant)
         test.assertEqual(variant.client == "Forever" and "Aria Stormwind" or "Thrall-Area52", character.displayName)
         test.assertEqual("MAGE", character.class)
         test.assertEqual(1000, character.lastSeen)
-        test.assertEqual(0, #character.characterList)
+        -- A brand-new character gets its client's starter kit.
+        local kit = addon.STARTER_KITS[variant.client == "Forever" and "forever" or "retail"]
+        test.assertEqual(#kit.character, #character.characterList)
+        test.assertEqual("Questing", addon.Profiles.Selected(character).name)
+        test.assertTrue(database.starterKit.applied)
         test.assertEqual(other, world.environment[otherName])
         test.assertEqual(nil, other.characters, "the other build's saved data is untouched")
         test.assertEqual(0, #world.messages)

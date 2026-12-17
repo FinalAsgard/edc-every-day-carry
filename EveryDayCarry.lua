@@ -320,8 +320,10 @@ local lifecycle = addon.Lifecycle.Create(client, function()
         return false, "this character's name is not known yet"
     end
 
-    local character = persistence:RecordCharacter(key, displayName, client:GetPlayerClass(), client:GetTime())
+    local character, isNew = persistence:RecordCharacter(key, displayName, client:GetPlayerClass(), client:GetTime())
     addon.characterKey = key
+    -- The starter kit, once per account and once per character.
+    addon.StarterKit.Apply(persistence:GetDatabase(), key, addon.StarterKit.ForClient(clientProfile.id), isNew)
     startInterface(persistence:GetDatabase(), key, character)
     return true
 end)

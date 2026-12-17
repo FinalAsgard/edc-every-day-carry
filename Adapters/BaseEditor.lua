@@ -856,11 +856,11 @@ function View:MenuItem(index)
     return item
 end
 
--- The list's id for ignores: Universal's on the Base kit's Universal tab,
--- the library id for a modifier list, nil for the character's own list.
+-- The list's id for ignores: Universal's or the character list's on the
+-- Base kit, the library id for a modifier list.
 function View:ListId()
     if self.target == nil then
-        return self:OnUniversal() and addon.Ignores.UNIVERSAL or nil
+        return self:OnUniversal() and addon.Ignores.UNIVERSAL or addon.Ignores.CHARACTER
     end
     return self.listId ~= nil and self.listId() or nil
 end
@@ -891,7 +891,7 @@ function View:MenuActions(row)
             self:Target():SetMode(itemID, "limit")
         end })
     end
-    -- A shared list (Universal or a linked list) can skip an item here.
+    -- Any of the character's lists can skip an item for this character.
     local listId = self:ListId()
     if listId ~= nil and self.state:CanIgnore(listId) then
         if self.state:IsIgnored(listId, itemID) then

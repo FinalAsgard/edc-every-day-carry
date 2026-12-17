@@ -185,14 +185,15 @@ end
 
 -- Ignore on this character ----------------------------------------------
 
--- Whether list `listId` (Ignores.UNIVERSAL, or a linked list) can have
--- ignores: it's shared, unlike the character's own list. Never without a
--- library (there's no character record to keep them in).
+-- Whether list `listId` can have ignores: Universal, the character's own
+-- list or a linked list. Never without a library (there's no character
+-- record to keep them in).
 function State:CanIgnore(listId)
     if self:Character() == nil then
         return false
     end
-    return listId == Ignores.UNIVERSAL or (listId ~= nil and self:IsLinked(listId))
+    return listId == Ignores.UNIVERSAL or listId == Ignores.CHARACTER
+        or (listId ~= nil and self:IsLinked(listId))
 end
 
 -- Ignores item `itemID` on list `listId` for this character, locked when
@@ -203,7 +204,7 @@ function State:Ignore(listId, itemID)
         return nil, "no library"
     end
     if not self:CanIgnore(listId) then
-        return nil, listId == Ignores.CHARACTER and "character list" or "not shared"
+        return nil, "not linked"
     end
     local ok, reason = Ignores.Ignore(record, listId, itemID, self.counts[itemID])
     if ok then
@@ -227,8 +228,8 @@ function State:IsIgnored(listId, itemID)
     return record ~= nil and listId ~= nil and Ignores.IsIgnored(record, listId, itemID)
 end
 
--- What this character ignores on the Universal list and its linked lists,
--- as { listId, itemID, locked, listName }.
+-- What this character ignores on its lists, as { listId, itemID, locked,
+-- listName }.
 function State:Ignored()
     local record = self:Character()
     local shown = {}
@@ -240,12 +241,32 @@ function State:Ignored()
     for index = 1, #all do
         local ignore = all[index]
         if self:CanIgnore(ignore.listId) then
-            local list = ignore.listId ~= Ignores.UNIVERSAL and self:List(ignore.listId) or nil
-            ignore.listName = list ~= nil and list.name or ActiveRequirements.UNIVERSAL
+            if ignore.listId == Ignores.UNIVERSAL then
+                ignore.listName = ActiveRequirements.UNIVERSAL
+            elseif ignore.listId == Ignores.CHARACTER then
+                ignore.listName = self.characterName or ActiveRequirements.BASE
+            else
+                ignore.listName = self:List(ignore.listId).name
+            end
             table.insert(shown, ignore)
         end
     end
     return shown
+end
+
+-- Whether to show the one-time note about the Universal list (a character
+-- from before the starter kit).
+function State:UniversalNote()
+    local record = self:Character()
+    return record ~= nil and type(record.notes) == "table" and record.notes.universal == true
+end
+
+function State:DismissUniversalNote()
+    local record = self:Character()
+    if record ~= nil and type(record.notes) == "table" then
+        record.notes.universal = nil
+        self:Changed()
+    end
 end
 
 -- Mission Profiles ------------------------------------------------------
