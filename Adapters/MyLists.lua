@@ -349,22 +349,40 @@ function View:ShowOverview()
     end
 end
 
--- "Delete <name>?" for the list being edited, naming every character that
--- uses it; Delete removes it from all of them and goes back to the overview.
+-- Delete list… for the list being edited, the same two steps as the
+-- Library's trash can. "Delete <name>?" takes it off this character; when
+-- other characters use it, "Delete this from <names>?" follows, and "Yes,
+-- delete from all characters" deletes it everywhere. Cancel there (or
+-- closing the window) leaves it with them, off this character. One no
+-- other character uses is deleted after the first step. Either way My
+-- lists goes back to the overview.
 function View:ConfirmDelete()
     local id = self.editing
     local list = id ~= nil and self.state:List(id) or nil
     if list == nil then
         return
     end
-    local users = self.state.library:UsedBy(id)
-    local body = "It comes out of your library. This can't be undone."
-    if #users > 1 then
-        body = "Used by " .. table.concat(users, ", ") .. ". It comes off all of them. This can't be undone."
+    local others = self.state.library:UsedBy(id, self.state.characterKey)
+    if #others == 0 then
+        self.editor:Confirm("Delete " .. list.name .. "?", "No other character uses it. This can't be undone.",
+            "Delete", function()
+                self.state:DeleteList(id)
+            end)
+        return
     end
-    self.editor:Confirm("Delete " .. list.name .. "?", body, "Delete", function()
-        self.state:DeleteList(id)
-    end)
+    self.editor:Confirm("Delete " .. list.name .. "?",
+        "It comes off " .. (self.state.characterName or "this character") .. ".", "Delete", function()
+            -- Off this character either way; the editor stays up for the
+            -- second question, then goes.
+            self.editor:Confirm("Delete this from " .. table.concat(others, ", ") .. "?",
+                "It's deleted for every character. This can't be undone.", "Yes, delete from all characters",
+                function()
+                    self.state:DeleteList(id)
+                end,
+                function()
+                    self.state:Unlink(id)
+                end)
+        end)
 end
 
 -- "Make a copy instead": the shared list being edited becomes a copy of

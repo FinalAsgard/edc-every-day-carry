@@ -501,7 +501,6 @@ function View:FillListsMenu()
             heading = self:GroupHeading(menu)
             menu.headings[headingIndex] = heading
         end
-        heading.categoryId = group.id
         heading.label:SetText(string.upper(group.name))
         heading:ClearAllPoints()
         -- A subcategory's heading sits a step in, under its category's.
@@ -539,7 +538,6 @@ function View:FillListsMenu()
     end
     local index
     for index = headingIndex, #menu.headings do
-        menu.headings[index].categoryId = nil
         menu.headings[index]:Hide()
     end
     for index = itemIndex, #menu.items do

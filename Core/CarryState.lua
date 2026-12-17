@@ -228,8 +228,10 @@ function State:IsIgnored(listId, itemID)
     return record ~= nil and listId ~= nil and Ignores.IsIgnored(record, listId, itemID)
 end
 
--- What this character ignores on its lists, as { listId, itemID, locked,
--- listName }.
+-- What this character ignores on the lists that count right now (Universal,
+-- its own list, and the picked profile's lists), as { listId, itemID,
+-- locked, listName }. Ignores on lists the profile leaves off are kept but
+-- not listed.
 function State:Ignored()
     local record = self:Character()
     local shown = {}
@@ -240,7 +242,9 @@ function State:Ignored()
     local index
     for index = 1, #all do
         local ignore = all[index]
-        if self:CanIgnore(ignore.listId) then
+        local counting = ignore.listId == Ignores.UNIVERSAL or ignore.listId == Ignores.CHARACTER
+            or (self.library ~= nil and self.library:IsActive(self.characterKey, ignore.listId))
+        if counting then
             if ignore.listId == Ignores.UNIVERSAL then
                 ignore.listName = ActiveRequirements.UNIVERSAL
             elseif ignore.listId == Ignores.CHARACTER then

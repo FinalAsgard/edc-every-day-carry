@@ -1298,10 +1298,9 @@ function View:BuildConfirm(page)
     confirm.title:SetPoint("TOPLEFT", confirm, "TOPLEFT", 16, -16)
     confirm.body = Theme.Text(confirm, "", "regular", 12, "muted")
     confirm.body:SetPoint("TOPLEFT", confirm.title, "BOTTOMLEFT", 0, -8)
-    local function button(label, fill, x)
+    local function button(label, fill)
         local b = self:CreateFrame("Button", confirm)
         b:SetSize(84, 28)
-        b:SetPoint("BOTTOMRIGHT", confirm, "BOTTOMRIGHT", x, 14)
         if fill ~= nil then
             Theme.Fill(b, fill)
         end
@@ -1309,20 +1308,34 @@ function View:BuildConfirm(page)
         b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
         return b
     end
-    confirm.clear = button("Clear", nil, -14)
+    confirm.clear = button("Clear", nil)
+    confirm.clear:SetPoint("BOTTOMRIGHT", confirm, "BOTTOMRIGHT", -14, 14)
     Theme.Primary(confirm.clear, confirm.clear.label)
-    confirm.cancel = button("Cancel", "raised", -104)
+    confirm.cancel = button("Cancel", "raised")
+    confirm.cancel:SetPoint("RIGHT", confirm.clear, "LEFT", -6, 0)
     confirm.clear:SetScript("OnClick", function()
-        confirm:Hide()
         local action = confirm.action
-        confirm.action = nil
+        confirm.action, confirm.cancelAction = nil, nil
+        confirm:Hide()
         if action ~= nil then
             action()
         end
     end)
     confirm.cancel:SetScript("OnClick", function()
-        confirm.action = nil
+        local cancelAction = confirm.cancelAction
+        confirm.action, confirm.cancelAction = nil, nil
         confirm:Hide()
+        if cancelAction ~= nil then
+            cancelAction()
+        end
+    end)
+    -- Closed without an answer (the window went away): as Cancel.
+    confirm:SetScript("OnHide", function()
+        local cancelAction = confirm.cancelAction
+        confirm.action, confirm.cancelAction = nil, nil
+        if cancelAction ~= nil then
+            cancelAction()
+        end
     end)
     confirm:Hide()
     self.confirm = confirm
@@ -1343,10 +1356,21 @@ function View:ConfirmClear()
 end
 
 -- Asks `title` / `body`; the primary button (`okLabel`) runs `action`.
-function View:Confirm(title, body, okLabel, action)
+-- `onCancel` runs on Cancel, or when the question closes unanswered.
+function View:Confirm(title, body, okLabel, action, onCancel)
     self.confirm.title:SetText(title)
     self.confirm.body:SetText(body)
     self.confirm.clear.label:SetText(okLabel)
+    -- Wide enough for a long label ("Yes, delete from all characters"),
+    -- with the panel growing to fit.
+    local width = self.confirm.clear.label:GetStringWidth()
+    if type(width) ~= "number" or width <= 0 then
+        width = 7 * string.len(okLabel)
+    end
+    width = math.max(84, math.floor(width + 28))
+    self.confirm.clear:SetWidth(width)
+    self.confirm:SetWidth(math.max(320, width + 84 + 6 + 28 + 32))
     self.confirm.action = action
+    self.confirm.cancelAction = onCancel
     self.confirm:Show()
 end

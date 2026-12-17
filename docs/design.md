@@ -59,7 +59,7 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
   - An ignore set while the item **isn't carried** ends by itself once the item is picked up (checked after every bag scan). One set while it **is carried** stays until it's removed.
   - In the list's editor, ignored rows show dimmed with an "ignored" tag, and their right-click menu offers "Stop ignoring".
   - Ignores for a list that's deleted are dropped.
-- **Delete** lives in the library browser (the trash can), in up to two steps. If this character uses the list, "Delete <list>?" first takes it off this character. If other characters use it, "Delete this from <their names>?" follows, and "Yes, delete from all characters" removes it everywhere; Cancel leaves it with them. A list this character doesn't use asks only the second question, and one no other character uses is deleted after the first.
+- **Delete** lives in the library browser (the trash can) and in the list editor's ⋯ menu (Delete list…). Both work the same way, in up to two steps. If this character uses the list, "Delete <list>?" first takes it off this character. If other characters use it, "Delete this from <their names>?" follows, and "Yes, delete from all characters" removes it everywhere; Cancel leaves it with them. A list this character doesn't use asks only the second question, and one no other character uses is deleted after the first. In the editor, closing the window during the second question counts as Cancel.
 - **Rename** and **Change category** apply everywhere.
 - Lists no character uses are **kept** and marked "not used".
 - **Starter kit**: EDC ships starter content per client (Forever and Retail have separate data files), so a new character opens a working kit. It's set up once per account and once per character, and never duplicated.
@@ -133,7 +133,7 @@ For each item, across the Universal list, the character list and every list the 
   - **Leave behind**: every item over its maximum, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras have no maximum, so they never appear here.
   - Right-clicking a Still need or Leave behind row offers "Ignore on this character", on the list that decided it.
   - A character from before the starter kit sees a one-time note under the items introducing the Universal list, with × to dismiss it for good.
-  - **Ignoring N items**: a dim line under the items (or under Squared away), shown only while something is ignored. Clicking it shows or hides the ignored items, each with its list's name and an × that stops ignoring it.
+  - **Ignoring N items**: a dim line under the items (or under Squared away), shown only while something is ignored on a list that counts right now (Universal, the character's own list, and the picked profile's lists). Ignores on lists the profile leaves off are kept but not counted. Clicking it shows or hides the ignored items, each with its list's name and an × that stops ignoring it.
 - **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". In an excluded place the window doesn't open by itself and the button doesn't glow; the button still appears. Exclusions are account-wide and can be removed in settings.
 - `/edc`, `/everydaycarry` and the minimap button open the window at any time, always on the Kit check. `/edc settings` opens it on Settings.
 
