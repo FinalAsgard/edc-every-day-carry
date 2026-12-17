@@ -9,9 +9,10 @@ local _, addon = ...
 -- Items are added by dragging, or by typing an item ID (or an item's exact
 -- name, when the game has seen it) into the add box and pressing Enter.
 -- Shift-click isn't used: in the bags it splits stacks. Dragging an item
--- onto the add box or the list's empty space adds it; onto a row, it
--- replaces that row's item. Either way the item
--- goes back to the bag (ClearCursor). Remove, replace and clear show a short
+-- onto the add box or the list's empty space adds it; onto a row, a small
+-- popup asks whether to add it as a new row or replace that row's item
+-- (an item already on the list flashes its row instead). Either way the
+-- item goes back to the bag (ClearCursor). Remove, replace and clear show a short
 -- notice with Undo.
 local Theme = addon.Theme
 
@@ -22,7 +23,8 @@ local BaseEditor = {
     MESSAGE_SECONDS = 4,
     NOTICE_SECONDS = 6,
     PLACEHOLDER = "Drag an item here, or type an item ID or name and press Enter",
-    HINT = "Right-click an item for more: allow extras, move between Carry and Limit, remove.",
+    HINT = "Drop an item on a row to replace it · right-click for more",
+    ALREADY = "Already on this list.",
     SECTION_HEADING = 22,
     -- The widest a row's name gets (the row is 660; the count, remove and
     -- tag need the rest).
@@ -114,6 +116,7 @@ function View:Retarget()
         end
     end
     self:CloseMenu()
+    self:CloseDropPopup()
     self:HideNotice()
     self:Message("")
     self.highlighted = nil
@@ -867,30 +870,132 @@ function View:DropAdd()
     return true
 end
 
--- An item dropped on a row: replace that row's item.
+-- An item dropped on a row: an item already on the list flashes its row;
+-- anything else opens the popup asking Add or Replace.
 function View:DropOn(row)
     local itemID = self:CursorItem()
     if itemID == nil then
         return false
     end
     self:ReleaseCursor()
-    local oldItemID = row.itemID
-    if oldItemID == nil then
+    local outcome = addon.DropResolution.Resolve(self:Entries(), row.itemID, itemID)
+    if outcome == "duplicate" then
+        self:Message(BaseEditor.ALREADY)
+        self:Highlight(itemID)
+    elseif outcome == "add" then
         self:AddItem(itemID)
-        return true
+    else
+        self:OpenDropPopup(row, row.itemID, itemID)
     end
-    if itemID == oldItemID then
-        return true
+    return true
+end
+
+-- The drop popup's choices. Each closes the popup first; the row's item
+-- may have changed meanwhile, so the edits report what happened.
+function View:DropAddNew()
+    local popup = self.dropPopup
+    local itemID = popup and popup.droppedItemID
+    self:CloseDropPopup()
+    if itemID ~= nil then
+        self:AddItem(itemID)
+    end
+end
+
+function View:DropReplace()
+    local popup = self.dropPopup
+    local oldItemID, itemID = popup and popup.targetItemID, popup and popup.droppedItemID
+    self:CloseDropPopup()
+    if itemID == nil or oldItemID == nil then
+        return
     end
     local ok, reason = self:Target():Replace(oldItemID, itemID)
     if ok then
         self:Message("")
         self:Notice("Replaced " .. self.itemInfo:Name(oldItemID) .. " → " .. self.itemInfo:Name(itemID))
     elseif reason == "duplicate" then
-        self:Message("Already on " .. self:Label() .. ", so it can't replace another row.")
+        self:Message(BaseEditor.ALREADY)
         self:Highlight(itemID)
     end
-    return true
+end
+
+-- "Dropped X on Y" with Add as new row (accent, Enter) and Replace.
+-- Escape or a click anywhere else cancels.
+function View:BuildDropPopup()
+    local environment = self.environment
+    local catcher = self:CreateFrame("Button", environment.UIParent)
+    catcher:SetAllPoints(environment.UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:CloseDropPopup()
+    end)
+    catcher:Hide()
+
+    local popup = self:CreateFrame("Frame", catcher)
+    popup:SetSize(320, 74)
+    popup:SetFrameStrata("FULLSCREEN_DIALOG")
+    popup:EnableMouse(true)
+    popup:EnableKeyboard(true)
+    popup:SetScript("OnKeyDown", function(_, key)
+        if key == "ESCAPE" then
+            self:CloseDropPopup()
+        elseif key == "ENTER" then
+            self:DropAddNew()
+        end
+    end)
+    Theme.Fill(popup, "menu")
+    Theme.Border(popup, "border")
+    popup.text = Theme.Text(popup, "", "regular", 12, "text")
+    popup.text:SetPoint("TOPLEFT", popup, "TOPLEFT", 14, -12)
+    popup.text:SetPoint("RIGHT", popup, "RIGHT", -14, 0)
+    popup.text:SetJustifyH("LEFT")
+    popup.text:SetWordWrap(false)
+
+    local function button(label, width)
+        local b = self:CreateFrame("Button", popup)
+        b:SetSize(width, 28)
+        b.label = Theme.Text(b, label, "semibold", 12, "text")
+        b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+        return b
+    end
+    popup.add = button("Add as new row", 130)
+    popup.add:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT", -12, 10)
+    Theme.Primary(popup.add, popup.add.label)
+    popup.add:SetScript("OnClick", function()
+        self:DropAddNew()
+    end)
+    popup.replace = button("Replace", 84)
+    popup.replace:SetPoint("RIGHT", popup.add, "LEFT", -8, 0)
+    Theme.Fill(popup.replace, "raised")
+    popup.replace:SetScript("OnClick", function()
+        self:DropReplace()
+    end)
+
+    self.dropPopup, self.dropCatcher = popup, catcher
+end
+
+-- Opens the popup under `row` for dropping droppedItemID on targetItemID.
+function View:OpenDropPopup(row, targetItemID, droppedItemID)
+    self:CloseMenu()
+    if self.dropPopup == nil then
+        self:BuildDropPopup()
+    end
+    local popup = self.dropPopup
+    popup.targetItemID, popup.droppedItemID = targetItemID, droppedItemID
+    popup.text:SetText("Dropped " .. self.itemInfo:Name(droppedItemID) .. " on " .. self.itemInfo:Name(targetItemID))
+    popup:ClearAllPoints()
+    popup:SetPoint("TOPRIGHT", row, "BOTTOMRIGHT", 0, -2)
+    self.dropCatcher:Show()
+    popup:Show()
+end
+
+function View:CloseDropPopup()
+    if self.dropCatcher ~= nil then
+        self.dropCatcher:Hide()
+    end
+    if self.dropPopup ~= nil then
+        self.dropPopup.targetItemID, self.dropPopup.droppedItemID = nil, nil
+    end
 end
 
 -- Makes `frame` take a dropped item with `drop` (dragging releases on it,

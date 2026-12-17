@@ -53,11 +53,15 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 
 - A row tracks **one exact item** (by item ID), with no alternates.
 - You add an item by **dragging** it onto the list, or by typing its **item ID** into the add box and pressing Enter. An exact item name works too once the game has loaded that item. A true search by partial name isn't possible: the game can't look up items it hasn't loaded. Shift-click isn't used: in the bags it already splits stacks.
-- Dropping an item **onto an existing row replaces** that row's item, keeping its mode, count, flags and position. A short "Replaced X → Y · Undo" notice appears.
+- Dropping an item **onto an existing row asks** first: a small popup anchored to the row reads "Dropped *X* on *Y*", with **Add as new row** (accent, the default for Enter) and **Replace** (neutral). Escape or clicking away cancels and changes nothing.
+  - **Add** appends the item as a new row, as a drop on the add box or empty space does.
+  - **Replace** puts the item in that row, keeping its mode, count, flags and position. A short "Replaced X → Y · Undo" notice appears.
+  - Dropping an item that's **already on the list** opens no popup: its row flashes, with a short "Already on this list" note.
 - A new row starts at **count 1**. Counts are **item counts**, not stacks. Type a count, or roll the mouse wheel over the box to step it by one (down stops at 1 on Carry rows and at 0, Never, on Limit rows).
-- Each row is in one of two **modes**. The row's right-click menu moves it between the sections ("Move to Limit" / "Move to Carry"). There's no on-row mode control, and a one-line hint at the bottom of the editor says right-click has more options:
+- Each row is in one of two **modes**. The row's right-click menu moves it between the sections ("Move to Limit" / "Move to Carry"). There's no on-row mode control:
   - **Carry**: bring exactly N. The item is short below N and over above N.
   - **Limit**: carry at most N. Anything from 0 to N is fine, and above N is over. A limit of 0 displays as **Never**.
+- A one-line hint at the bottom of the editor reads "Drop an item on a row to replace it · right-click for more".
 - The right-click menu on a row offers:
   - **Allow extras** (Carry rows only, off by default): there is no maximum, so the item is never flagged as over. The count displays as `N+`.
   - **Allow any rank** (Retail only, hidden on Forever): every crafting-quality rank of the item counts toward the row. This needs a spike first: likely matching by item name among items that have a crafting quality, checked against the current Retail quality system.

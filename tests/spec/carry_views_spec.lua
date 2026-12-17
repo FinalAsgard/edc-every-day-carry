@@ -6,6 +6,7 @@ local addon = test.newAddon(
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
+    "Core/DropResolution.lua",
     "Core/EditableList.lua",
     "Core/CarrySummary.lua",
     "Core/Library.lua",
@@ -400,7 +401,7 @@ test.test("the editor shows Carry and Limit rows in separate sections, with the 
     test.assertContains(shown, "CARRY · 2")
     test.assertContains(shown, "LIMIT · 1")
     test.assertContains(shown, "carry at most this many")
-    test.assertContains(shown, addon.BaseEditor.HINT)
+    test.assertContains(shown, "Drop an item on a row to replace it · right-click for more")
     test.assertEqual("Morning Glory Dew", world.editor.rows[1].name.text)
     test.assertEqual("Elixir of the Mongoose", world.editor.rows[2].name.text)
     test.assertEqual("Major Healing Potion", world.editor.rows[3].name.text)
@@ -623,14 +624,80 @@ test.test("dropping with nothing on the cursor does nothing", function()
     test.assertEqual(0, world.cursor.cleared)
 end)
 
-test.test("dropping onto a row replaces its item in place, with an Undo notice", function()
+local function popupShown(world)
+    return world.editor.dropCatcher ~= nil and world.editor.dropCatcher:IsShown() and world.editor.dropPopup:IsShown()
+end
+
+local function click(button)
+    button.scripts.OnClick(button, "LeftButton")
+end
+
+test.test("dropping onto a row asks Add or Replace in a popup by that row, changing nothing yet", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    drop(world, world.editor.rows[2], 250)
+
+    test.assertTrue(popupShown(world))
+    test.assertEqual(nil, world.cursor.item, "the item went back to the bag")
+    test.assertEqual("Dropped Thing 250 on Major Healing Potion", world.editor.dropPopup.text.text)
+    test.assertEqual(world.editor.rows[2], world.editor.dropPopup.points[1][2], "anchored to the row")
+    test.assertEqual("Add as new row", world.editor.dropPopup.add.label.text)
+    test.assertEqual("Replace", world.editor.dropPopup.replace.label.text)
+    test.assertEqual(2, #base)
+    test.assertEqual(200, base[2].itemID)
+end)
+
+test.test("Add as new row (or Enter) appends a Carry row of 1 and leaves the row alone", function()
+    local base = { carry(100, 20), limit(200, 0) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    drop(world, world.editor.rows[2], 250)
+    click(world.editor.dropPopup.add)
+
+    test.assertFalse(popupShown(world))
+    test.assertEqual(3, #base)
+    test.assertEqual(200, base[2].itemID)
+    test.assertEqual(250, base[3].itemID)
+    test.assertEqual("carry", base[3].mode)
+    test.assertEqual(1, base[3].count)
+
+    drop(world, world.editor.rows[1], 350)
+    world.editor.dropPopup.scripts.OnKeyDown(world.editor.dropPopup, "ENTER")
+    test.assertFalse(popupShown(world))
+    test.assertEqual(350, base[4].itemID)
+end)
+
+test.test("Escape or a click elsewhere cancels the popup and changes nothing", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+
+    drop(world, world.editor.rows[1], 250)
+    world.editor.dropPopup.scripts.OnKeyDown(world.editor.dropPopup, "ESCAPE")
+    test.assertFalse(popupShown(world))
+
+    drop(world, world.editor.rows[1], 250)
+    click(world.editor.dropCatcher)
+    test.assertFalse(popupShown(world))
+
+    test.assertEqual(2, #base)
+    test.assertEqual(100, base[1].itemID)
+    test.assertFalse(world.editor.notice:IsShown())
+end)
+
+test.test("Replace swaps the row's item in place, with an Undo notice", function()
     local base = { carry(100, 20), carry(200, 5), limit(300, 0) }
     local world = newWorld(base)
     openEditor(world)
     world.state:SetAllowExtras(200, true)
 
     drop(world, world.editor.rows[2], 250)
+    click(world.editor.dropPopup.replace)
 
+    test.assertFalse(popupShown(world))
     test.assertEqual(250, base[2].itemID)
     test.assertEqual(5, base[2].count)
     test.assertTrue(base[2].allowExtras)
@@ -643,21 +710,29 @@ test.test("dropping onto a row replaces its item in place, with an Undo notice",
     test.assertEqual("DIALOG", world.editor.notice.strata)
 
     drop(world, world.editor.rows[3].iconButton, 350)
+    click(world.editor.dropPopup.replace)
     test.assertEqual(350, base[3].itemID)
     test.assertEqual("limit", base[3].mode)
 end)
 
-test.test("a replace that would make a duplicate is refused with a message", function()
+test.test("dropping an item already on the list opens no popup: its row flashes", function()
     local base = { carry(100, 20), carry(200, 5) }
     local world = newWorld(base)
     openEditor(world)
 
     drop(world, world.editor.rows[1], 200)
 
+    test.assertFalse(popupShown(world))
+    test.assertEqual(2, #base)
     test.assertEqual(100, base[1].itemID)
     test.assertEqual(200, base[2].itemID)
-    test.assertContains(texts(world), "Already on your Base loadout")
+    test.assertContains(texts(world), "Already on this list.")
+    test.assertEqual(200, world.editor.highlighted, "the existing row is picked out")
     test.assertFalse(world.editor.notice:IsShown())
+
+    drop(world, world.editor.rows[1], 100)
+    test.assertFalse(popupShown(world), "a row's own item is already there too")
+    test.assertEqual(100, world.editor.highlighted)
 end)
 
 test.test("Undo after a replace restores the row; the notice then goes", function()
@@ -666,6 +741,7 @@ test.test("Undo after a replace restores the row; the notice then goes", functio
     openEditor(world)
 
     drop(world, world.editor.rows[1], 150)
+    click(world.editor.dropPopup.replace)
     local undo = world.editor.notice.undo
     undo.scripts.OnClick(undo, "LeftButton")
 

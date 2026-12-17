@@ -15,6 +15,7 @@ local MANIFEST_FILES = {
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
+    "Core/DropResolution.lua",
     "Core/EditableList.lua",
     "Core/CarrySummary.lua",
     "Core/Library.lua",

@@ -7,6 +7,7 @@ local addon = test.newAddon(
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
+    "Core/DropResolution.lua",
     "Core/EditableList.lua",
     "Core/CarrySummary.lua",
     "Core/Library.lua",
@@ -403,6 +404,9 @@ test.test("clicking a list opens it in the full editor, and ‹ goes back", func
     test.assertEqual("limit", items[2].mode)
     world.cursor.item = 100
     editor.rows[1].scripts.OnReceiveDrag(editor.rows[1])
+    test.assertEqual("Dropped Morning Glory Dew on Major Healing Potion", editor.dropPopup.text.text,
+        "a list's editor asks too")
+    click(editor.dropPopup.replace)
     test.assertEqual(100, items[1].itemID)
     click(editor.notice.undo)
     test.assertEqual(200, items[1].itemID)
