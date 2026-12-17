@@ -38,6 +38,9 @@ local BaseEditor = {
     EMPTY = "Nothing yet. Add the things you always want to carry.",
     UNIVERSAL_EMPTY = "Nothing yet. Add what every character always carries, or never should.",
     TAB_WIDTH = 110,
+    HELP = "What you always carry, whichever Mission profile is picked.\n\n"
+        .. "Universal: shared by every character on your account.\n\n"
+        .. "The tab with your character's name: this character only.",
 }
 addon.BaseEditor = BaseEditor
 
@@ -49,7 +52,8 @@ View.__index = View
 --   target     function -> the EditableList to edit (default: the Base
 --              kit, with its Universal | character switch)
 --   title      function -> the heading (default "Base loadout")
---   subtitle   function -> the text beside it (default "<name> only · always on")
+--   subtitle   function -> the text beside it (the Base loadout has none:
+--              its ? explains it)
 --   label      function -> how messages name the list (default "your Base
 --              loadout")
 --   clearLabel the ⋯ menu's clear action (default "Clear base list…")
@@ -401,6 +405,12 @@ function View:Build(parent)
     end
     self.subheading = Theme.Text(page, "", "regular", 12, "label")
     self.subheading:SetPoint("BOTTOMLEFT", self.heading, "BOTTOMRIGHT", 10, 1)
+    if self.target == nil then
+        -- The Base loadout page: a ? explains its two tabs.
+        self.help = Theme.HelpButton(self:CreateFrame("Button", page), self.environment, "Base loadout",
+            BaseEditor.HELP)
+        self.help:SetPoint("LEFT", self.heading, "RIGHT", 6, 0)
+    end
     if self.subtitleMenu ~= nil then
         -- A small pencil after the subtitle opens its menu.
         local pencil = self:CreateFrame("Button", page)
@@ -802,11 +812,8 @@ function View:Refresh()
     self.empty:SetText(self:EmptyText())
     if self.subtitle ~= nil then
         self.subheading:SetText(self.subtitle() or "")
-    elseif self:OnUniversal() then
-        self.subheading:SetText("every character · always on")
     else
-        local name = self.characterName()
-        self.subheading:SetText((name ~= nil and name ~= "" and (name .. " only · ") or "") .. "always on")
+        self.subheading:SetText("")
     end
     local carry, limit = {}, {}
     local index

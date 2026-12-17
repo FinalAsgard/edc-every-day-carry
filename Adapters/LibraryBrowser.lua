@@ -27,15 +27,15 @@ local LibraryBrowser = {
     TAB_GAP = 6,
     WIDTH = 660,
     ALL = "All",
-    HELP = "Every list on your account, from all your characters, in one place.\n"
-        .. "Use list: this character uses the same list. It stays one shared list, so an edit by any character changes it for everyone using it.\n"
-        .. "Make a copy: this character gets its own copy on My lists. Editing the copy changes only the copy.\n"
-        .. "Used by names the characters using a list. Not used lists wait here until a character uses them.\n"
-        .. "The bin deletes a list from every character.",
+    HELP = "Every list on your account, from all your characters, in one place.\n\n"
+        .. "Use list: adds the list to My lists. Updates are shared with every character using it.\n\n"
+        .. "Make a copy: makes your own copy of the list, not shared with your other characters.\n\n"
+        .. "Used by: the characters using a list.\n\n"
+        .. "The trash can deletes a list from every character.",
     EMPTY = "No lists in the library yet. New list on My lists makes one.",
     EMPTY_FILTER = "No lists in this category.",
-    USE_TIP = "Share this list. Edits change it for every character using it.",
-    COPY_TIP = "Copy it to My lists. Edits change only your copy.",
+    USE_TIP = "Add this list to My lists. Updates are shared with all characters using this list.",
+    COPY_TIP = "Create your own copy of this list that is not shared with your other characters.",
     DELETE_TIP = "Delete this list from every character.",
 }
 addon.LibraryBrowser = LibraryBrowser

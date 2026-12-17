@@ -12,8 +12,8 @@ local Theme = addon.Theme
 local MissionProfiles = {
     TITLE = "Mission profiles",
     HINT = "Pick a profile on the Kit check. Its checked lists are on while it's picked.",
-    HELP = "A profile is a saved set of your lists for one kind of trip, like Questing or Crafting. "
-        .. "Pick one on the Kit check and its checked lists count on top of your Base loadout. "
+    HELP = "A profile is a saved set of your lists for one kind of trip, like Questing or Crafting.\n\n"
+        .. "To use one, choose it from the menu at the top of the Kit check. Its checked lists are added to your Base loadout.\n\n"
         .. "Each character has its own profiles.",
     PROFILE_WIDTH = 210,
     PROFILE_ROW = 32,

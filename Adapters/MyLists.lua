@@ -15,9 +15,9 @@ local MyLists = {
     ROW_GAP = 4,
     GROUP_HEADING = 24,
     GROUP_GAP = 10,
-    HINT = "Click a list to edit its items. Right-click to rename it, move it or stop using it.",
-    HELP = "The lists this character uses, on top of its Base loadout. Turn them on with a Mission profile. "
-        .. "A list used by several characters is one shared list, so an edit here changes it for all of them.",
+    HINT = "Click a list to edit its items. Right-click for more list options.",
+    HELP = "The lists this character uses on top of its Base loadout.\n\n"
+        .. "Turn them on and off with a Mission profile.",
     MENU_WIDTH = 220,
     MENU_ROW = 26,
     MENU_PAD = 6,

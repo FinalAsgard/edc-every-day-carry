@@ -190,7 +190,9 @@ test.test("the editor shows the base list with names, counts and the character",
 
     local shown = texts(world)
     test.assertContains(shown, "Base loadout")
-    test.assertContains(shown, "Aria only · always on")
+    test.assertEqual(nil, string.find(shown, "always on", 1, true), "the ? explains it instead")
+    test.assertTrue(world.editor.help:IsVisible())
+    test.assertContains(world.editor.help.helpText, "Universal: shared by every character")
     test.assertContains(shown, "CARRY · 2")
     test.assertEqual("Morning Glory Dew", world.editor.rows[1].name.text)
     test.assertEqual("20", world.editor.rows[1].countBox.text)
@@ -959,14 +961,12 @@ test.test("the Base kit page switches between Universal and the character's own 
     test.assertEqual("Aria", world.editor.tabs.buttons.character.label.text)
     test.assertTrue(world.editor.tabs.buttons.character.fill:IsShown(), "the character's tab is first chosen")
     test.assertEqual("Morning Glory Dew", world.editor.rows[1].name.text)
-    test.assertContains(texts(world), "Aria only · always on")
 
     tab(world, "universal")
     test.assertTrue(world.editor.tabs.buttons.universal.fill:IsShown())
     test.assertFalse(world.editor.tabs.buttons.character.fill:IsShown())
     test.assertEqual("Major Healing Potion", world.editor.rows[1].name.text)
     test.assertTrue(world.editor.rows[2] == nil or not world.editor.rows[2]:IsShown())
-    test.assertContains(texts(world), "every character · always on")
 
     typeIn(world, "300")
     test.assertEqual(2, #universal, "adds go to Universal")

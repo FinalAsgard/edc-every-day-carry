@@ -242,7 +242,8 @@ end
 
 -- Makes `button` (a Button frame) a page's ? help icon: hovering it shows
 -- `title` and `text` (wrapped) in the game tooltip, where the client has
--- one. Sets button.helpTitle and button.helpText.
+-- one. Each line of `text` is its own tooltip line; an empty line leaves a
+-- gap. Sets button.helpTitle and button.helpText.
 function Theme.HelpButton(button, environment, title, text)
     button:SetSize(20, 20)
     button.icon = Theme.Texture(button, "ARTWORK", Theme.TEXTURES.help, "faint")
@@ -259,7 +260,7 @@ function Theme.HelpButton(button, environment, title, text)
         pcall(tooltip.SetText, tooltip, button.helpTitle, 1, 1, 1)
         local line
         for line in string.gmatch(button.helpText .. "\n", "(.-)\n") do
-            pcall(tooltip.AddLine, tooltip, line, 0.85, 0.87, 0.88, true)
+            pcall(tooltip.AddLine, tooltip, line == "" and " " or line, 0.85, 0.87, 0.88, true)
         end
         pcall(tooltip.Show, tooltip)
     end)
