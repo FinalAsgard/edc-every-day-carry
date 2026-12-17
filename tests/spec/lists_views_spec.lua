@@ -1662,7 +1662,46 @@ test.test("My lists, Change category, the New list dialog and the browser show t
             table.insert(tabs, world.browser.tabs[index].label.text)
         end
     end
-    test.assertEqual("All,Role,Dungeon,Raid,Professions,Professions › Blacksmithing,Other", table.concat(tabs, ","))
+    test.assertEqual("All,Role,Dungeon,Raid,Professions,Other", table.concat(tabs, ","), "no tab for a subcategory")
+    click(world.browser.tabs[1])
+    test.assertTrue(world.browser.rows[2]:IsVisible(), "All lists every list")
+end)
+
+test.test("a category's Library tab shows each subcategory as a closed group first, then its own lists", function()
+    local world = newWorld()
+    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
+    world.library:AddSubcategory("cat4", "Alchemy")
+    makeList(world, "Forge Work", smithing)
+    makeList(world, "Daily Carry", smithing)
+    makeList(world, "Mining", "cat4")
+    openLibrary(world)
     click(world.browser.tabs[5])
-    test.assertTrue(world.browser.rows[2]:IsVisible(), "Professions includes its subcategory's lists")
+
+    local group = world.browser.groups[1]
+    test.assertEqual("BLACKSMITHING", group.label.text)
+    test.assertEqual("2 lists", group.count.text)
+    test.assertEqual("ALCHEMY", world.browser.groups[2].label.text)
+    test.assertEqual("0 lists", world.browser.groups[2].count.text)
+    test.assertEqual(addon.Theme.TEXTURES.chevronRight, group.chevron.texture, "closed to start")
+    test.assertEqual(nil, string.find(texts(world), "Forge Work", 1, true))
+    test.assertTrue(world.browser.rows[1]:IsVisible())
+    local visibleRows = 0
+    local index
+    for index = 1, #world.browser.rows do
+        if world.browser.rows[index]:IsVisible() then
+            visibleRows = visibleRows + 1
+        end
+    end
+    test.assertEqual(1, visibleRows, "only Mining, directly in Professions")
+    test.assertTrue(world.browser.rows[1].points[1][5] < group.points[1][5], "the category's own lists come after its groups")
+
+    click(group)
+    test.assertEqual(addon.Theme.TEXTURES.chevron, group.chevron.texture)
+    local shown = texts(world)
+    test.assertContains(shown, "Forge Work")
+    test.assertContains(shown, "Daily Carry")
+    test.assertEqual(16, world.browser.rows[1].points[1][4], "a group's lists sit a step in")
+
+    click(group)
+    test.assertEqual(nil, string.find(texts(world), "Forge Work", 1, true), "closed again")
 end)

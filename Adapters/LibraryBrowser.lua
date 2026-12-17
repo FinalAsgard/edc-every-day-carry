@@ -2,7 +2,9 @@ local _, addon = ...
 
 -- The Library page of the expanded view, drawn as in the canvas (board 5):
 -- every modifier list on the account, by name, with category filter tabs
--- (All, then the player's categories). Each row shows the list's name,
+-- (All, then the player's top-level categories). A category's tab shows its
+-- subcategories first, each a collapsible group (closed to start), then the
+-- lists directly in the category. Each row shows the list's name,
 -- category and item count, the characters that use it (or "Not used"),
 -- and two actions: "Use list" (a link: one shared list, edited for every
 -- character using it; "Using" once this character does) and "Make a copy"
@@ -15,6 +17,8 @@ local Theme = addon.Theme
 local LibraryBrowser = {
     ROW_HEIGHT = 44,
     ROW_GAP = 4,
+    GROUP_HEIGHT = 30,
+    GROUP_INDENT = 16,
     TAB_HEIGHT = 26,
     TAB_GAP = 6,
     WIDTH = 660,
@@ -40,6 +44,9 @@ function LibraryBrowser.Create(options)
         onCopied = options.onCopied or function() end,
         rows = {},
         tabs = {},
+        groups = {},
+        -- Subcategory groups opened this session, by id.
+        expanded = {},
         filter = nil,
     }, View)
     view.state:OnChange(function()
@@ -127,7 +134,10 @@ function View:LayoutTabs()
     local categories = self.state.library ~= nil and self.state.library:Filters() or {}
     local index
     for index = 1, #categories do
-        table.insert(filters, categories[index])
+        -- Subcategories are groups inside their category's tab.
+        if (categories[index].depth or 0) == 0 then
+            table.insert(filters, categories[index])
+        end
     end
     -- A category that's gone (or Uncategorized emptied) falls back to All.
     local found = self.filter == nil
@@ -370,17 +380,136 @@ function View:ActionButton(parent, label, width, tip, onClick)
     return button
 end
 
+-- A subcategory group's heading: a chevron, its name and its list count.
+-- Clicking it opens or closes the group.
+function View:Group(index)
+    local group = self.groups[index]
+    if group ~= nil then
+        return group
+    end
+    group = self:CreateFrame("Button", self.list)
+    group:SetHeight(LibraryBrowser.GROUP_HEIGHT)
+    group.chevron = Theme.Texture(group, "ARTWORK", Theme.TEXTURES.chevronRight, "label")
+    group.chevron:SetSize(12, 12)
+    group.chevron:SetPoint("LEFT", group, "LEFT", 4, 0)
+    group.label = Theme.Text(group, "", "semibold", 12, "label")
+    group.label:SetPoint("LEFT", group.chevron, "RIGHT", 8, 0)
+    group.count = Theme.Text(group, "", "regular", 11, "faint")
+    group.count:SetPoint("LEFT", group.label, "RIGHT", 8, 0)
+    group:SetScript("OnClick", function()
+        if group.categoryId ~= nil then
+            self:ToggleGroup(group.categoryId)
+        end
+    end)
+    self.groups[index] = group
+    return group
+end
+
+-- Opens or closes subcategory `id`'s group.
+function View:ToggleGroup(id)
+    self.expanded[id] = not self.expanded[id] or nil
+    self:Refresh()
+end
+
+-- What the list shows, in order: { kind = "group", category, count } and
+-- { kind = "list", entry, indent }. On a category's tab its subcategories
+-- come first as groups (their lists only while open), then its own lists;
+-- elsewhere just the lists.
+function View:Items()
+    local library = self.state.library
+    local items = {}
+    if library == nil then
+        return items
+    end
+    local subs = self.filter ~= nil and library:Subcategories(self.filter) or {}
+    if #subs == 0 then
+        local lists = library:All(self.filter)
+        local index
+        for index = 1, #lists do
+            table.insert(items, { kind = "list", entry = lists[index] })
+        end
+        return items
+    end
+    local index
+    for index = 1, #subs do
+        local sub = subs[index]
+        local lists = library:All(sub.id)
+        table.insert(items, { kind = "group", category = sub, count = #lists })
+        if self.expanded[sub.id] then
+            local listIndex
+            for listIndex = 1, #lists do
+                table.insert(items, { kind = "list", entry = lists[listIndex], indent = LibraryBrowser.GROUP_INDENT })
+            end
+        end
+    end
+    local own = library:All(self.filter)
+    for index = 1, #own do
+        if library:CategoryOf(own[index].list) == self.filter then
+            table.insert(items, { kind = "list", entry = own[index] })
+        end
+    end
+    return items
+end
+
 function View:Refresh()
     if self.page == nil then
         return
     end
     self:LayoutTabs()
     local library = self.state.library
-    local lists = library ~= nil and library:All(self.filter) or {}
+    local items = self:Items()
+    local total = library ~= nil and #library:All(self.filter) or 0
+    if total == 0 then
+        items = {}
+    end
     local y = 0
+    local rowIndex, groupIndex = 1, 1
     local index
-    for index = 1, #lists do
-        local entry = lists[index]
+    for index = 1, #items do
+        local item = items[index]
+        if item.kind == "group" then
+            local group = self:Group(groupIndex)
+            group.categoryId = item.category.id
+            group.open = self.expanded[item.category.id] == true
+            group.label:SetText(string.upper(item.category.name))
+            group.count:SetText(item.count .. (item.count == 1 and " list" or " lists"))
+            group.chevron:SetTexture(group.open and Theme.TEXTURES.chevron or Theme.TEXTURES.chevronRight)
+            group:ClearAllPoints()
+            group:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -y)
+            group:SetPoint("RIGHT", self.list, "RIGHT", 0, 0)
+            group:Show()
+            groupIndex = groupIndex + 1
+            y = y + LibraryBrowser.GROUP_HEIGHT + LibraryBrowser.ROW_GAP
+        else
+            self:ShowRow(rowIndex, item.entry, y, item.indent or 0)
+            rowIndex = rowIndex + 1
+            y = y + LibraryBrowser.ROW_HEIGHT + LibraryBrowser.ROW_GAP
+        end
+    end
+    for index = rowIndex, #self.rows do
+        self.rows[index].listId = nil
+        self.rows[index]:Hide()
+    end
+    for index = groupIndex, #self.groups do
+        self.groups[index].categoryId = nil
+        self.groups[index]:Hide()
+    end
+    if total == 0 then
+        self.empty:SetText(self.filter == nil and LibraryBrowser.EMPTY or LibraryBrowser.EMPTY_FILTER)
+        self.empty:Show()
+    else
+        self.empty:Hide()
+    end
+    self.list.contentHeight = y
+    self.list:SetHeight(math.max(1, y))
+    local height = type(self.scroll.GetHeight) == "function" and self.scroll:GetHeight() or nil
+    Theme.ClampScroll(self.scroll, y, tonumber(height) or 0)
+end
+
+-- Fills row `index` with list `entry`, `y` down and `indent` in.
+function View:ShowRow(index, entry, y, indent)
+    local library = self.state.library
+    do
         local row = self:Row(index)
         row.listId = entry.id
         row.title:SetText(entry.list.name .. Theme.ColorCode("label") .. " · " .. select(2, library:CategoryOf(entry.list))
@@ -403,25 +532,10 @@ function View:Refresh()
             row.linkButton:Show()
         end
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -y)
+        row:SetPoint("TOPLEFT", self.list, "TOPLEFT", indent, -y)
         row:SetPoint("RIGHT", self.list, "RIGHT", 0, 0)
         row:Show()
-        y = y + LibraryBrowser.ROW_HEIGHT + LibraryBrowser.ROW_GAP
     end
-    for index = #lists + 1, #self.rows do
-        self.rows[index].listId = nil
-        self.rows[index]:Hide()
-    end
-    if #lists == 0 then
-        self.empty:SetText(self.filter == nil and LibraryBrowser.EMPTY or LibraryBrowser.EMPTY_FILTER)
-        self.empty:Show()
-    else
-        self.empty:Hide()
-    end
-    self.list.contentHeight = y
-    self.list:SetHeight(math.max(1, y))
-    local height = type(self.scroll.GetHeight) == "function" and self.scroll:GetHeight() or nil
-    Theme.ClampScroll(self.scroll, y, tonumber(height) or 0)
 end
 
 -- Shows only one category's lists, by id (nil: all of them).
