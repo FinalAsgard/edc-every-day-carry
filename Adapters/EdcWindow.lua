@@ -448,7 +448,13 @@ function Window:Build()
     end
     local frame = self:CreateFrame("Frame", environment.UIParent, self.frameName)
     frame:Hide()
-    frame:SetFrameStrata("HIGH")
+    -- A normal panel: the bank, bags and other windows (MEDIUM) can cover
+    -- it, and clicking it brings it to the front (Toplevel). Its menus and
+    -- confirms sit higher (DIALOG and up), so they stay above it.
+    frame:SetFrameStrata("MEDIUM")
+    if type(frame.SetToplevel) == "function" then
+        frame:SetToplevel(true)
+    end
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
     frame:SetMovable(true)
@@ -921,6 +927,10 @@ function Window:Show()
     self:Refresh()
     local wasShown = self.frame:IsShown() == true
     self.frame:Show()
+    -- Opening it brings it in front of the other panels.
+    if not wasShown and type(self.frame.Raise) == "function" then
+        self.frame:Raise()
+    end
     self:SyncEscape()
     if not wasShown then
         self:NotifyVisibility(true)

@@ -334,8 +334,9 @@ function View:Build()
     end
     local button = self:CreateFrame("Button", environment.UIParent, "EveryDayCarryLauncher")
     button:SetSize(LauncherButton.SIZE, LauncherButton.SIZE)
-    -- Above the window (HIGH), so the window grows from underneath it.
-    button:SetFrameStrata("DIALOG")
+    -- One step above the window (MEDIUM), so the window grows from
+    -- underneath it; below dialogs and menus.
+    button:SetFrameStrata("HIGH")
     button:SetClampedToScreen(true)
     button:SetMovable(true)
     button:EnableMouse(true)

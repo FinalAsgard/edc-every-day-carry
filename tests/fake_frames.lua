@@ -82,6 +82,14 @@ function methods:SetHeight(height)
     self.height = height
 end
 
+function methods:SetToplevel(toplevel)
+    self.toplevel = toplevel
+end
+
+function methods:Raise()
+    self.raised = (self.raised or 0) + 1
+end
+
 function methods:SetFrameStrata(strata)
     self.strata = strata
 end

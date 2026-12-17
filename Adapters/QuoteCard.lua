@@ -35,7 +35,8 @@ function Card:Build()
     local environment = self.environment
     local frame = environment.CreateFrame("Button", "EveryDayCarryQuoteCard", environment.UIParent)
     frame:SetWidth(QuoteCard.WIDTH)
-    frame:SetFrameStrata("DIALOG")
+    -- Where the launcher sits, at its level: above panels, below dialogs.
+    frame:SetFrameStrata("HIGH")
     frame:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     Theme.Fill(frame, "surface")
     Theme.Border(frame, "divider")

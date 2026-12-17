@@ -400,7 +400,7 @@ end)
 test.test("the button stays until the window has grown into place; folding brings it back first", function()
     local world = newWorld({ resting = true })
     advance(world, 1)
-    test.assertEqual("DIALOG", world.button.strata, "above the window")
+    test.assertEqual("HIGH", world.button.strata, "one step above the window")
     local finish
     world.window.Animate = function(_, grow, done)
         finish = { grow = grow, done = done }

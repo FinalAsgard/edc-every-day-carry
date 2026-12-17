@@ -118,6 +118,7 @@ For each item, across the Universal list, the character list and every list the 
 - **Clicking it opens the Kit check from the button.** The window is anchored so that its round header icon sits exactly where the button was, and it grows out from there. Clicking the header icon, ✕ or Escape steps down: from an expanded page (the editor or Settings) it returns to the Kit check, and from the Kit check it folds the window back into the button. ✕ and "Moving out" close the window and put the button away until the next rested area.
 - Outside rested areas, the window can still be opened with `/edc`, `/everydaycarry` or the minimap button. Folding it there just closes it.
 - It can be dragged; the window follows it. The position is saved, and "Lock button and window" pins both.
+- **Layering**: the window is a normal panel (MEDIUM strata, toplevel). The bank, bags and other game windows can cover it, and clicking it or opening it brings it to the front. The button and the moving-out quote card sit one step up (HIGH), so the window still grows from underneath the button. Menus, confirms and dialogs sit above all of them.
 - **Red glow**: while something is short or over a limit and the window is folded, the button pulses red slowly (about 2.4 s a cycle). Its tooltip says "EDC – Kit check · Questing" (the picked profile) and "4 short · 2 to leave behind". When nothing is wrong there is no glow.
 
 ## Kit check (compact view)
