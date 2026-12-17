@@ -9,6 +9,7 @@ local addon = test.newAddon(
     "Core/DropResolution.lua",
     "Core/EditableList.lua",
     "Core/CarrySummary.lua",
+    "Core/Profiles.lua",
     "Core/Library.lua",
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",

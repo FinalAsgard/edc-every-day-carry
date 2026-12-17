@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Persistence.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Persistence.lua")
 local Persistence = addon.Persistence
 
 local function newClient(database)
@@ -200,7 +200,9 @@ test.test("damaged characters are repaired or dropped", function()
     test.assertTrue(aria.linkedLists.healing)
     test.assertEqual(nil, aria.linkedLists.bad)
     test.assertEqual(nil, aria.linkedLists[4])
-    test.assertEqual("table", type(aria.activeLists))
+    test.assertEqual(nil, aria.activeLists, "the old on/off set goes")
+    test.assertEqual("custom", aria.profiles[1].id, "a damaged character still gets Custom")
+    test.assertEqual("custom", aria.selectedProfile)
     test.assertEqual("table", type(aria.bank))
     test.assertEqual(100, aria.lastSeen)
 
@@ -366,21 +368,24 @@ test.test("logging in creates a character record with empty lists", function()
     test.assertEqual(1000, character.lastSeen)
     test.assertEqual(0, #character.characterList)
     test.assertEqual(nil, next(character.linkedLists))
-    test.assertEqual(nil, next(character.activeLists))
+    test.assertEqual(1, #character.profiles, "Custom only")
+    test.assertEqual("Custom", character.profiles[1].name)
+    test.assertEqual("custom", character.selectedProfile)
+    test.assertEqual(nil, next(character.profiles[1].lists))
 end)
 
 test.test("logging in again updates the record and keeps its lists", function()
     local store = initialize(nil)
     local character = store:RecordCharacter("aria stormwind", "Aria Stormwind", "MAGE", 1000)
     table.insert(character.characterList, { itemID = 1, mode = "carry", count = 1 })
-    character.activeLists.healing = true
+    character.profiles[1].lists.healing = true
 
     store:RecordCharacter("aria stormwind", "Aria Stormwind", nil, 2000)
 
     test.assertEqual(2000, character.lastSeen)
     test.assertEqual("MAGE", character.class, "an unknown class keeps the saved one")
     test.assertEqual(1, #character.characterList)
-    test.assertTrue(character.activeLists.healing)
+    test.assertTrue(character.profiles[1].lists.healing)
 end)
 
 test.test("version 2 data: each base list becomes the character list, unchanged, and Universal is added", function()
@@ -409,6 +414,75 @@ test.test("version 2 data: each base list becomes the character list, unchanged,
     test.assertEqual(0, #database.characters.bryn.characterList)
     test.assertEqual("table", type(database.universalList))
     test.assertEqual(0, #database.universalList, "Universal starts empty")
+end)
+
+test.test("version 2 data: the lists switched on become Custom, selected, so nothing changes", function()
+    local database = {
+        schemaVersion = 2,
+        lists = {
+            tank = { name = "Tank", items = {} },
+            heal = { name = "Heal", items = {} },
+        },
+        characters = {
+            aria = { displayName = "Aria", baseList = {}, linkedLists = { tank = true, heal = true },
+                activeLists = { tank = true } },
+        },
+    }
+
+    local _, _, ready = initialize(database)
+
+    test.assertTrue(ready)
+    local aria = database.characters.aria
+    test.assertEqual(nil, aria.activeLists)
+    test.assertEqual(1, #aria.profiles)
+    test.assertEqual("custom", aria.profiles[1].id)
+    test.assertEqual("Custom", aria.profiles[1].name)
+    test.assertEqual("custom", aria.selectedProfile)
+    test.assertTrue(aria.profiles[1].lists.tank)
+    test.assertEqual(nil, aria.profiles[1].lists.heal, "a list that was off stays off")
+end)
+
+test.test("damaged profiles are repaired: Custom always there, selection and checks kept sane", function()
+    local database = Persistence.NewDatabase()
+    database.lists = { tank = { name = "Tank", items = {} }, heal = { name = "Heal", items = {} } }
+    database.characters = {
+        aria = {
+            displayName = "Aria",
+            linkedLists = { tank = true, heal = true },
+            profiles = {
+                { id = "profile1", name = "Questing", lists = { tank = true, gone = true, heal = "yes" } },
+                { id = "profile1", name = "Again", lists = {} },
+                { id = "profile2", name = "questing", lists = {} },
+                { id = "profile3", name = "", lists = {} },
+                "junk",
+                { id = "profile4", name = "Raid", lists = "none" },
+            },
+            selectedProfile = "profile9",
+        },
+        bryn = {
+            displayName = "Bryn",
+            linkedLists = {},
+            profiles = { { id = "custom", name = "Renamed", lists = { tank = true } } },
+            selectedProfile = "custom",
+        },
+    }
+
+    initialize(database)
+
+    local aria = database.characters.aria
+    test.assertEqual(3, #aria.profiles, "Custom, Questing, Raid")
+    test.assertEqual("custom", aria.profiles[1].id, "a missing Custom comes back first")
+    test.assertEqual("Questing", aria.profiles[2].name)
+    test.assertEqual("Raid", aria.profiles[3].name)
+    test.assertTrue(aria.profiles[2].lists.tank)
+    test.assertEqual(nil, aria.profiles[2].lists.gone, "a deleted list is dropped")
+    test.assertEqual(nil, aria.profiles[2].lists.heal, "a damaged check is dropped")
+    test.assertEqual("table", type(aria.profiles[3].lists))
+    test.assertEqual("custom", aria.selectedProfile, "a missing selection falls back to Custom")
+
+    local bryn = database.characters.bryn
+    test.assertEqual("Custom", bryn.profiles[1].name, "Custom keeps its name")
+    test.assertEqual(nil, bryn.profiles[1].lists.tank, "a list Bryn doesn't link is dropped")
 end)
 
 test.test("running the version 3 migration again changes nothing", function()

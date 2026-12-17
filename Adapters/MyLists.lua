@@ -2,7 +2,8 @@ local _, addon = ...
 
 -- The My lists page of the expanded view, drawn as in the canvas (board
 -- 4b): this character's lists grouped by category, each row with its item
--- count, an on/off switch and a chevron. Clicking a row opens the list in
+-- count and a chevron. It manages lists only: which are on is set by the
+-- Mission Profiles. Clicking a row opens the list in
 -- the same editor as the base list, with ‹ back to the overview. "New list"
 -- opens the New list dialog; "Add existing" opens the library browser.
 -- Right-clicking a row opens its menu: Rename, Change category (both apply
@@ -67,7 +68,7 @@ function MyLists.Create(options)
             if list == nil then
                 return ""
             end
-            return view:CategoryName(list) .. " · " .. (view.state:IsActive(view.editing) and "on" or "off")
+            return view:CategoryName(list)
         end,
         label = function()
             local list = view.editing and view.state:List(view.editing)
@@ -87,7 +88,7 @@ function MyLists.Create(options)
                 view:CopyInstead()
             end,
         },
-        -- The pencil after "Raid · on": pick the list's category.
+        -- The pencil after "Raid": pick the list's category.
         subtitleMenu = function()
             return view:CategoryActions(view.editing)
         end,
@@ -205,15 +206,6 @@ function View:Build(parent)
     return page
 end
 
--- A switch track and knob, drawn on or off.
-local function drawSwitch(switch, on)
-    switch.on = on
-    switch.track:SetVertexColor(Theme.Color(on and "switchOn" or "raised"))
-    switch.knob:SetVertexColor(Theme.Color(on and "text" or "faint"))
-    switch.knob:ClearAllPoints()
-    switch.knob:SetPoint("LEFT", switch, "LEFT", on and 17 or 3, 0)
-end
-
 function View:Row(index)
     local row = self.rows[index]
     if row ~= nil then
@@ -242,19 +234,6 @@ function View:Row(index)
         end
     end)
 
-    local switch = self:CreateFrame("Button", row)
-    switch:SetSize(32, 18)
-    switch:SetPoint("RIGHT", row.chevron, "LEFT", -10, 0)
-    switch.track = Theme.Texture(switch, "BACKGROUND", Theme.TEXTURES.pill, "raised")
-    switch.track:SetAllPoints(switch)
-    switch.knob = Theme.Texture(switch, "ARTWORK", Theme.TEXTURES.circle, "faint")
-    switch.knob:SetSize(12, 12)
-    switch:SetScript("OnClick", function()
-        if row.listId ~= nil then
-            self.state:SetActive(row.listId, not switch.on)
-        end
-    end)
-    row.switch = switch
     self.rows[index] = row
     return row
 end
@@ -282,7 +261,7 @@ function View:Refresh()
         return
     end
     local groups = self.state:Groups()
-    local total, on = 0, 0
+    local total = 0
     local y, rowIndex, headingIndex = 0, 1, 1
     local groupIndex
     for groupIndex = 1, #groups do
@@ -306,7 +285,6 @@ function View:Refresh()
             row.name:SetText(entry.list.name)
             local shared = #self.state:SharedWith(entry.id) > 0
             row.items:SetText(itemsText(#entry.list.items) .. (shared and " · shared" or ""))
-            drawSwitch(row.switch, entry.active)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -y)
             row:SetPoint("RIGHT", self.list, "RIGHT", 0, 0)
@@ -314,9 +292,6 @@ function View:Refresh()
             y = y + MyLists.ROW_HEIGHT + MyLists.ROW_GAP
             rowIndex = rowIndex + 1
             total = total + 1
-            if entry.active then
-                on = on + 1
-            end
         end
     end
     local index
@@ -332,7 +307,7 @@ function View:Refresh()
         self.count:SetText("")
     else
         self.empty:Hide()
-        self.count:SetText(on .. " of " .. total .. " on")
+        self.count:SetText(total .. (total == 1 and " list" or " lists"))
     end
     self.list.contentHeight = y
     self.list:SetHeight(math.max(1, y))
@@ -386,7 +361,8 @@ function View:ConfirmDelete()
 end
 
 -- "Make a copy instead": the shared list being edited becomes a copy of
--- this character's own (same name, items and on/off), and the copy opens.
+-- this character's own (same name and items, checked in the same
+-- profiles), and the copy opens.
 function View:CopyInstead()
     if self.editing == nil then
         return nil

@@ -1,15 +1,16 @@
 local _, addon = ...
 
--- The compact view, drawn as in the canvas: the header shows Base (always
--- on) and one Lists chip (a count badge, gray at 0 and gold at 1+, with the
--- active list names beside it), then Still need and Leave behind, or
--- Squared away. The chip opens a dropdown of this character's lists under
--- category headings, each with a checkbox, ending with "New list…". It
--- only switches lists on and off and starts new ones; renaming, deleting
--- and stopping using a list happen on My lists. It
--- redraws when the carry state changes (edits, bag changes, lists switched
--- on or off, an item's data arriving), and tells the window its height so
--- the window fits it.
+-- The compact view, drawn as in the canvas: the header shows the Mission
+-- Profile picker, and on Custom a Lists chip (a count badge, gray at 0 and
+-- gold at 1+), then Still need and Leave behind, or Squared away. The
+-- picker opens a dropdown of this character's profiles; picking one sets
+-- which lists are on. The Lists chip opens a dropdown of this character's
+-- lists under category headings, each with a checkbox that edits Custom,
+-- ending with "New list…". Profiles are set up on the Mission profiles
+-- page; renaming, deleting and stopping using a list happen on My lists. It
+-- redraws when the carry state changes (edits, bag changes, a profile
+-- picked, lists checked, an item's data arriving), and tells the window
+-- its height so the window fits it.
 local Theme = addon.Theme
 
 local KitCheck = {
@@ -18,6 +19,7 @@ local KitCheck = {
     ROW_GAP = 6,
     SQUARED_HEIGHT = 230,
     LISTS_CHIP_WIDTH = 84,
+    PROFILE_WIDTH = 160,
     MENU_WIDTH = 260,
     MENU_ROW = 32,
     MENU_HEADING = 24,
@@ -29,6 +31,15 @@ addon.KitCheck = KitCheck
 
 local View = {}
 View.__index = View
+
+local function drawCheckbox(box, on)
+    box.fill:SetVertexColor(Theme.Color(on and "soft" or "input"))
+    if on then
+        box.check:Show()
+    else
+        box.check:Hide()
+    end
+end
 
 -- options: environment, state (CarryState), itemInfo (ItemInfo),
 -- onNewList (function: open the New list dialog), exclusions (Exclusions
@@ -62,19 +73,9 @@ function View:CreateFrame(frameType, parent)
     return self.environment.CreateFrame(frameType, nil, parent)
 end
 
--- The "Base" chip: always on, so it carries a lock.
+-- The profile picker front and center, then the Lists chip (Custom only).
 function View:BuildChips(page)
-    local chip = self:CreateFrame("Frame", page)
-    chip:SetSize(64, 26)
-    chip:SetPoint("TOPLEFT", page, "TOPLEFT", 16, 0)
-    Theme.Fill(chip, "raised")
-    Theme.Border(chip, "border")
-    local lock = Theme.Texture(chip, "ARTWORK", Theme.TEXTURES.lock, "muted")
-    lock:SetSize(11, 11)
-    lock:SetPoint("LEFT", chip, "LEFT", 10, 0)
-    local label = Theme.Text(chip, addon.CarryState.BASE, "semibold", 12, "text")
-    label:SetPoint("LEFT", lock, "RIGHT", 6, 0)
-    self.baseChip = chip
+    self:BuildProfilePicker(page)
     self:BuildListsChip(page)
     local divider = Theme.Texture(page, "BORDER", nil, "divider")
     divider:SetHeight(1)
@@ -82,11 +83,114 @@ function View:BuildChips(page)
     divider:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, -KitCheck.CHIPS_HEIGHT)
 end
 
--- "Lists", a count badge and a chevron; then the active names, muted.
+-- The selected profile's name and a chevron.
+function View:BuildProfilePicker(page)
+    local picker = self:CreateFrame("Button", page)
+    picker:SetSize(KitCheck.PROFILE_WIDTH, 26)
+    picker:SetPoint("TOPLEFT", page, "TOPLEFT", 16, 0)
+    Theme.Fill(picker, "raised")
+    Theme.Border(picker, "border")
+    picker.label = Theme.Text(picker, "", "semibold", 12, "text")
+    picker.label:SetPoint("LEFT", picker, "LEFT", 10, 0)
+    picker.label:SetPoint("RIGHT", picker, "RIGHT", -24, 0)
+    picker.label:SetJustifyH("LEFT")
+    picker.label:SetWordWrap(false)
+    local chevron = Theme.Texture(picker, "ARTWORK", Theme.TEXTURES.chevron, "label")
+    chevron:SetSize(10, 10)
+    chevron:SetPoint("RIGHT", picker, "RIGHT", -8, 0)
+    picker:SetScript("OnClick", function()
+        self:ToggleProfileMenu()
+    end)
+    self.profilePicker = picker
+end
+
+-- The profile dropdown: one row per profile, the selected one checked.
+-- Picking one closes it.
+function View:BuildProfileMenu()
+    local catcher = self:CreateFrame("Button", self.environment.UIParent)
+    catcher:SetAllPoints(self.environment.UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:CloseProfileMenu()
+    end)
+    catcher:Hide()
+    local menu = self:CreateFrame("Frame", catcher)
+    menu:SetWidth(KitCheck.MENU_WIDTH)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:EnableMouse(true)
+    menu:EnableKeyboard(true)
+    menu:SetScript("OnKeyDown", function(_, key)
+        if key == "ESCAPE" then
+            self:CloseProfileMenu()
+        end
+    end)
+    Theme.Fill(menu, "menu")
+    Theme.Border(menu, "iconEdge")
+    menu.items = {}
+    self.profileMenu, self.profileCatcher = menu, catcher
+end
+
+function View:FillProfileMenu()
+    local menu = self.profileMenu
+    local profiles = self.state:Profiles()
+    local y = 6
+    local index
+    for index = 1, #profiles do
+        local profile = profiles[index]
+        local item = menu.items[index]
+        if item == nil then
+            item = self:MenuButton(menu)
+            item:SetScript("OnClick", function()
+                if item.profileId ~= nil then
+                    self:CloseProfileMenu()
+                    self.state:SelectProfile(item.profileId)
+                end
+            end)
+            menu.items[index] = item
+        end
+        item.profileId = profile.id
+        item.label:SetText(profile.name)
+        item.items:SetText("")
+        drawCheckbox(item.box, profile.selected)
+        item:ClearAllPoints()
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
+        item:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
+        item:Show()
+        y = y + KitCheck.MENU_ROW
+    end
+    for index = #profiles + 1, #menu.items do
+        menu.items[index].profileId = nil
+        menu.items[index]:Hide()
+    end
+    menu:SetHeight(y + 6)
+end
+
+function View:ToggleProfileMenu()
+    if self.profileMenu ~= nil and self.profileCatcher:IsShown() then
+        self:CloseProfileMenu()
+        return
+    end
+    if self.profileMenu == nil then
+        self:BuildProfileMenu()
+    end
+    self:FillProfileMenu()
+    self.profileMenu:ClearAllPoints()
+    self.profileMenu:SetPoint("TOPLEFT", self.profilePicker, "BOTTOMLEFT", 0, -4)
+    self.profileCatcher:Show()
+end
+
+function View:CloseProfileMenu()
+    if self.profileCatcher ~= nil then
+        self.profileCatcher:Hide()
+    end
+end
+
+-- "Lists", a count badge and a chevron: Custom's lists, picked one by one.
 function View:BuildListsChip(page)
     local chip = self:CreateFrame("Button", page)
     chip:SetSize(KitCheck.LISTS_CHIP_WIDTH, 26)
-    chip:SetPoint("LEFT", self.baseChip, "RIGHT", 6, 0)
+    chip:SetPoint("LEFT", self.profilePicker, "RIGHT", 6, 0)
     Theme.Fill(chip, "surface")
     Theme.Border(chip, "border")
     chip.label = Theme.Text(chip, "Lists", "regular", 12, "text")
@@ -105,19 +209,25 @@ function View:BuildListsChip(page)
         self:ToggleListsMenu()
     end)
     self.listsChip = chip
-
-    self.activeNames = Theme.Text(page, "", "regular", 11, "label")
-    self.activeNames:SetPoint("LEFT", chip, "RIGHT", 8, 0)
-    self.activeNames:SetPoint("RIGHT", page, "RIGHT", self.exclusions ~= nil and -44 or -16, 0)
     if self.exclusions ~= nil then
         self:BuildPlaceButton(page)
     end
-    self.activeNames:SetJustifyH("LEFT")
-    self.activeNames:SetWordWrap(false)
 end
 
--- The badge and names for the lists switched on.
+-- The picker's profile name; on Custom, the Lists chip and its badge for
+-- the lists checked.
 function View:RefreshChips()
+    local profile = self.state:SelectedProfile()
+    self.profilePicker.label:SetText(profile ~= nil and profile.name or addon.Profiles.CUSTOM_NAME)
+    if self.profileMenu ~= nil and self.profileCatcher:IsShown() then
+        self:FillProfileMenu()
+    end
+    if profile ~= nil and not self.state:IsCustomSelected() then
+        self.listsChip:Hide()
+        self:CloseListsMenu()
+        return
+    end
+    self.listsChip:Show()
     local names = self.state:ActiveNames()
     local badge = self.listsChip.badge
     badge.count:SetText(tostring(#names))
@@ -128,14 +238,13 @@ function View:RefreshChips()
         badge.fill:SetVertexColor(Theme.Color("raised"))
         badge.count:SetTextColor(Theme.Color("label"))
     end
-    self.activeNames:SetText(table.concat(names, " · "))
     if self.menu ~= nil and self.menuCatcher:IsShown() then
         self:FillListsMenu()
     end
 end
 
 -- The Lists dropdown: under the chip, closed by clicking elsewhere or
--- Escape. Switching a list on or off keeps it open.
+-- Escape. Checking a list on or off keeps it open.
 function View:BuildListsMenu()
     local environment = self.environment
     local catcher = self:CreateFrame("Button", environment.UIParent)
@@ -200,15 +309,6 @@ function View:MenuButton(menu)
     item.items = Theme.Text(item, "", "regular", 11, "label")
     item.items:SetPoint("RIGHT", item, "RIGHT", -8, 0)
     return item
-end
-
-local function drawCheckbox(box, on)
-    box.fill:SetVertexColor(Theme.Color(on and "soft" or "input"))
-    if on then
-        box.check:Show()
-    else
-        box.check:Hide()
-    end
 end
 
 -- ⋯ at the end of the chips row: "Don't open here by itself", for this
@@ -364,7 +464,7 @@ function View:FillListsMenu()
                 item = self:MenuButton(menu)
                 item:SetScript("OnClick", function()
                     if item.listId ~= nil then
-                        self.state:SetActive(item.listId, not item.active)
+                        self.state:SetChecked(addon.Profiles.CUSTOM_ID, item.listId, not item.active)
                     end
                 end)
                 menu.items[itemIndex] = item

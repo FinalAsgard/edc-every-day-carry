@@ -2,6 +2,7 @@ local test = require("tests.test_helper")
 local FakeFrames = require("tests.fake_frames")
 
 local addon = test.newAddon(
+    "Core/Profiles.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
@@ -233,11 +234,14 @@ test.test("the tooltip shows the counts, or Squared away", function()
     world.state:SetCounts({ [200] = 3 })
 
     world.button.scripts.OnEnter(world.button)
-    test.assertEqual("EDC – Kit check", shown[1])
+    test.assertEqual("EDC – Kit check · Custom", shown[1], "the title names the profile")
     test.assertEqual("1 short · 1 to leave behind", shown[2])
 
     world.state:SetCounts({ [100] = 2, [200] = 1 })
     test.assertEqual("Squared away", shown[2], "an open tooltip follows the bags")
+
+    world.state:SelectProfile(world.state:CreateProfile("Questing"))
+    test.assertEqual("EDC – Kit check · Questing", shown[1], "and follows a profile switch")
 end)
 
 test.test("the Button in rested areas setting hides and shows it; /edc still works", function()

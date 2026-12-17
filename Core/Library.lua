@@ -2,12 +2,13 @@ local _, addon = ...
 
 -- The account-wide library of modifier lists, and each character's links to
 -- them. Lists are linked, never copied: every character that links a list
--- edits the same item array. Each character keeps its own on/off state for
--- the lists it links, and a list stays on until it's switched off.
+-- edits the same item array. Which linked lists are on comes from the
+-- character's selected Mission Profile (Profiles).
 --
 -- Works on the saved data Persistence repairs:
 --   database.lists       list id -> { name, categoryId, items }
---   database.characters  key -> { linkedLists, activeLists (id -> true) }
+--   database.characters  key -> { linkedLists (id -> true), profiles,
+--                        selectedProfile }
 --   database.categories  the ordered categories, { { id, name, parentId }, ... }
 -- A list points at its category by id, so a rename reaches every list. A
 -- list without one (or whose category is gone) is Uncategorized, shown
@@ -156,19 +157,10 @@ function Store:IsLinked(characterKey, id)
     return character ~= nil and character.linkedLists[id] == true and self:Get(id) ~= nil
 end
 
+-- Whether list `id` is on: checked in the character's selected profile.
 function Store:IsActive(characterKey, id)
-    local character = self:Character(characterKey)
-    return self:IsLinked(characterKey, id) and character.activeLists[id] == true
-end
-
--- Switches a linked list on or off for one character. Returns true, or nil
--- and "not linked".
-function Store:SetActive(characterKey, id, on)
-    if not self:IsLinked(characterKey, id) then
-        return nil, "not linked"
-    end
-    self:Character(characterKey).activeLists[id] = on and true or nil
-    return true
+    return self:IsLinked(characterKey, id)
+        and addon.Profiles.ActiveListIds(self:Character(characterKey))[id] == true
 end
 
 -- By name, ignoring case, then by id so the order is stable.
@@ -181,17 +173,18 @@ local function byName(a, b)
 end
 
 -- This character's linked lists as { id, list }, by name. With `activeOnly`,
--- only the ones switched on.
+-- only the ones the selected profile checks.
 function Store:Linked(characterKey, activeOnly)
     local character = self:Character(characterKey)
     local linked = {}
     if character == nil then
         return linked
     end
+    local active = activeOnly and addon.Profiles.ActiveListIds(character) or nil
     local id
     for id in pairs(character.linkedLists) do
         local list = self:Get(id)
-        if list ~= nil and (not activeOnly or character.activeLists[id] == true) then
+        if list ~= nil and (not activeOnly or active[id] == true) then
             table.insert(linked, { id = id, list = list })
         end
     end
@@ -216,7 +209,8 @@ end
 -- The lists by category, as a tree: every category in order, each with its
 -- own lists and its subcategories (with theirs), then Uncategorized when
 -- any list is in it. With `characterKey`, only that character's linked
--- lists (each marked `active`); without, every list in the library. Lists
+-- lists (each marked `active` when the selected profile checks it);
+-- without, every list in the library. Lists
 -- are by name. Returns { { id, name, label, lists = { { id, list, active
 -- }, ... }, children = { { id, name, label, parentId, lists }, ... } }, ... }.
 function Store:Tree(characterKey)
@@ -224,9 +218,10 @@ function Store:Tree(characterKey)
     if characterKey ~= nil then
         entries = self:Linked(characterKey)
         local character = self:Character(characterKey)
+        local active = character ~= nil and addon.Profiles.ActiveListIds(character) or {}
         local index
         for index = 1, #entries do
-            entries[index].active = character.activeLists[entries[index].id] == true
+            entries[index].active = active[entries[index].id] == true
         end
     else
         entries = self:All()
@@ -391,7 +386,8 @@ function Store:CopyList(id, characterKey)
     return copyId
 end
 
--- Stops one character using list `id`: the link and its on/off state go.
+-- Stops one character using list `id`: the link goes, and the list leaves
+-- every one of the character's profiles.
 -- Other characters keep the list; one nobody uses stays in the library.
 -- Returns true, or nil and "not linked".
 function Store:Unlink(characterKey, id)
@@ -400,7 +396,7 @@ function Store:Unlink(characterKey, id)
     end
     local character = self:Character(characterKey)
     character.linkedLists[id] = nil
-    character.activeLists[id] = nil
+    addon.Profiles.RemoveList(character, id)
     return true
 end
 
@@ -415,7 +411,7 @@ function Store:DeleteList(id)
     local _, character
     for _, character in pairs(self.database.characters) do
         character.linkedLists[id] = nil
-        character.activeLists[id] = nil
+        addon.Profiles.RemoveList(character, id)
     end
     self.database.lists[id] = nil
     return users
@@ -470,7 +466,7 @@ function Store:Characters()
     return characters
 end
 
--- Forgets character `characterKey`: its data, links and on/off states go,
+-- Forgets character `characterKey`: its data, links and profiles go,
 -- so it leaves every list's users. Its lists stay in the library. The
 -- character playing now (`currentKey`) can't be forgotten. Returns true, or
 -- nil and "current character" or "unknown character".

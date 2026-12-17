@@ -16,7 +16,8 @@ local _, addon = ...
 --   characters     character key -> {
 --                      displayName, class, characterList (items: the
 --                      character's own list on the Base kit page),
---                      linkedLists and activeLists (list id -> true),
+--                      linkedLists (list id -> true), profiles and
+--                      selectedProfile (Mission Profiles: see Profiles),
 --                      bank (snapshot), lastSeen }
 --   exclusions     excluded locations
 --   categories     the ordered list categories: { { id, name, parentId },
@@ -92,7 +93,8 @@ function Persistence.NewCharacter(displayName, class)
         class = class,
         characterList = {},
         linkedLists = {},
-        activeLists = {},
+        profiles = { addon.Profiles.NewCustom() },
+        selectedProfile = addon.Profiles.CUSTOM_ID,
         bank = {},
         settings = {},
     }
@@ -180,7 +182,65 @@ local function repairLists(lists)
     return lists
 end
 
-local function repairCharacters(characters)
+-- The character's profiles: an array of { id, name, lists } with distinct
+-- ids and names, checking only lists the character links that still exist.
+-- Custom is always there, named Custom. Older data without profiles gets
+-- Custom holding the lists that were switched on. A selected profile that's
+-- gone falls back to Custom.
+local function repairProfiles(character, lists)
+    local Profiles = addon.Profiles
+    local profiles = character.profiles
+    if type(profiles) ~= "table" then
+        profiles = { Profiles.NewCustom(repairIdSet(character.activeLists)) }
+    end
+    character.activeLists = nil
+    local indexes = {}
+    local key
+    for key in pairs(profiles) do
+        if isWholeNumber(key) and key >= 1 then
+            table.insert(indexes, key)
+        end
+    end
+    table.sort(indexes)
+    local repaired, seenIds, seenNames = {}, {}, {}
+    local hasCustom = false
+    local index
+    for index = 1, #indexes do
+        local profile = profiles[indexes[index]]
+        if type(profile) == "table" and type(profile.id) == "string" and profile.id ~= ""
+            and not seenIds[profile.id]
+        then
+            if profile.id == Profiles.CUSTOM_ID then
+                profile.name = Profiles.CUSTOM_NAME
+                hasCustom = true
+            end
+            if type(profile.name) == "string" and profile.name ~= ""
+                and not seenNames[string.lower(profile.name)]
+            then
+                seenIds[profile.id] = true
+                seenNames[string.lower(profile.name)] = true
+                local checked = repairIdSet(profile.lists)
+                local id
+                for id in pairs(checked) do
+                    if character.linkedLists[id] ~= true or lists[id] == nil then
+                        checked[id] = nil
+                    end
+                end
+                profile.lists = checked
+                table.insert(repaired, profile)
+            end
+        end
+    end
+    if not hasCustom then
+        table.insert(repaired, 1, Profiles.NewCustom())
+    end
+    character.profiles = repaired
+    if type(character.selectedProfile) ~= "string" or not seenIds[character.selectedProfile] then
+        character.selectedProfile = Profiles.CUSTOM_ID
+    end
+end
+
+local function repairCharacters(characters, lists)
     characters = tableOr(characters, {})
     local key, character
     for key, character in pairs(characters) do
@@ -195,7 +255,7 @@ local function repairCharacters(characters)
             end
             character.characterList = Persistence.RepairItems(character.characterList)
             character.linkedLists = repairIdSet(character.linkedLists)
-            character.activeLists = repairIdSet(character.activeLists)
+            repairProfiles(character, lists)
             character.bank = tableOr(character.bank, {})
             character.settings = tableOr(character.settings, {})
             if character.lastSeen ~= nil and type(character.lastSeen) ~= "number" then
@@ -307,7 +367,7 @@ function Persistence.Repair(database)
     database.settings = tableOr(database.settings, {})
     database.lists = repairLists(database.lists)
     database.universalList = Persistence.RepairItems(database.universalList)
-    database.characters = repairCharacters(database.characters)
+    database.characters = repairCharacters(database.characters, database.lists)
     database.exclusions = repairExclusions(database.exclusions)
     database.categories = repairCategories(database.categories)
     -- The moving-out quotes' shuffled order (QuoteDeck), account-wide.
@@ -380,7 +440,9 @@ end
 
 -- Version 3: the Base kit splits in two. Each character's base list becomes
 -- their character list, unchanged, and an account-wide Universal list is
--- added (empty). Safe to run again: a character list already there is kept.
+-- added (empty). The lists each character had switched on become their
+-- Custom profile, selected, so nothing changes. Safe to run again: a
+-- character list or profiles already there are kept.
 Persistence.MIGRATIONS[3] = function(database)
     if type(database.characters) == "table" then
         local _, character
@@ -390,6 +452,18 @@ Persistence.MIGRATIONS[3] = function(database)
                     character.characterList = character.baseList
                 end
                 character.baseList = nil
+                if type(character.profiles) ~= "table" then
+                    local active = {}
+                    local id, on
+                    for id, on in pairs(type(character.activeLists) == "table" and character.activeLists or {}) do
+                        if on == true then
+                            active[id] = true
+                        end
+                    end
+                    character.profiles = { addon.Profiles.NewCustom(active) }
+                    character.selectedProfile = addon.Profiles.CUSTOM_ID
+                end
+                character.activeLists = nil
             end
         end
     end

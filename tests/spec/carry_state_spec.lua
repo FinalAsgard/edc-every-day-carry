@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
+local addon = test.newAddon("Core/Profiles.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
     "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
     "Core/TooltipLine.lua")
 
@@ -120,7 +120,7 @@ test.test("switching a list on adds it to the summary, named as the deciding lis
     test.assertEqual(0, #before.stillNeed, "the list is off")
     test.assertEqual(1, #before.leaveBehind, "Base alone caps it at 5")
 
-    test.assertTrue(state:SetActive(id, true))
+    test.assertTrue(state:SetChecked("custom", id, true))
     local after = state:Summary()
     test.assertEqual("Molten Core", table.concat(after.activeLists, ","))
     test.assertEqual("Molten Core", table.concat(state:ActiveNames(), ","))
@@ -138,7 +138,7 @@ test.test("a list this character doesn't link has no editor and can't be switche
     local other = addon.Library.Create(database):CreateList("Bryn's", "bryn", "cat5")
 
     test.assertEqual(nil, state:ListEditor(other))
-    test.assertEqual("not linked", select(2, state:SetActive(other, true)))
+    test.assertEqual("not linked", select(2, state:SetChecked("custom", other, true)))
 end)
 
 test.test("without a library there are no lists, and creating one is refused", function()

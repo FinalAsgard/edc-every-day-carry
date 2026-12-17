@@ -36,3 +36,9 @@ test.test("the tooltip names the add-on, then the counts or Squared away", funct
     test.assertEqual("1 to leave behind", LauncherState.CountsText(0, 1))
     test.assertEqual("Squared away", LauncherState.Evaluate(facts()).lines[2])
 end)
+
+test.test("the tooltip's title names the selected profile when there is one", function()
+    local LauncherState = addon.LauncherState
+    test.assertEqual("EDC – Kit check · Questing", LauncherState.Evaluate({ profile = "Questing" }).lines[1])
+    test.assertEqual("EDC – Kit check", LauncherState.Evaluate({}).lines[1])
+end)

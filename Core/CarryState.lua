@@ -2,13 +2,15 @@ local _, addon = ...
 
 -- The character's carry check in one place: the Base kit (the Universal
 -- list and the character's own list), the modifier
--- lists it links from the library (and which are on), the bag counts the
+-- lists it links from the library, its Mission Profiles (the selected one
+-- says which lists are on), the bag counts the
 -- scanner reports, and the summary the Kit check draws. Views listen with
 -- OnChange and redraw. Pure Lua: the bag counts and item names come in from
 -- the adapters.
 local ActiveRequirements = addon.ActiveRequirements
 local CarrySummary = addon.CarrySummary
 local EditableList = addon.EditableList
+local Profiles = addon.Profiles
 
 local CarryState = {
     BASE = ActiveRequirements.BASE,
@@ -174,16 +176,93 @@ function State:CreateList(name, categoryId)
     return id, reason
 end
 
--- Switches one of this character's lists on or off.
-function State:SetActive(id, on)
-    if self.library == nil then
+-- Mission Profiles ------------------------------------------------------
+
+-- This character's saved record, or nil without a library.
+function State:Character()
+    return self.library ~= nil and self.library:Character(self.characterKey) or nil
+end
+
+-- The profiles in order, as { id, name, selected, custom }.
+function State:Profiles()
+    local character = self:Character()
+    local profiles = {}
+    if character == nil then
+        return profiles
+    end
+    local selected = Profiles.Selected(character)
+    local list = Profiles.List(character)
+    local index
+    for index = 1, #list do
+        local profile = list[index]
+        table.insert(profiles, { id = profile.id, name = profile.name, selected = profile == selected,
+            custom = profile.id == Profiles.CUSTOM_ID })
+    end
+    return profiles
+end
+
+-- The selected profile { id, name, lists }, or nil without a library.
+function State:SelectedProfile()
+    local character = self:Character()
+    return character ~= nil and Profiles.Selected(character) or nil
+end
+
+-- Whether Custom (pick lists one by one) is the selected profile.
+function State:IsCustomSelected()
+    local profile = self:SelectedProfile()
+    return profile ~= nil and profile.id == Profiles.CUSTOM_ID
+end
+
+local function profileCall(state, action, ...)
+    local character = state:Character()
+    if character == nil then
         return nil, "no library"
     end
-    local ok, reason = self.library:SetActive(self.characterKey, id, on)
-    if ok then
-        self:Changed()
+    local ok, reason = action(character, ...)
+    if ok ~= nil then
+        state:Changed()
     end
     return ok, reason
+end
+
+-- Picks profile `id`: its lists become the active ones.
+function State:SelectProfile(id)
+    local profile = self:SelectedProfile()
+    if profile ~= nil and profile.id == id then
+        return true
+    end
+    return profileCall(self, Profiles.Select, id)
+end
+
+function State:CreateProfile(name)
+    return profileCall(self, Profiles.Create, name)
+end
+
+function State:RenameProfile(id, name)
+    return profileCall(self, Profiles.Rename, id, name)
+end
+
+function State:DeleteProfile(id)
+    return profileCall(self, Profiles.Delete, id)
+end
+
+-- Why `name` can't name a profile (renaming `exceptId`), or nil.
+function State:ProfileNameProblem(name, exceptId)
+    local character = self:Character()
+    if character == nil then
+        return "no library"
+    end
+    return Profiles.NameProblem(character, name, exceptId)
+end
+
+function State:IsChecked(profileId, listId)
+    local character = self:Character()
+    return character ~= nil and Profiles.IsChecked(character, profileId, listId)
+end
+
+-- Checks or unchecks one of this character's lists in profile `profileId`.
+function State:SetChecked(profileId, listId, on)
+    return profileCall(self, Profiles.SetChecked, profileId, listId, on)
 end
 
 -- The editor (EditableList) for a linked list, kept per list so its Undo
@@ -322,8 +401,9 @@ function State:ForgetCharacter(key)
 end
 
 -- Make a copy instead: this character stops using shared list `id` and
--- gets a copy of its own with the same name, items and on/off state. The
--- other characters keep the original. Returns the copy's id, or nil and why.
+-- gets a copy of its own with the same name and items, checked in the same
+-- profiles. The other characters keep the original. Returns the copy's
+-- id, or nil and why.
 function State:CopyInstead(id)
     if self.library == nil then
         return nil, "no library"
@@ -331,17 +411,24 @@ function State:CopyInstead(id)
     if not self.library:IsLinked(self.characterKey, id) then
         return nil, "not linked"
     end
-    local active = self.library:IsActive(self.characterKey, id)
+    local character = self:Character()
+    local using = Profiles.Using(character, id)
+    local function check(listId)
+        local index
+        for index = 1, #using do
+            Profiles.SetChecked(character, using[index], listId, true)
+        end
+    end
     -- Unlink first, so the copy keeps the name rather than "(copy)".
     self.library:Unlink(self.characterKey, id)
     self.editors[id] = nil
     local copyId, reason = self.library:CopyList(id, self.characterKey)
     if copyId == nil then
         self.library:Link(self.characterKey, id)
-        self.library:SetActive(self.characterKey, id, active)
+        check(id)
         return nil, reason
     end
-    self.library:SetActive(self.characterKey, copyId, active)
+    check(copyId)
     self:Changed()
     return copyId
 end

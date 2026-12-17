@@ -8,6 +8,7 @@ local WindowModel = {
     -- The side panel's pages, top to bottom; Settings sits at the bottom.
     PAGES = {
         { id = "base", label = "Base loadout" },
+        { id = "profiles", label = "Mission profiles" },
         { id = "lists", label = "My lists" },
         { id = "library", label = "Library" },
         { id = "settings", label = "Settings", bottom = true },

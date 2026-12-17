@@ -15,6 +15,7 @@ Core/Identity.lua
 Adapters/ClientProfile.lua
 Adapters/Client.lua
 Core/CharacterKey.lua
+Core/Profiles.lua
 Core/Persistence.lua
 Core/Lifecycle.lua
 Core/LibraryCheck.lua
@@ -46,6 +47,7 @@ Adapters/ItemTooltip.lua
 Adapters/KitCheck.lua
 Adapters/BaseEditor.lua
 Adapters/MyLists.lua
+Adapters/MissionProfiles.lua
 Adapters/NewListDialog.lua
 Adapters/LibraryBrowser.lua
 Adapters/CategorySettings.lua

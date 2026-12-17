@@ -3,8 +3,9 @@ local addonName, addon = ...
 -- The one EDC window, drawn as in the design canvas. It has two views that
 -- switch in place with ✎:
 --   compact   the Kit check (KitCheck), or a placeholder without one
---   expanded  a side panel (Base loadout, My lists, Library; Settings and
---             the version at the bottom) and the selected page
+--   expanded  a side panel (Base loadout, Mission profiles, My lists,
+--             Library; Settings and the version at the bottom) and the
+--             selected page
 -- The header starts with the round crosshair icon. The window's saved
 -- position is that icon's spot, so the launcher button (LauncherButton)
 -- sits exactly on it: the window grows out of the button and folds back
@@ -45,6 +46,7 @@ local EdcWindow = {
     PLACEHOLDERS = {
         compact = "Nothing to check yet. Your base list and modifier lists arrive in a later update; ✎ opens the editor.",
         base = "This character's base list arrives in a later update.",
+        profiles = "Mission profiles arrive in a later update.",
         lists = "Your modifier lists arrive in a later update.",
         library = "The account-wide list library arrives in a later update.",
     },

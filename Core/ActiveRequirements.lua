@@ -1,7 +1,7 @@
 local _, addon = ...
 
 -- Gathers what applies to a character right now: the Universal list and the
--- character's own list, always, then every modifier it has switched on, by
+-- character's own list, always, then the lists its selected Mission Profile checks, by
 -- name. Requirement.Build turns those sources into one requirement per
 -- item; each source is named, so minSource and maxSource say which list
 -- decided. On a tie the earlier source wins: Universal, then the character

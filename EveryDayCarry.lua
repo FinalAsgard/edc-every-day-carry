@@ -235,6 +235,10 @@ local function startInterface(database, characterKey, character)
                 itemInfo = itemInfo,
                 characterName = getCharacterName,
             }),
+            profiles = addon.MissionProfiles.Create({
+                environment = environment,
+                state = carry,
+            }),
             lists = addon.MyLists.Create({
                 environment = environment,
                 state = carry,

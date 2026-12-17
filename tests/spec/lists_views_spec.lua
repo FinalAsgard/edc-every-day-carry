@@ -2,6 +2,7 @@ local test = require("tests.test_helper")
 local FakeFrames = require("tests.fake_frames")
 
 local addon = test.newAddon(
+    "Core/Profiles.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
@@ -20,6 +21,7 @@ local addon = test.newAddon(
     "Adapters/KitCheck.lua",
     "Adapters/BaseEditor.lua",
     "Adapters/MyLists.lua",
+    "Adapters/MissionProfiles.lua",
     "Adapters/NewListDialog.lua",
     "Adapters/LibraryBrowser.lua",
     "Adapters/CategorySettings.lua",
@@ -105,6 +107,7 @@ local function newWorld(base)
         onNewList = openNewList, onAddExisting = function()
             window:ShowPage("library")
         end })
+    world.profiles = addon.MissionProfiles.Create({ environment = environment, state = state })
     world.browser = addon.LibraryBrowser.Create({ environment = environment, state = state,
         onCopied = function(id)
             window:EditList(id)
@@ -120,6 +123,7 @@ local function newWorld(base)
         views = {
             compact = world.kitCheck,
             base = addon.BaseEditor.Create({ environment = environment, state = state, itemInfo = itemInfo }),
+            profiles = world.profiles,
             lists = world.lists,
             library = world.browser,
         },
@@ -145,7 +149,7 @@ local function makeList(world, name, category, items, active)
         table.insert(world.database.lists[id].items, items[index])
     end
     if active then
-        world.library:SetActive("aria", id, true)
+        addon.Profiles.SetChecked(world.library:Character("aria"), "custom", id, true)
     end
     world.state:Changed()
     return id
@@ -163,19 +167,19 @@ local function menuEntry(world, label)
     error("no dropdown entry " .. label)
 end
 
-test.test("the Lists chip shows a gray 0 with no lists on", function()
+test.test("the header shows the profile picker, and on Custom a Lists chip with a gray 0", function()
     local world = newWorld()
     world.window:Show()
 
+    test.assertEqual("Custom", world.kitCheck.profilePicker.label.text)
     local badge = world.kitCheck.listsChip.badge
+    test.assertTrue(world.kitCheck.listsChip:IsShown())
     test.assertEqual("0", badge.count.text)
     test.assertEqual(addon.Theme.COLORS.raised[1], badge.fill.color[1])
-    test.assertEqual("", world.kitCheck.activeNames.text)
-    test.assertContains(texts(world), "Base")
     test.assertContains(texts(world), "Lists")
 end)
 
-test.test("with lists on the badge turns gold and their names show beside it", function()
+test.test("with lists on the badge turns gold", function()
     local world = newWorld()
     makeList(world, "Molten Core", "cat3", {}, true)
     makeList(world, "Healer", "cat1", {}, true)
@@ -185,7 +189,48 @@ test.test("with lists on the badge turns gold and their names show beside it", f
     local badge = world.kitCheck.listsChip.badge
     test.assertEqual("2", badge.count.text)
     test.assertEqual(addon.Theme.COLORS.badgeGold[1], badge.fill.color[1])
-    test.assertEqual("Healer · Molten Core", world.kitCheck.activeNames.text)
+end)
+
+local function profileEntry(world, label)
+    local menu = world.kitCheck.profileMenu
+    local index
+    for index = 1, #menu.items do
+        local item = menu.items[index]
+        if item:IsVisible() and item.label.text == label then
+            return item
+        end
+    end
+    error("no profile entry " .. label)
+end
+
+test.test("picking a profile on the Kit check switches its lists in place; Lists shows only on Custom", function()
+    local world = newWorld()
+    local forge = makeList(world, "Forge Work", "cat4", { carry(300, 1) })
+    makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    local crafting = world.state:CreateProfile("Crafting")
+    world.state:SetChecked(crafting, forge, true)
+    world.window:Show()
+    test.assertContains(texts(world), "Major Healing Potion")
+
+    click(world.kitCheck.profilePicker)
+    local shown = texts(world, world.kitCheck.profileMenu)
+    test.assertContains(shown, "Custom")
+    test.assertContains(shown, "Crafting")
+    test.assertTrue(profileEntry(world, "Custom").box.check:IsShown(), "the picked profile is checked")
+    click(profileEntry(world, "Crafting"))
+
+    test.assertFalse(world.kitCheck.profileCatcher:IsShown(), "picking closes the dropdown")
+    test.assertEqual(crafting, world.database.characters.aria.selectedProfile)
+    test.assertEqual("Crafting", world.kitCheck.profilePicker.label.text)
+    test.assertFalse(world.kitCheck.listsChip:IsShown(), "no Lists dropdown off Custom")
+    local now = texts(world)
+    test.assertContains(now, "Elixir of the Mongoose")
+    test.assertEqual(nil, string.find(now, "Major Healing Potion", 1, true), "Custom's list is off")
+
+    click(world.kitCheck.profilePicker)
+    click(profileEntry(world, "Custom"))
+    test.assertTrue(world.kitCheck.listsChip:IsShown())
+    test.assertContains(texts(world), "Major Healing Potion")
 end)
 
 test.test("the dropdown lists the character's lists under category headings, with checkboxes", function()
@@ -221,7 +266,7 @@ test.test("a checkbox switches a list on and off, saved per character, and the m
 
     click(menuEntry(world, "Healer"))
 
-    test.assertTrue(world.database.characters.aria.activeLists[id])
+    test.assertTrue(world.database.characters.aria.profiles[1].lists[id])
     test.assertTrue(world.kitCheck.menuCatcher:IsShown())
     test.assertTrue(menuEntry(world, "Healer").box.check:IsShown())
     test.assertEqual("1", world.kitCheck.listsChip.badge.count.text)
@@ -229,7 +274,7 @@ test.test("a checkbox switches a list on and off, saved per character, and the m
     test.assertContains(texts(world), "Healer", "the row names the deciding list")
 
     click(menuEntry(world, "Healer"))
-    test.assertEqual(nil, world.database.characters.aria.activeLists[id])
+    test.assertEqual(nil, world.database.characters.aria.profiles[1].lists[id])
     click(world.kitCheck.menuCatcher)
     test.assertFalse(world.kitCheck.menuCatcher:IsShown(), "clicking elsewhere closes it")
 end)
@@ -279,7 +324,7 @@ test.test("the dialog creates the list in the chosen category, linked here, and 
     test.assertEqual("lists", world.window.model.page)
     test.assertEqual(linked[1].id, world.lists.editing, "the new list opens in the editor")
     test.assertContains(texts(world), "Blackwing Lair")
-    test.assertContains(texts(world), "Raid · off")
+    test.assertEqual("Raid", world.lists.editor.subheading.text)
 end)
 
 test.test("the dialog refuses an empty name and Cancel makes nothing", function()
@@ -302,48 +347,151 @@ local function openMyLists(world)
     world.window:ShowPage("lists")
 end
 
-test.test("the side panel shows Base loadout, My lists and Library, then Settings and the version", function()
+test.test("the side panel shows Base loadout, Mission profiles, My lists and Library, then Settings and the version", function()
     local world = newWorld()
     openMyLists(world)
 
     local shown = texts(world)
     test.assertContains(shown, "Base loadout")
+    test.assertContains(shown, "Mission profiles")
     test.assertContains(shown, "My lists")
     test.assertContains(shown, "Library")
     test.assertContains(shown, "Settings")
     test.assertContains(shown, "v1.0")
 end)
 
-test.test("My lists groups the lists by category, each with its item count and a switch", function()
+test.test("My lists groups the lists by category, each with its item count, and no switches", function()
     local world = newWorld()
     makeList(world, "Molten Core", "cat3", { carry(100, 1), carry(200, 1), carry(300, 1) }, true)
     makeList(world, "Healer", "cat1", { carry(200, 5) })
     openMyLists(world)
 
     local shown = texts(world)
-    test.assertContains(shown, "1 of 2 on")
+    test.assertContains(shown, "2 lists")
     test.assertContains(shown, "ROLE")
     test.assertContains(shown, "RAID")
     test.assertContains(shown, "3 items")
     test.assertContains(shown, "1 item")
     test.assertContains(shown, "Click a list to edit its items.")
     test.assertEqual("Healer", world.lists.rows[1].name.text)
-    test.assertFalse(world.lists.rows[1].switch.on)
-    test.assertTrue(world.lists.rows[2].switch.on)
+    test.assertEqual(nil, world.lists.rows[1].switch, "lists are switched by profiles, not here")
+    test.assertEqual(nil, string.find(shown, " on", 1, true))
 end)
 
-test.test("a list's switch turns it on and off, and the Kit check follows", function()
+local function openProfiles(world)
+    world.window:Show()
+    world.window:ShowPage("profiles")
+end
+
+local function profileRow(world, name)
+    local index
+    for index = 1, #world.profiles.profileRows do
+        local row = world.profiles.profileRows[index]
+        if row:IsVisible() and row.name.text == name then
+            return row
+        end
+    end
+    error("no profile row " .. name)
+end
+
+local function planRow(world, name)
+    local index
+    for index = 1, #world.profiles.listRows do
+        local row = world.profiles.listRows[index]
+        if row:IsVisible() and row.name.text == name then
+            return row
+        end
+    end
+    error("no list row " .. name)
+end
+
+test.test("Mission profiles lists the profiles, and checks the chosen one's lists by category, unchecked grayed", function()
     local world = newWorld()
-    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
-    openMyLists(world)
+    makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    local raidId = makeList(world, "Molten Core", "cat3", {})
+    openProfiles(world)
 
-    click(world.lists.rows[1].switch)
-    test.assertTrue(world.library:IsActive("aria", id))
-    test.assertTrue(world.lists.rows[1].switch.on)
-    test.assertEqual("1", world.kitCheck.listsChip.badge.count.text)
+    local shown = texts(world)
+    test.assertContains(shown, "Mission profiles")
+    test.assertContains(shown, "Custom")
+    test.assertContains(shown, "LISTS IN CUSTOM")
+    test.assertContains(shown, "ROLE")
+    test.assertContains(shown, "RAID")
+    test.assertFalse(profileRow(world, "Custom").delete:IsShown(), "Custom can't be deleted")
+    test.assertFalse(profileRow(world, "Custom").rename:IsShown())
+    local healer, raid = planRow(world, "Healer"), planRow(world, "Molten Core")
+    test.assertTrue(healer.box.check:IsShown())
+    test.assertFalse(raid.box.check:IsShown())
+    test.assertEqual(addon.Theme.COLORS.text[1], healer.name.color[1])
+    test.assertEqual(addon.Theme.COLORS.faint[1], raid.name.color[1], "unchecked lists are grayed out")
 
-    click(world.lists.rows[1].switch)
-    test.assertFalse(world.library:IsActive("aria", id))
+    click(raid)
+    test.assertTrue(world.library:IsActive("aria", raidId), "checking Custom's list switches it on")
+    test.assertTrue(raid.box.check:IsShown())
+    test.assertEqual("2", world.kitCheck.listsChip.badge.count.text, "the Kit check follows")
+end)
+
+test.test("New profile makes one, ready to check lists; it starts with nothing checked", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", {}, true)
+    openProfiles(world)
+
+    click(world.profiles.newButton)
+    local box = world.profiles.newBox
+    test.assertTrue(box:IsShown())
+    box:SetText("Custom")
+    box.scripts.OnEnterPressed(box)
+    test.assertContains(texts(world), "There's already a profile called that.")
+    box:SetText("Healing Dungeon")
+    box.scripts.OnEnterPressed(box)
+
+    test.assertFalse(box:IsShown())
+    test.assertContains(texts(world), "LISTS IN HEALING DUNGEON")
+    test.assertFalse(planRow(world, "Healer").box.check:IsShown())
+    local id = world.profiles.chosen
+    click(planRow(world, "Healer"))
+    test.assertTrue(world.state:IsChecked(id, healer))
+    test.assertEqual("custom", world.database.characters.aria.selectedProfile,
+        "setting a profile up doesn't pick it")
+end)
+
+test.test("the pencil renames a profile and the bin deletes it after asking", function()
+    local world = newWorld()
+    local questing = world.state:CreateProfile("Questing")
+    world.state:SelectProfile(questing)
+    openProfiles(world)
+
+    click(profileRow(world, "Questing").rename)
+    local box = world.profiles.renameBox
+    test.assertTrue(box:IsShown())
+    box:SetText("Leveling")
+    box.scripts.OnEnterPressed(box)
+    test.assertEqual("Leveling", profileRow(world, "Leveling").name.text)
+    test.assertEqual("Leveling", world.kitCheck.profilePicker.label.text)
+
+    click(profileRow(world, "Leveling").delete)
+    test.assertTrue(world.profiles.confirm:IsShown())
+    test.assertContains(texts(world, world.profiles.confirm), "Delete Leveling?")
+    test.assertContains(texts(world, world.profiles.confirm), "The Kit check goes back to Custom.")
+    click(world.profiles.confirm.ok)
+
+    test.assertEqual(1, #world.database.characters.aria.profiles)
+    test.assertEqual("Custom", world.kitCheck.profilePicker.label.text)
+    test.assertContains(texts(world), "LISTS IN CUSTOM")
+end)
+
+test.test("stopping using a list takes it out of every profile", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", {}, true)
+    local questing = world.state:CreateProfile("Questing")
+    world.state:SetChecked(questing, id, true)
+
+    world.state:Unlink(id)
+
+    test.assertFalse(world.state:IsChecked("custom", id))
+    test.assertFalse(world.state:IsChecked(questing, id))
+    world.state:Link(id)
+    test.assertFalse(world.state:IsChecked(questing, id), "linked again, it starts unchecked")
 end)
 
 test.test("with no lists, My lists says how to start, and New list opens the dialog", function()
@@ -383,7 +531,7 @@ test.test("clicking a list opens it in the full editor, and ‹ goes back", func
     local editor = world.lists.editor
     test.assertEqual(id, world.lists.editing)
     test.assertContains(texts(world), "Healer")
-    test.assertContains(texts(world), "Role · off")
+    test.assertEqual("Role", world.lists.editor.subheading.text)
     test.assertContains(texts(world), "Nothing yet. Add what this list needs on top of your Base loadout.")
 
     -- Add, count, mode, extras, replace with Undo, remove: the base list's
@@ -541,7 +689,7 @@ test.test("an edit on one character's list shows for the other, live", function(
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3")
     world.state:Link(id)
-    world.state:SetActive(id, true)
+    world.state:SetChecked("custom", id, true)
     local bryn = addon.CarryState.Create({ base = {}, library = world.library, characterKey = "bryn" })
 
     bryn:ListEditor(id):Add(300)
@@ -785,7 +933,7 @@ test.test("Stop using removes the list here only; the library keeps it as not us
     click(listMenuButton(world, "Stop using"))
 
     test.assertFalse(world.library:IsLinked("aria", id))
-    test.assertEqual(nil, world.database.characters.aria.activeLists[id])
+    test.assertEqual(nil, world.database.characters.aria.profiles[1].lists[id])
     test.assertContains(texts(world), "No lists yet.")
     openLibrary(world)
     test.assertEqual("Not used", browserRow(world, "Healer").used.text)
@@ -797,7 +945,7 @@ test.test("Delete in the library asks first, naming every user, then removes it 
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3")
     world.state:Link(id)
-    world.state:SetActive(id, true)
+    world.state:SetChecked("custom", id, true)
     openLibrary(world)
 
     click(browserRow(world, "Molten Core").deleteButton)
@@ -813,7 +961,7 @@ test.test("Delete in the library asks first, naming every user, then removes it 
 
     test.assertEqual(nil, world.database.lists[id])
     test.assertEqual(nil, world.database.characters.bryn.linkedLists[id], "even a character not logged in")
-    test.assertEqual(nil, world.database.characters.aria.activeLists[id])
+    test.assertEqual(nil, world.database.characters.aria.profiles[1].lists[id])
     test.assertContains(texts(world), "No lists in the library yet.")
 end)
 
@@ -891,7 +1039,7 @@ test.test("Make a copy instead swaps the shared list for a copy of your own, and
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3", { carry(300, 2) })
     world.state:Link(id)
-    world.state:SetActive(id, true)
+    world.state:SetChecked("custom", id, true)
     world.window:EditList(id)
 
     click(world.lists.editor.linkButton)

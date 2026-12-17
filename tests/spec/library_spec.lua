@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Persistence.lua", "Core/Library.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Persistence.lua", "Core/Library.lua")
 
 local function newLibrary(keys)
     local database = addon.Persistence.NewDatabase()
@@ -80,24 +80,24 @@ test.test("link refuses an unknown list or character", function()
     test.assertEqual("unknown character", select(2, library:Link("nobody", id)))
 end)
 
-test.test("setActive needs a link, and each character has its own state", function()
+test.test("checking a list needs a link, and each character has its own profiles", function()
     local library = newLibrary({ "aria", "bryn" })
     local id = library:CreateList("Molten Core", "aria", "cat3")
 
-    test.assertEqual("not linked", select(2, library:SetActive("bryn", id, true)))
-    test.assertTrue(library:SetActive("aria", id, true))
+    test.assertEqual("not linked", select(2, addon.Profiles.SetChecked(library:Character("bryn"), "custom", id, true)))
+    test.assertTrue(addon.Profiles.SetChecked(library:Character("aria"), "custom", id, true))
     library:Link("bryn", id)
 
     test.assertTrue(library:IsActive("aria", id))
     test.assertFalse(library:IsActive("bryn", id), "switching on for one character leaves the other off")
-    test.assertTrue(library:SetActive("aria", id, false))
+    test.assertTrue(addon.Profiles.SetChecked(library:Character("aria"), "custom", id, false))
     test.assertFalse(library:IsActive("aria", id))
 end)
 
-test.test("the active state is saved with the character and stays until switched off", function()
+test.test("a checked list is saved with the character and stays on until unchecked", function()
     local library, database = newLibrary()
     local id = library:CreateList("Healer", "aria", "cat1")
-    library:SetActive("aria", id, true)
+    addon.Profiles.SetChecked(library:Character("aria"), "custom", id, true)
 
     local reloaded = addon.Library.Create(addon.Persistence.Repair(database))
 
@@ -110,8 +110,8 @@ test.test("linked lists sort by name, and Active holds only the ones on", functi
     local tank = library:CreateList("tank", "aria", "cat1")
     local healer = library:CreateList("Healer", "aria", "cat1")
     library:CreateList("Fishing", "aria", "cat4")
-    library:SetActive("aria", tank, true)
-    library:SetActive("aria", healer, true)
+    addon.Profiles.SetChecked(library:Character("aria"), "custom", tank, true)
+    addon.Profiles.SetChecked(library:Character("aria"), "custom", healer, true)
 
     local linked = library:Linked("aria")
     test.assertEqual("Fishing,Healer,tank", linked[1].list.name .. "," .. linked[2].list.name .. "," .. linked[3].list.name)
@@ -126,7 +126,7 @@ test.test("groups follow the category order, skip empty ones, and put Uncategori
     local healer = library:CreateList("Healer", "aria", "cat1")
     library:CreateList("Odds", "aria", nil)
     library:CreateList("Fishing", "aria", "cat4")
-    library:SetActive("aria", healer, true)
+    addon.Profiles.SetChecked(library:Character("aria"), "custom", healer, true)
     database.lists[library:CreateList("Gone", "aria", "cat5")].categoryId = "cat99"
 
     local groups = library:Groups("aria")
@@ -264,13 +264,13 @@ test.test("unlink stops one character using a list, clears its state, and leaves
     local library, database = newLibrary({ "aria", "bryn" })
     local id = library:CreateList("Molten Core", "aria", "cat3")
     library:Link("bryn", id)
-    library:SetActive("aria", id, true)
-    library:SetActive("bryn", id, true)
+    addon.Profiles.SetChecked(library:Character("aria"), "custom", id, true)
+    addon.Profiles.SetChecked(library:Character("bryn"), "custom", id, true)
 
     test.assertTrue(library:Unlink("aria", id))
 
     test.assertFalse(library:IsLinked("aria", id))
-    test.assertEqual(nil, database.characters.aria.activeLists[id])
+    test.assertEqual(nil, database.characters.aria.profiles[1].lists[id])
     test.assertTrue(library:IsActive("bryn", id), "the other character keeps it, on")
     test.assertEqual("not linked", select(2, library:Unlink("aria", id)))
     library:Unlink("bryn", id)
@@ -283,7 +283,7 @@ test.test("delete removes a list everywhere and returns who used it", function()
     database.characters.bryn.displayName = "Bryn"
     local id = library:CreateList("Molten Core", "aria", "cat3")
     library:Link("bryn", id)
-    library:SetActive("bryn", id, true)
+    addon.Profiles.SetChecked(library:Character("bryn"), "custom", id, true)
 
     local users = library:DeleteList(id)
 
@@ -291,7 +291,7 @@ test.test("delete removes a list everywhere and returns who used it", function()
     test.assertEqual(nil, database.lists[id])
     test.assertEqual(nil, database.characters.aria.linkedLists[id])
     test.assertEqual(nil, database.characters.bryn.linkedLists[id])
-    test.assertEqual(nil, database.characters.bryn.activeLists[id])
+    test.assertEqual(nil, database.characters.bryn.profiles[1].lists[id])
     test.assertEqual("unknown list", select(2, library:DeleteList(id)))
 end)
 

@@ -115,6 +115,7 @@ test.test("core modules never inspect the client", function()
     local files = {
         "Core/Identity.lua",
         "Core/CharacterKey.lua",
+        "Core/Profiles.lua",
         "Core/Persistence.lua",
         "Core/Lifecycle.lua",
         "Core/LibraryCheck.lua",

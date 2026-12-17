@@ -2,6 +2,7 @@ local test = require("tests.test_helper")
 local FakeFrames = require("tests.fake_frames")
 
 local addon = test.newAddon(
+    "Core/Profiles.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/QuoteDeck.lua",

@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Persistence.lua", "Core/Requirement.lua", "Core/Library.lua",
+local addon = test.newAddon("Core/Profiles.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/Library.lua",
     "Core/ActiveRequirements.lua")
 
 local ITEM = 100
@@ -18,7 +18,7 @@ local function scenario(baseEntry, modifierEntry, inactive)
     local id = library:CreateList("Raid", "aria", "cat3")
     table.insert(database.lists[id].items, modifierEntry)
     if not inactive then
-        library:SetActive("aria", id, true)
+        addon.Profiles.SetChecked(library:Character("aria"), "custom", id, true)
     end
     local requirements, names = addon.ActiveRequirements.Build({ character = { baseEntry }, library = library,
         characterKey = "aria" })
@@ -110,7 +110,7 @@ local function baseKit(universal, character, modifier)
     local library = addon.Library.Create(database)
     local id = library:CreateList("Raid", "aria", "cat3")
     database.lists[id].items = modifier or {}
-    library:SetActive("aria", id, true)
+    addon.Profiles.SetChecked(library:Character("aria"), "custom", id, true)
     return addon.ActiveRequirements.Build({
         universal = universal,
         character = character,
@@ -162,4 +162,27 @@ test.test("on a tie Universal decides ahead of the character list, which beats a
 
     requirement = baseKit({}, { entry("carry", 5) }, { entry("carry", 5) })[ITEM]
     test.assertEqual("Aria", requirement.minSource)
+end)
+
+test.test("only the selected profile's lists count, and a Carry there beats a Never in the Base", function()
+    local database = addon.Persistence.NewDatabase()
+    database.characters.aria = addon.Persistence.NewCharacter("Aria")
+    local aria = database.characters.aria
+    local library = addon.Library.Create(database)
+    local forge = library:CreateList("Forge Work", "aria")
+    database.lists[forge].items = { entry("carry", 1) }
+    local crafting = addon.Profiles.Create(aria, "Crafting")
+    addon.Profiles.SetChecked(aria, crafting, forge, true)
+    local options = { character = { entry("limit", 0) }, characterName = "Aria", library = library,
+        characterKey = "aria" }
+
+    local requirements, names = addon.ActiveRequirements.Build(options)
+    test.assertEqual(0, requirements[ITEM].max, "on Custom the hammer stays home")
+    test.assertEqual(0, #names)
+
+    addon.Profiles.Select(aria, crafting)
+    requirements, names = addon.ActiveRequirements.Build(options)
+    test.assertEqual(1, requirements[ITEM].min, "Crafting brings it back")
+    test.assertEqual("Forge Work", requirements[ITEM].minSource)
+    test.assertEqual("Forge Work", names[1])
 end)

@@ -245,6 +245,7 @@ end
 -- LauncherState's verdict for now.
 function View:Evaluate()
     local short, over = self:Counts()
+    local profile = self.state:SelectedProfile()
     return LauncherState.Evaluate({
         enabled = self.settings:Get("buttonInRestedAreas") == true,
         resting = self.resting,
@@ -255,6 +256,7 @@ function View:Evaluate()
         over = over,
         excluded = self:IsExcluded(),
         putAway = self.putAway,
+        profile = profile ~= nil and profile.name or nil,
     })
 end
 

@@ -43,10 +43,13 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 - The library browser offers **Use list** (link the shared list) and **Make a copy** (a new list for this character only, starting from the same items; it opens in the editor), each with a one-line tooltip. Editing a list that other characters use shows a gold "Shared with …" line under its name, and My lists marks it "shared".
 - **Categories**: player-managed and account-wide. Defaults: **Role**, **Dungeon**, **Raid**, **Professions**, **Other**. Added, renamed and deleted in Settings. A list's category is chosen when it's created ("New list" asks for name and category, with "+ New category") and can be changed later. Deleting a category moves its lists to **Uncategorized**, shown last.
 - **Subcategories**: one level deep under a category (Professions › Blacksmithing). A list sits either directly in a category or in one of its subcategories. They're added (with + on a category), renamed and deleted in Settings › List categories, and names only need to be unique within their category. Deleting a subcategory moves its lists up to its category. Deleting a category moves its own and its subcategories' lists to Uncategorized and removes its subcategories. The New list dialog, Change category and the library browser's filter show the tree ("Professions › Blacksmithing"), and filtering by a category includes its subcategories' lists. My lists and the Lists dropdown show a subcategory's heading a step in, under its category's.
-- The expanded view's side panel: **Base loadout**, **My lists**, **Library**, then **Settings** and the add-on version at the bottom. **My lists** shows this character's lists grouped by category with on/off switches, "New list" and "Add existing". A list's right-click menu offers Rename, Change category and Unlink. The library browser can be filtered by category.
-- A new list starts **off**, linked to the character that made it, and opens in the editor so it can be filled in.
-- Modifiers are toggled on and off per character and **stay on until turned off**. The window always shows which are active.
-- **Unlink** removes a list from this character only, and is the default action in the editor.
+- The expanded view's side panel: **Base loadout**, **Mission profiles**, **My lists**, **Library**, then **Settings** and the add-on version at the bottom. **My lists** manages lists only: this character's lists grouped by category, "New list" and "Add existing", with no on/off switches. A list's right-click menu offers Rename, Change category and Unlink. The library browser can be filtered by category.
+- **Mission profiles**: each character has named profiles (Questing, Crafting, Healing Dungeon, …). Each is a saved set of the character's linked lists, and the profile picked on the Kit check decides which modifier lists are active. Profiles belong to one character.
+  - **Custom** is always there and can't be renamed or deleted. It's the profile for picking lists one by one from the Kit check's Lists dropdown. Deleting the picked profile picks Custom.
+  - The **Mission profiles** page lists the profiles on the left, with "New profile" and a pencil (rename) and bin (delete, after asking) on each but Custom. A check marks the one picked on the Kit check. Clicking a profile shows its plan on the right: every linked list under its category heading, each with a checkbox. Unchecked lists are grayed out. Setting a profile up here doesn't pick it.
+  - Saved data from before profiles gets **Custom**, picked, holding exactly the lists that were switched on, so nothing changes. A new character starts with Custom only.
+- A new list starts **unchecked in every profile**, linked to the character that made it, and opens in the editor so it can be filled in. A newly linked list starts unchecked too.
+- **Unlink** removes a list from this character only, and from every one of its profiles. It's the default action in the editor.
 - **Delete** lives in the library browser. It asks for confirmation and names every character that uses the list, then removes it everywhere.
 - **Rename** and **Change category** apply everywhere.
 - Lists no character uses are **kept** and marked "not used".
@@ -71,7 +74,7 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 
 ## Combining the active lists
 
-For each item, across the Universal list, the character list and every active modifier (in that order):
+For each item, across the Universal list, the character list and every list the picked Mission Profile checks (in that order):
 
 - **Minimum needed** = the highest Carry count. Limits never create a need.
 - **Maximum allowed** = the highest of all counts, Carry and Limit together. If any active Carry entry allows extras, there is no maximum.
@@ -99,7 +102,7 @@ For each item, across the Universal list, the character list and every active mo
 - **Clicking it opens the Kit check from the button.** The window is anchored so that its round header icon sits exactly where the button was, and it grows out from there. Clicking the header icon, ✕ or Escape steps down: from an expanded page (the editor or Settings) it returns to the Kit check, and from the Kit check it folds the window back into the button. ✕ and "Moving out" close the window and put the button away until the next rested area.
 - Outside rested areas, the window can still be opened with `/edc`, `/everydaycarry` or the minimap button. Folding it there just closes it.
 - It can be dragged; the window follows it. The position is saved, and "Lock button and window" pins both.
-- **Red glow**: while something is short or over a limit and the window is folded, the button pulses red slowly (about 2.4 s a cycle). Its tooltip says "EDC – Kit check" and "4 short · 2 to leave behind". When nothing is wrong there is no glow.
+- **Red glow**: while something is short or over a limit and the window is folded, the button pulses red slowly (about 2.4 s a cycle). Its tooltip says "EDC – Kit check · Questing" (the picked profile) and "4 short · 2 to leave behind". When nothing is wrong there is no glow.
 
 ## Kit check (compact view)
 
@@ -107,7 +110,8 @@ For each item, across the Universal list, the character list and every active mo
 - It never opens by itself in combat; it waits until combat ends.
 - **Suppression**: after it opens by itself or is dismissed, it won't open by itself again for 10 minutes, or until the player has been out of rested areas for more than 2 minutes, whichever comes first. The button still appears and glows. Clicking the button and the commands always open it.
 - **Contents**:
-  - The header: **Base** (always on), then one **Lists** dropdown with a count badge (gray at 0, gold at 1+) and the active list names beside it. The dropdown lists this character's lists under category headings, with checkboxes, and ends with "New list…".
+  - The header: the **profile picker** front and center, showing the picked Mission Profile. Its dropdown lists the character's profiles, the picked one checked; picking one switches its lists in at once, and the rows, bag outlines, corner markers and button glow follow.
+  - Only while **Custom** is picked, a **Lists** dropdown with a count badge (gray at 0, gold at 1+) sits beside the picker. It lists this character's lists under category headings, with checkboxes that edit Custom, and ends with "New list…".
   - **Still need**: missing and short Carry items, as `have / need`, with the bank hint.
   - **Leave behind**: every item over its maximum, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras have no maximum, so they never appear here.
 - **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". In an excluded place the window doesn't open by itself and the button doesn't glow; the button still appears. Exclusions are account-wide and can be removed in settings.
