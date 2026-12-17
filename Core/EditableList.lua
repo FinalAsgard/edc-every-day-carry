@@ -1,8 +1,8 @@
 local _, addon = ...
 
 -- One item list being edited (the base list or a modifier list): the
--- ListEditing edits on its entries, plus Undo for the last remove, replace
--- or clear. Every successful edit calls `onChanged`, so the views redraw.
+-- ListEditing edits on its entries, plus Undo for the last remove, replace,
+-- clear or mode change. Every successful edit calls `onChanged`, so the views redraw.
 local ListEditing = addon.ListEditing
 
 local EditableList = {}
@@ -81,8 +81,10 @@ function List:SetCount(itemID, count)
     return plain(self, ListEditing.SetCount(self.entries, itemID, count))
 end
 
+-- Undoable: moving to Limit sets the count to 0, so Undo puts back the old
+-- mode and count.
 function List:SetMode(itemID, mode)
-    return plain(self, ListEditing.SetMode(self.entries, itemID, mode))
+    return undoable(self, ListEditing.SetMode, itemID, mode)
 end
 
 function List:SetAllowExtras(itemID, allow)

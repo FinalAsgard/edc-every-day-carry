@@ -588,3 +588,36 @@ test.test("subcategories keep their parent; bad parents move up to the top level
     test.assertEqual("cat1,cat2>cat1,cat3,cat4,cat5,cat6,cat7>cat1,cat9", table.concat(parts, ","),
         "one level only, parents that exist, names unique within a parent")
 end)
+
+test.test("repair keeps the real Custom profile when another profile took its name", function()
+    local database = Persistence.NewDatabase()
+    database.lists = { list1 = { name = "Raid", items = {} } }
+    database.characters = { aria = { displayName = "Aria", linkedLists = { list1 = true },
+        profiles = {
+            { id = "profile1", name = "Custom", lists = {} },
+            { id = "custom", name = "Custom", lists = { list1 = true } },
+        },
+        selectedProfile = "custom" } }
+    initialize(database)
+    local aria = database.characters.aria
+    test.assertEqual(1, #aria.profiles)
+    test.assertEqual("custom", aria.profiles[1].id)
+    test.assertTrue(aria.profiles[1].lists.list1, "its checks are kept")
+    test.assertEqual("custom", aria.selectedProfile)
+end)
+
+test.test("lists in a category repair dropped go to Uncategorized", function()
+    local database = Persistence.NewDatabase()
+    database.categories = {
+        { id = "cat1", name = "Raid" },
+        { id = "cat2", name = "Raid", parentId = "gone" },
+    }
+    database.lists = {
+        list1 = { name = "Molten Core", categoryId = "cat2", items = {} },
+        list2 = { name = "Onyxia", categoryId = "cat1", items = {} },
+    }
+    initialize(database)
+    test.assertEqual("cat1=Raid", categoryText(database))
+    test.assertEqual(nil, database.lists.list1.categoryId, "not left pointing at a dropped id")
+    test.assertEqual("cat1", database.lists.list2.categoryId)
+end)

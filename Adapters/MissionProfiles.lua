@@ -130,6 +130,12 @@ function View:Build(parent)
     end)
     new:SetScript("OnTextChanged", function()
         self:Problem("")
+        local text = new:GetText()
+        if text == nil or text == "" then
+            new.placeholder:Show()
+        else
+            new.placeholder:Hide()
+        end
     end)
     new.placeholder = Theme.Text(new, "New profile", "regular", 12, "faint")
     new.placeholder:SetPoint("LEFT", new, "LEFT", 8, 0)

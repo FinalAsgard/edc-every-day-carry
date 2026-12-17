@@ -646,6 +646,13 @@ test.test("New profile makes one, ready to check lists; it starts with nothing c
     click(world.profiles.newButton)
     local box = world.profiles.newBox
     test.assertTrue(box:IsShown())
+    test.assertTrue(box.placeholder:IsShown())
+    box:SetText("H")
+    box.scripts.OnTextChanged(box)
+    test.assertFalse(box.placeholder:IsShown(), "typing hides the placeholder")
+    box:SetText("")
+    box.scripts.OnTextChanged(box)
+    test.assertTrue(box.placeholder:IsShown())
     box:SetText("Custom")
     box.scripts.OnEnterPressed(box)
     test.assertContains(texts(world), "There's already a profile called that.")

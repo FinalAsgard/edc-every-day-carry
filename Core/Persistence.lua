@@ -205,21 +205,33 @@ local function repairProfiles(character, lists)
         end
     end
     table.sort(indexes)
-    local repaired, seenIds, seenNames = {}, {}, {}
-    local hasCustom = false
+    -- Custom first, so the name "Custom" stays its own.
+    local ordered = {}
     local index
     for index = 1, #indexes do
         local profile = profiles[indexes[index]]
+        if type(profile) == "table" and profile.id == Profiles.CUSTOM_ID then
+            table.insert(ordered, 1, profile)
+        else
+            table.insert(ordered, profile)
+        end
+    end
+    local repaired, seenIds, seenNames = {}, {}, {}
+    local hasCustom = false
+    for index = 1, #ordered do
+        local profile = ordered[index]
         if type(profile) == "table" and type(profile.id) == "string" and profile.id ~= ""
             and not seenIds[profile.id]
         then
             if profile.id == Profiles.CUSTOM_ID then
                 profile.name = Profiles.CUSTOM_NAME
-                hasCustom = true
             end
             if type(profile.name) == "string" and profile.name ~= ""
                 and not seenNames[string.lower(profile.name)]
             then
+                if profile.id == Profiles.CUSTOM_ID then
+                    hasCustom = true
+                end
                 seenIds[profile.id] = true
                 seenNames[string.lower(profile.name)] = true
                 local checked = repairIdSet(profile.lists)
@@ -404,6 +416,19 @@ function Persistence.Repair(database)
     database.characters = repairCharacters(database.characters, database.lists)
     database.exclusions = repairExclusions(database.exclusions)
     database.categories = repairCategories(database.categories)
+    -- Lists in a category repair dropped go to Uncategorized, so a new
+    -- category can't inherit them by reusing the id.
+    local kept = {}
+    local categoryIndex
+    for categoryIndex = 1, #database.categories do
+        kept[database.categories[categoryIndex].id] = true
+    end
+    local listId, list
+    for listId, list in pairs(database.lists) do
+        if list.categoryId ~= nil and not kept[list.categoryId] then
+            list.categoryId = nil
+        end
+    end
     -- The starter kit's account state: applied, and its lists by starter key.
     if type(database.starterKit) ~= "table" then
         database.starterKit = nil

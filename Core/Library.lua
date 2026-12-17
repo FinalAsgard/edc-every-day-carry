@@ -444,6 +444,10 @@ function Store:DeleteList(id)
     for _, character in pairs(self.database.characters) do
         character.linkedLists[id] = nil
         addon.Profiles.RemoveList(character, id)
+        -- A later list may reuse the id: its ignores mustn't carry over.
+        if type(character.ignores) == "table" then
+            character.ignores[id] = nil
+        end
     end
     self.database.lists[id] = nil
     return users

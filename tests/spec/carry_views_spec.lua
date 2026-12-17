@@ -488,6 +488,21 @@ test.test("the button left of the bin moves a row between Carry and Limit", func
     test.assertEqual(1, base[2].count)
 end)
 
+test.test("a mode change offers Undo, which puts back the old mode and count", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+    local button = world.editor.rows[2].modeButton
+    button.scripts.OnClick(button, "LeftButton")
+    test.assertEqual(0, base[2].count)
+    test.assertTrue(world.editor.notice:IsShown())
+    test.assertContains(world.editor.notice.text.text, "to Limit")
+
+    world.editor.notice.undo.scripts.OnClick(world.editor.notice.undo, "LeftButton")
+    test.assertEqual("carry", base[2].mode)
+    test.assertEqual(5, base[2].count, "the old count is back")
+end)
+
 test.test("the Base loadout's chosen tab is filled dark red", function()
     local world = newWorld({ carry(100, 1) })
     openEditor(world)

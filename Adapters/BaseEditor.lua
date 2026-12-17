@@ -649,7 +649,7 @@ function View:Row(index)
     end)
     modeButton:SetScript("OnClick", function()
         if row.itemID ~= nil then
-            self:Target():SetMode(row.itemID, row.mode == "limit" and "carry" or "limit")
+            self:SetMode(row.itemID, row.mode == "limit" and "carry" or "limit")
         end
     end)
     row.modeButton = modeButton
@@ -930,11 +930,11 @@ function View:MenuActions(row)
     end
     if row.mode == "limit" then
         table.insert(actions, { "Move to Carry", function()
-            self:Target():SetMode(itemID, "carry")
+            self:SetMode(itemID, "carry")
         end })
     else
         table.insert(actions, { "Move to Limit", function()
-            self:Target():SetMode(itemID, "limit")
+            self:SetMode(itemID, "limit")
         end })
     end
     -- Any of the character's lists can skip an item for this character.
@@ -1275,6 +1275,14 @@ end
 function View:HideNotice()
     if self.notice ~= nil then
         self.notice:Hide()
+    end
+end
+
+-- Moves a row to Carry or Limit, with "Moved X to Limit · Undo".
+function View:SetMode(itemID, mode)
+    local name = self.itemInfo:Name(itemID)
+    if self:Target():SetMode(itemID, mode) then
+        self:Notice("Moved " .. name .. " to " .. (mode == "limit" and "Limit" or "Carry"))
     end
 end
 

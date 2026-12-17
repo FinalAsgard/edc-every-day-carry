@@ -161,6 +161,9 @@ function StarterKit.ApplyCharacter(database, characterKey, kit, isNew)
         for index = 1, #(kit.character or {}) do
             table.insert(character.characterList, copyRow(kit.character[index]))
         end
+    end
+    -- Also when the list was kept (resetkit): its starter rows start ignored.
+    if isNew then
         ignoreRows(character, Ignores.CHARACTER, kit.character, character.characterList)
     end
     for index = 1, #(kit.profiles or {}) do

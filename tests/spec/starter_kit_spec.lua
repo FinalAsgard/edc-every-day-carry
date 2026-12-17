@@ -216,6 +216,7 @@ test.test("Reset takes away what the kit set up, so the next Apply starts fresh"
     test.assertEqual("Cloth,Cooking,Forge Work,Mining", table.concat(preview.lists, ","))
     test.assertEqual(4, preview.profiles)
 
+    Ignores.Unignore(aria, Ignores.CHARACTER, 1251)
     StarterKit.Reset(database, KIT)
     test.assertEqual(nil, database.lists[oldCloth])
     test.assertEqual(nil, aria.linkedLists[oldCloth])
@@ -233,6 +234,7 @@ test.test("Reset takes away what the kit set up, so the next Apply starts fresh"
     test.assertEqual("Custom,Questing,Crafting", names(aria))
     test.assertEqual("Questing", Profiles.Selected(aria).name)
     test.assertEqual(2, #aria.characterList, "not filled twice")
+    test.assertTrue(Ignores.IsIgnored(aria, Ignores.CHARACTER, 1251), "kept starter rows start ignored again")
     test.assertTrue(aria.linkedLists[StarterKit.ListId(database, "junkCloth")])
 end)
 
