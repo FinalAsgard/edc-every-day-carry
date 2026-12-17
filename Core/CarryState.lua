@@ -337,6 +337,25 @@ function State:SetChecked(profileId, listId, on)
     return profileCall(self, Profiles.SetChecked, profileId, listId, on)
 end
 
+-- A heading's checkbox: every list under category `categoryId` (its
+-- subcategories' included) on or off in profile `profileId`.
+function State:SetGroupChecked(profileId, categoryId, on)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    return profileCall(self, Profiles.SetGroupChecked, profileId,
+        self.library:GroupListIds(self.characterKey, categoryId), on)
+end
+
+-- "on", "off" or "mixed" for the lists under category `categoryId`.
+function State:GroupState(profileId, categoryId)
+    local character = self:Character()
+    if character == nil then
+        return "off"
+    end
+    return Profiles.GroupState(character, profileId, self.library:GroupListIds(self.characterKey, categoryId))
+end
+
 -- The editor (EditableList) for a linked list, kept per list so its Undo
 -- survives switching between lists. Nil when this character doesn't link it.
 function State:ListEditor(id)

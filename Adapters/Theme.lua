@@ -92,6 +92,41 @@ local Theme = {
 }
 addon.Theme = Theme
 
+-- Turns frame `box` into a 16x16 checkbox (fill, edges, check, mixed).
+-- Draw it with Theme.DrawCheckbox.
+function Theme.Checkbox(box)
+    box:SetSize(16, 16)
+    box.fill = Theme.Fill(box, "input")
+    box.edges = Theme.Border(box, "highlight")
+    box.check = Theme.Texture(box, "ARTWORK", Theme.TEXTURES.check, "background")
+    box.check:SetSize(12, 12)
+    box.check:SetPoint("CENTER", box, "CENTER", 0, 0)
+    -- Mixed: a short bar, for a heading with only some of its lists on.
+    box.mixed = Theme.Texture(box, "ARTWORK", nil, "soft")
+    box.mixed:SetSize(8, 2)
+    box.mixed:SetPoint("CENTER", box, "CENTER", 0, 0)
+    box.mixed:Hide()
+    return box
+end
+
+-- Draws a checkbox on (true or "on"), off, or "mixed".
+function Theme.DrawCheckbox(box, state)
+    local on = state == true or state == "on"
+    box.fill:SetVertexColor(Theme.Color(on and "soft" or "input"))
+    if on then
+        box.check:Show()
+    else
+        box.check:Hide()
+    end
+    if box.mixed ~= nil then
+        if state == "mixed" then
+            box.mixed:Show()
+        else
+            box.mixed:Hide()
+        end
+    end
+end
+
 function Theme.Color(name)
     local color = Theme.COLORS[name] or Theme.COLORS.text
     return color[1], color[2], color[3], color[4]

@@ -153,6 +153,38 @@ function Profiles.SetChecked(character, profileId, listId, on)
     return true
 end
 
+-- Checks or unchecks every list in `listIds` (a heading's group) in
+-- profile `profileId`; lists the character doesn't link are skipped.
+-- Returns true, or nil and "unknown profile".
+function Profiles.SetGroupChecked(character, profileId, listIds, on)
+    if Profiles.Get(character, profileId) == nil then
+        return nil, "unknown profile"
+    end
+    local index
+    for index = 1, #listIds do
+        if character.linkedLists[listIds[index]] == true then
+            Profiles.SetChecked(character, profileId, listIds[index], on)
+        end
+    end
+    return true
+end
+
+-- "on" when every list in `listIds` is checked in profile `profileId`,
+-- "mixed" when only some are, "off" when none are (or there are none).
+function Profiles.GroupState(character, profileId, listIds)
+    local checked = 0
+    local index
+    for index = 1, #listIds do
+        if Profiles.IsChecked(character, profileId, listIds[index]) then
+            checked = checked + 1
+        end
+    end
+    if checked == 0 then
+        return "off"
+    end
+    return checked == #listIds and "on" or "mixed"
+end
+
 -- The selected profile's checked lists that are still linked, as a set
 -- (list id -> true).
 function Profiles.ActiveListIds(character)

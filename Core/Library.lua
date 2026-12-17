@@ -286,6 +286,22 @@ function Store:Groups(characterKey)
     return groups
 end
 
+-- The ids of this character's linked lists under category `categoryId`:
+-- its own and its subcategories' (UNCATEGORIZED_ID: those without one).
+function Store:GroupListIds(characterKey, categoryId)
+    local ids = {}
+    local linked = self:Linked(characterKey)
+    local index
+    for index = 1, #linked do
+        local listCategory = self:CategoryOf(linked[index].list)
+        local category = self:Category(listCategory)
+        if listCategory == categoryId or (category ~= nil and category.parentId == categoryId) then
+            table.insert(ids, linked[index].id)
+        end
+    end
+    return ids
+end
+
 -- The characters that link list `id` as { key, name, class }, by name,
 -- leaving out `exceptKey` when given (to name the others sharing it).
 function Store:Users(id, exceptKey)

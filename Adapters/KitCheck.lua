@@ -443,6 +443,23 @@ function View:ClosePlaceMenu()
 end
 
 
+-- A category heading with a checkbox: every list under it, on or off in
+-- Custom. Mixed (some on) turns them all on.
+function View:GroupHeading(menu)
+    local heading = self:CreateFrame("Button", menu)
+    heading:SetHeight(KitCheck.MENU_HEADING)
+    heading.box = Theme.Checkbox(self:CreateFrame("Frame", heading))
+    heading.box:SetPoint("LEFT", heading, "LEFT", 8, 0)
+    heading.label = Theme.Text(heading, "", "semibold", 11, "label")
+    heading.label:SetPoint("LEFT", heading, "LEFT", 34, 0)
+    heading:SetScript("OnClick", function()
+        if heading.categoryId ~= nil then
+            self.state:SetGroupChecked(addon.Profiles.CUSTOM_ID, heading.categoryId, heading.state ~= "on")
+        end
+    end)
+    return heading
+end
+
 -- Lays the dropdown out: a heading per category, a row per list.
 function View:FillListsMenu()
     local menu = self.menu
@@ -454,13 +471,17 @@ function View:FillListsMenu()
         local group = groups[groupIndex]
         local heading = menu.headings[headingIndex]
         if heading == nil then
-            heading = Theme.Text(menu, "", "semibold", 11, "label")
+            heading = self:GroupHeading(menu)
             menu.headings[headingIndex] = heading
         end
-        heading:SetText(string.upper(group.name))
+        heading.categoryId = group.id
+        heading.state = self.state:GroupState(addon.Profiles.CUSTOM_ID, group.id)
+        heading.label:SetText(string.upper(group.name))
+        Theme.DrawCheckbox(heading.box, heading.state)
         heading:ClearAllPoints()
         -- A subcategory's heading sits a step in, under its category's.
-        heading:SetPoint("TOPLEFT", menu, "TOPLEFT", 14 + 12 * (group.depth or 0), -y - 8)
+        heading:SetPoint("TOPLEFT", menu, "TOPLEFT", 6 + 12 * (group.depth or 0), -y)
+        heading:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
         heading:Show()
         headingIndex = headingIndex + 1
         y = y + KitCheck.MENU_HEADING
@@ -492,6 +513,7 @@ function View:FillListsMenu()
     end
     local index
     for index = headingIndex, #menu.headings do
+        menu.headings[index].categoryId = nil
         menu.headings[index]:Hide()
     end
     for index = itemIndex, #menu.items do

@@ -482,6 +482,46 @@ test.test("the Base kit offers ignores on the Universal tab, never on the charac
     test.assertContains(texts(world, editor.menu), "Ignore on this character")
 end)
 
+local function heading(headings, label)
+    local index
+    for index = 1, #headings do
+        if headings[index]:IsVisible() and headings[index].label.text == label then
+            return headings[index]
+        end
+    end
+    error("no heading " .. label)
+end
+
+test.test("the Custom Lists dropdown's heading checkbox switches every list under it, mixed when some are on", function()
+    local world = newWorld()
+    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
+    local mining = makeList(world, "Mining", "cat4", {})
+    local forge = makeList(world, "Forge Work", smithing, {}, true)
+    makeList(world, "Healer", "cat1", {})
+    world.window:Show()
+    click(world.kitCheck.listsChip)
+
+    local professions = heading(world.kitCheck.menu.headings, "PROFESSIONS")
+    test.assertTrue(professions.box.mixed:IsShown(), "one of two on: mixed")
+    test.assertTrue(heading(world.kitCheck.menu.headings, "BLACKSMITHING").box.check:IsShown())
+    click(professions)
+
+    test.assertTrue(world.state:IsChecked("custom", mining))
+    test.assertTrue(world.state:IsChecked("custom", forge))
+    professions = heading(world.kitCheck.menu.headings, "PROFESSIONS")
+    test.assertTrue(professions.box.check:IsShown())
+    test.assertFalse(professions.box.mixed:IsShown())
+    test.assertFalse(heading(world.kitCheck.menu.headings, "ROLE").box.check:IsShown(), "other headings untouched")
+    test.assertTrue(world.kitCheck.menuCatcher:IsShown(), "the dropdown stays open")
+
+    click(menuEntry(world, "Mining"))
+    test.assertTrue(heading(world.kitCheck.menu.headings, "PROFESSIONS").box.mixed:IsShown(),
+        "one list toggled afterwards updates the heading")
+    click(heading(world.kitCheck.menu.headings, "PROFESSIONS"))
+    click(heading(world.kitCheck.menu.headings, "PROFESSIONS"))
+    test.assertFalse(world.state:IsChecked("custom", forge), "checked heading: all off")
+end)
+
 local function openProfiles(world)
     world.window:Show()
     world.window:ShowPage("profiles")
@@ -533,6 +573,26 @@ test.test("Mission profiles lists the profiles, and checks the chosen one's list
     test.assertTrue(world.library:IsActive("aria", raidId), "checking Custom's list switches it on")
     test.assertTrue(raid.box.check:IsShown())
     test.assertEqual("2", world.kitCheck.listsChip.badge.count.text, "the Kit check follows")
+end)
+
+test.test("the planner's heading checkboxes switch a category's lists in the chosen profile", function()
+    local world = newWorld()
+    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
+    local mining = makeList(world, "Mining", "cat4", {})
+    local forge = makeList(world, "Forge Work", smithing, {})
+    local crafting = world.state:CreateProfile("Crafting")
+    openProfiles(world)
+    click(profileRow(world, "Crafting"))
+
+    click(heading(world.profiles.headings, "BLACKSMITHING"))
+    test.assertTrue(world.state:IsChecked(crafting, forge))
+    test.assertFalse(world.state:IsChecked(crafting, mining), "a subcategory covers only its own")
+    test.assertTrue(heading(world.profiles.headings, "PROFESSIONS").box.mixed:IsShown())
+
+    click(heading(world.profiles.headings, "PROFESSIONS"))
+    test.assertTrue(world.state:IsChecked(crafting, mining), "mixed: all on")
+    test.assertTrue(heading(world.profiles.headings, "PROFESSIONS").box.check:IsShown())
+    test.assertFalse(world.state:IsChecked("custom", mining), "only the chosen profile changes")
 end)
 
 test.test("New profile makes one, ready to check lists; it starts with nothing checked", function()

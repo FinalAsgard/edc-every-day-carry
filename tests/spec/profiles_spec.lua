@@ -128,3 +128,69 @@ test.test("deleting a list takes it out of every character's profiles", function
     test.assertEqual(nil, Profiles.Get(world.aria, "custom").lists[world.tank])
     test.assertEqual(nil, Profiles.Get(world.bryn, "custom").lists[world.tank])
 end)
+
+-- Aria's lists in Professions (cat4), its Blacksmithing subcategory, and Role.
+local function groupWorld()
+    local world = newWorld()
+    local library = world.library
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    world.mining = library:CreateList("Mining", "aria", "cat4")
+    world.forge = library:CreateList("Forge Work", "aria", smithing)
+    world.smithing = smithing
+    library:SetCategory(world.tank, "cat1")
+    library:CreateList("Unlinked", "bryn", "cat4")
+    return world
+end
+
+test.test("a heading checks every list under it, its subcategories' included", function()
+    local world = groupWorld()
+    local ids = world.library:GroupListIds("aria", "cat4")
+    test.assertEqual(2, #ids, "Mining and Forge Work; not Bryn's list")
+
+    test.assertTrue(Profiles.SetGroupChecked(world.aria, "custom", ids, true))
+    test.assertTrue(Profiles.IsChecked(world.aria, "custom", world.mining))
+    test.assertTrue(Profiles.IsChecked(world.aria, "custom", world.forge))
+    test.assertFalse(Profiles.IsChecked(world.aria, "custom", world.tank), "other categories untouched")
+    test.assertEqual("on", Profiles.GroupState(world.aria, "custom", ids))
+
+    Profiles.SetGroupChecked(world.aria, "custom", ids, false)
+    test.assertEqual("off", Profiles.GroupState(world.aria, "custom", ids))
+end)
+
+test.test("a subcategory's heading covers only its own lists", function()
+    local world = groupWorld()
+    local sub = world.library:GroupListIds("aria", world.smithing)
+    test.assertEqual(1, #sub)
+    Profiles.SetGroupChecked(world.aria, "custom", sub, true)
+    test.assertFalse(Profiles.IsChecked(world.aria, "custom", world.mining))
+    test.assertEqual("on", Profiles.GroupState(world.aria, "custom", sub))
+end)
+
+test.test("some lists on is mixed; checking a mixed heading turns all on, and one toggle updates it", function()
+    local world = groupWorld()
+    local ids = world.library:GroupListIds("aria", "cat4")
+    Profiles.SetChecked(world.aria, "custom", world.forge, true)
+    test.assertEqual("mixed", Profiles.GroupState(world.aria, "custom", ids))
+
+    Profiles.SetGroupChecked(world.aria, "custom", ids, true)
+    test.assertEqual("on", Profiles.GroupState(world.aria, "custom", ids))
+    Profiles.SetChecked(world.aria, "custom", world.mining, false)
+    test.assertEqual("mixed", Profiles.GroupState(world.aria, "custom", ids))
+end)
+
+test.test("an empty category is off, and checking it changes nothing", function()
+    local world = groupWorld()
+    local ids = world.library:GroupListIds("aria", "cat2")
+    test.assertEqual(0, #ids)
+    test.assertEqual("off", Profiles.GroupState(world.aria, "custom", ids))
+    test.assertTrue(Profiles.SetGroupChecked(world.aria, "custom", ids, true))
+    test.assertEqual("off", Profiles.GroupState(world.aria, "custom", ids))
+    test.assertEqual("unknown profile", select(2, Profiles.SetGroupChecked(world.aria, "nope", ids, true)))
+end)
+
+test.test("Uncategorized is a group too", function()
+    local world = groupWorld()
+    local ids = world.library:GroupListIds("aria", "uncategorized")
+    test.assertEqual(1, #ids, "Heal has no category")
+    test.assertEqual(world.heal, ids[1])
+end)

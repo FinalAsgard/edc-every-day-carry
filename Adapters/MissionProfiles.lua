@@ -265,10 +265,23 @@ function View:ListRow(index)
     return row
 end
 
+-- A category heading with a checkbox: every list under it (its
+-- subcategories' too) on or off in the chosen profile. Mixed turns them
+-- all on.
 function View:Heading(index)
     local heading = self.headings[index]
     if heading == nil then
-        heading = Theme.Text(self.list, "", "semibold", 11, "label")
+        heading = self:CreateFrame("Button", self.list)
+        heading:SetHeight(MissionProfiles.HEADING)
+        heading.box = Theme.Checkbox(self:CreateFrame("Frame", heading))
+        heading.box:SetPoint("LEFT", heading, "LEFT", 8, 0)
+        heading.label = Theme.Text(heading, "", "semibold", 11, "label")
+        heading.label:SetPoint("LEFT", heading, "LEFT", 34, 0)
+        heading:SetScript("OnClick", function()
+            if heading.categoryId ~= nil and self.chosen ~= nil then
+                self.state:SetGroupChecked(self.chosen, heading.categoryId, heading.state ~= "on")
+            end
+        end)
         self.headings[index] = heading
     end
     return heading
@@ -405,10 +418,14 @@ function View:RefreshPlan(chosen)
             y = y + MissionProfiles.GROUP_GAP
         end
         local heading = self:Heading(headingIndex)
-        heading:SetText(string.upper(group.name))
+        heading.categoryId = group.id
+        heading.state = chosen ~= nil and self.state:GroupState(chosen.id, group.id) or "off"
+        heading.label:SetText(string.upper(group.name))
+        Theme.DrawCheckbox(heading.box, heading.state)
         heading:ClearAllPoints()
         -- A subcategory's heading sits a step in, under its category's.
-        heading:SetPoint("TOPLEFT", self.list, "TOPLEFT", 8 + 12 * (group.depth or 0), -y - 8)
+        heading:SetPoint("TOPLEFT", self.list, "TOPLEFT", 12 * (group.depth or 0), -y)
+        heading:SetPoint("RIGHT", self.list, "RIGHT", 0, 0)
         heading:Show()
         headingIndex = headingIndex + 1
         y = y + MissionProfiles.HEADING
@@ -435,6 +452,7 @@ function View:RefreshPlan(chosen)
         self.listRows[index]:Hide()
     end
     for index = headingIndex, #self.headings do
+        self.headings[index].categoryId = nil
         self.headings[index]:Hide()
     end
     if rowIndex == 1 then
