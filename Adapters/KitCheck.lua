@@ -23,7 +23,7 @@ local KitCheck = {
     ROW_GAP = 6,
     SQUARED_HEIGHT = 230,
     LISTS_CHIP_WIDTH = 84,
-    PROFILE_WIDTH = 160,
+    PROFILE_WIDTH = 210,
     MENU_WIDTH = 260,
     MENU_ROW = 32,
     MENU_HEADING = 24,
@@ -99,8 +99,11 @@ function View:BuildProfilePicker(page)
     picker:SetPoint("TOPLEFT", page, "TOPLEFT", 16, 0)
     Theme.Fill(picker, "raised")
     Theme.Border(picker, "border")
+    -- "Mission:" then the picked profile's name.
+    picker.prefix = Theme.Text(picker, "Mission:", "regular", 12, "label")
+    picker.prefix:SetPoint("LEFT", picker, "LEFT", 10, 0)
     picker.label = Theme.Text(picker, "", "semibold", 12, "text")
-    picker.label:SetPoint("LEFT", picker, "LEFT", 10, 0)
+    picker.label:SetPoint("LEFT", picker.prefix, "RIGHT", 5, 0)
     picker.label:SetPoint("RIGHT", picker, "RIGHT", -24, 0)
     picker.label:SetJustifyH("LEFT")
     picker.label:SetWordWrap(false)
@@ -113,8 +116,9 @@ function View:BuildProfilePicker(page)
     self.profilePicker = picker
 end
 
--- The profile dropdown: one row per profile, the selected one checked.
--- Picking one closes it.
+-- The profile dropdown: one row per profile, Custom always last. Only one
+-- is picked at a time, so there are no checkboxes: the picked one is
+-- filled; clicking a name picks it and closes the dropdown.
 function View:BuildProfileMenu()
     local catcher = self:CreateFrame("Button", self.environment.UIParent)
     catcher:SetAllPoints(self.environment.UIParent)
@@ -142,7 +146,20 @@ end
 
 function View:FillProfileMenu()
     local menu = self.profileMenu
-    local profiles = self.state:Profiles()
+    local profiles = {}
+    local custom
+    local all = self.state:Profiles()
+    local position
+    for position = 1, #all do
+        if all[position].custom then
+            custom = all[position]
+        else
+            table.insert(profiles, all[position])
+        end
+    end
+    if custom ~= nil then
+        table.insert(profiles, custom)
+    end
     local y = 6
     local index
     for index = 1, #profiles do
@@ -150,6 +167,14 @@ function View:FillProfileMenu()
         local item = menu.items[index]
         if item == nil then
             item = self:MenuButton(menu)
+            item.box:Hide()
+            item.label:ClearAllPoints()
+            item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
+            item:SetScript("OnLeave", function()
+                if not item.picked then
+                    item.fill:Hide()
+                end
+            end)
             item:SetScript("OnClick", function()
                 if item.profileId ~= nil then
                     self:CloseProfileMenu()
@@ -159,9 +184,16 @@ function View:FillProfileMenu()
             menu.items[index] = item
         end
         item.profileId = profile.id
+        item.picked = profile.selected == true
         item.label:SetText(profile.name)
         item.items:SetText("")
-        drawCheckbox(item.box, profile.selected)
+        if item.picked then
+            item.fill:Show()
+            Theme.Font(item.label, "semibold", 12, "text")
+        else
+            item.fill:Hide()
+            Theme.Font(item.label, "regular", 12, "soft")
+        end
         item:ClearAllPoints()
         item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
         item:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
@@ -446,18 +478,12 @@ end
 
 -- A category heading with a checkbox: every list under it, on or off in
 -- Custom. Mixed (some on) turns them all on.
+-- A category or subcategory heading in the Lists dropdown: just its name.
 function View:GroupHeading(menu)
-    local heading = self:CreateFrame("Button", menu)
+    local heading = self:CreateFrame("Frame", menu)
     heading:SetHeight(KitCheck.MENU_HEADING)
-    heading.box = Theme.Checkbox(self:CreateFrame("Frame", heading))
-    heading.box:SetPoint("LEFT", heading, "LEFT", 8, 0)
     heading.label = Theme.Text(heading, "", "semibold", 11, "label")
-    heading.label:SetPoint("LEFT", heading, "LEFT", 34, 0)
-    heading:SetScript("OnClick", function()
-        if heading.categoryId ~= nil then
-            self.state:SetGroupChecked(addon.Profiles.CUSTOM_ID, heading.categoryId, heading.state ~= "on")
-        end
-    end)
+    heading.label:SetPoint("LEFT", heading, "LEFT", 8, 0)
     return heading
 end
 
@@ -476,9 +502,7 @@ function View:FillListsMenu()
             menu.headings[headingIndex] = heading
         end
         heading.categoryId = group.id
-        heading.state = self.state:GroupState(addon.Profiles.CUSTOM_ID, group.id)
         heading.label:SetText(string.upper(group.name))
-        Theme.DrawCheckbox(heading.box, heading.state)
         heading:ClearAllPoints()
         -- A subcategory's heading sits a step in, under its category's.
         heading:SetPoint("TOPLEFT", menu, "TOPLEFT", 6 + 12 * (group.depth or 0), -y)
@@ -505,7 +529,8 @@ function View:FillListsMenu()
             item.items:SetText(count .. (count == 1 and " item" or " items"))
             drawCheckbox(item.box, entry.active)
             item:ClearAllPoints()
-            item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
+            -- A step in from its heading: under a subcategory, two.
+            item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6 + 12 * ((group.depth or 0) + 1), -y)
             item:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
             item:Show()
             y = y + KitCheck.MENU_ROW

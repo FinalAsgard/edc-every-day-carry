@@ -303,17 +303,18 @@ function View:BuildConfirm()
     confirm.body:SetPoint("TOPLEFT", confirm.title, "BOTTOMLEFT", 0, -8)
     confirm.body:SetPoint("RIGHT", confirm, "RIGHT", -16, 0)
     confirm.body:SetJustifyH("LEFT")
-    local function button(x)
+    local function button()
         local b = self:CreateFrame("Button", confirm)
         b:SetSize(84, 28)
-        b:SetPoint("BOTTOMRIGHT", confirm, "BOTTOMRIGHT", x, 14)
         b.label = Theme.Text(b, "", "semibold", 12, "text")
         b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
         return b
     end
-    confirm.ok = button(-14)
+    confirm.ok = button()
+    confirm.ok:SetPoint("BOTTOMRIGHT", confirm, "BOTTOMRIGHT", -14, 14)
     Theme.Primary(confirm.ok, confirm.ok.label)
-    confirm.cancel = button(-104)
+    confirm.cancel = button()
+    confirm.cancel:SetPoint("RIGHT", confirm.ok, "LEFT", -6, 0)
     Theme.Fill(confirm.cancel, "raised")
     confirm.cancel.label:SetText("Cancel")
     confirm.ok:SetScript("OnClick", function()
@@ -339,27 +340,54 @@ function View:Ask(title, body, okLabel, action)
     self.confirm.title:SetText(title)
     self.confirm.body:SetText(body)
     self.confirm.ok.label:SetText(okLabel)
+    -- Wide enough for a long label ("Yes, delete from all characters").
+    local width = self.confirm.ok.label:GetStringWidth()
+    if type(width) ~= "number" or width <= 0 then
+        width = 7 * string.len(okLabel)
+    end
+    self.confirm.ok:SetWidth(math.max(84, math.floor(width + 28)))
     self.confirm.action = action
     self.confirm:Show()
 end
 
--- "Delete Molten Core?", naming every character that uses it.
+-- The trash can, in up to two steps. First, when this character uses the
+-- list: "Delete Molten Core?" takes it off this character. Then, when other
+-- characters use it: "Delete this from Brin, Cora?" with "Yes, delete from
+-- all characters" deletes it everywhere (Cancel keeps it for them). A list
+-- this character doesn't use asks only the second; one nobody uses is
+-- deleted after the first.
 function View:ConfirmDelete(id)
     local library = self.state.library
     local list = library ~= nil and library:Get(id) or nil
     if list == nil then
         return
     end
-    local users = library:UsedBy(id)
-    local body
-    if #users == 0 then
-        body = "No character uses it. This can't be undone."
-    else
-        body = "Used by " .. table.concat(users, ", ") .. ". It comes off all of them. This can't be undone."
+    local others = library:UsedBy(id, self.state.characterKey)
+    local function askOthers()
+        self:Ask("Delete this from " .. table.concat(others, ", ") .. "?",
+            "It's deleted for every character. This can't be undone.", "Yes, delete from all characters",
+            function()
+                self.state:DeleteList(id)
+            end)
     end
-    self:Ask("Delete " .. list.name .. "?", body, "Delete", function()
-        self.state:DeleteList(id)
-    end)
+    if self.state:IsLinked(id) then
+        local body = #others > 0 and ("It comes off " .. (self.state.characterName or "this character") .. ".")
+            or "No other character uses it. This can't be undone."
+        self:Ask("Delete " .. list.name .. "?", body, "Delete", function()
+            if #others > 0 then
+                self.state:Unlink(id)
+                askOthers()
+            else
+                self.state:DeleteList(id)
+            end
+        end)
+    elseif #others > 0 then
+        askOthers()
+    else
+        self:Ask("Delete " .. list.name .. "?", "No character uses it. This can't be undone.", "Delete", function()
+            self.state:DeleteList(id)
+        end)
+    end
 end
 
 -- A small neutral button with a one-line tooltip.
