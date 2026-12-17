@@ -195,6 +195,20 @@ icon("Trash.tga", 32, {
     lines = { { 4, 7, 20, 7 }, { 9, 7, 9, 4, 15, 4, 15, 7 }, { 6, 7, 7, 20, 17, 20, 18, 7 } },
 })
 
+-- A Carry row's "Move to Limit": a circle with a slash.
+icon("Limit.tga", 32, {
+    stroke = 2,
+    rings = { { 12, 12, 8 } },
+    lines = { { 6.4, 17.6, 17.6, 6.4 } },
+})
+
+-- A Limit row's "Move to Carry": a circle with a plus.
+icon("Carry.tga", 32, {
+    stroke = 2,
+    rings = { { 12, 12, 8 } },
+    lines = { { 12, 8, 12, 16 }, { 8, 12, 16, 12 } },
+})
+
 -- Squared away.
 icon("Check.tga", 64, {
     stroke = 2.4,

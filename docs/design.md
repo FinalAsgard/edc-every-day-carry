@@ -36,7 +36,7 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 
 ## Lists
 
-- **Base kit**: two lists, always active, shown as two tabs on the Base loadout page behind a segmented switch (**Universal** | **\<Character name\>**). Each tab is the full list editor.
+- **Base kit**: two lists, always active, shown as two tabs on the Base loadout page behind a segmented switch (**Universal** | **\<Character name\>**). The chosen tab is filled dark red so it stands out. Each tab is the full list editor.
   - **Universal**: one list for the whole account, shared by every character. Editing it on one character changes it for all. It is stored apart from the library, so it never shows in the library browser or My lists and can't be linked, unlinked or deleted. It can be cleared.
   - **\<Character\>** (the character list): each character has exactly one. It belongs to that character only and is not in the library. It can be cleared but not unlinked or deleted. Saved data from before the split moves each character's old base list here unchanged, and Universal starts empty.
 - **Modifier lists**: these live in an **account-wide library** and are **linked** to characters, not copied. Editing a list changes it for every character that links it.
@@ -46,7 +46,7 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 - The expanded view's side panel: **Base loadout**, **Mission profiles**, **My lists**, **Library**, then **Settings** and the add-on version at the bottom. **My lists** manages lists only: this character's lists grouped by category, "New list" and "Add existing", with no on/off switches. A list's right-click menu offers Rename, Change category and Unlink. The library browser can be filtered by category.
 - **Mission profiles**: each character has named profiles (Questing, Crafting, Healing Dungeon, …). Each is a saved set of the character's linked lists, and the profile picked on the Kit check decides which modifier lists are active. Profiles belong to one character.
   - **Custom** is always there and can't be renamed or deleted. It's the profile for picking lists one by one from the Kit check's Lists dropdown. Deleting the picked profile picks Custom.
-  - The **Mission profiles** page lists the profiles on the left, with "New profile" and a pencil (rename) and bin (delete, after asking) on each but Custom. A check marks the one picked on the Kit check. Clicking a profile shows its plan on the right: every linked list under its category heading, each with a checkbox. Unchecked lists are grayed out.
+  - The **Mission profiles** page lists the profiles on the left, with "New profile" and a pencil (rename) and bin (delete, after asking) on each. **Custom isn't listed there**: to the player it isn't a profile but the Kit check's "pick lists by hand" choice, set from its Lists dropdown. With no profiles yet, the page asks for a first one. A check marks the one picked on the Kit check. Clicking a profile shows its plan on the right: every linked list under its category heading, each with a checkbox. Unchecked lists are grayed out.
   - **Group checkboxes**: each category and subcategory heading, in the planner and in the Kit check's Custom Lists dropdown, has a checkbox that turns every list under it on or off (a category's covers its subcategories' lists too). It shows a mixed mark when only some are on; clicking a mixed heading turns them all on. Single lists can still be toggled afterwards, and the heading follows. Setting a profile up here doesn't pick it.
   - Saved data from before profiles gets **Custom**, picked, holding exactly the lists that were switched on, so nothing changes. The starter kit then adds Questing and Crafting to try (see below).
 - A new list starts **unchecked in every profile**, linked to the character that made it, and opens in the editor so it can be filled in. A newly linked list starts unchecked too.
@@ -77,7 +77,7 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
   - **Replace** puts the item in that row, keeping its mode, count, flags and position. A short "Replaced X → Y · Undo" notice appears.
   - Dropping an item that's **already on the list** opens no popup: its row flashes, with a short "Already on this list" note.
 - A new row starts at **count 1**. Counts are **item counts**, not stacks. Type a count, or roll the mouse wheel over the box to step it by one (down stops at 1 on Carry rows and at 0, Never, on Limit rows).
-- Each row is in one of two **modes**. The row's right-click menu moves it between the sections ("Move to Limit" / "Move to Carry"). There's no on-row mode control:
+- Each row is in one of two **modes**. A button left of the bin moves it to the other section: a circle with a slash (Move to Limit) on Carry rows, a circle with a plus (Move to Carry) on Limit rows. The right-click menu has the same actions. A row moved to Limit starts at 0 (**Never**); one moved back to Carry from Never starts at 1.
   - **Carry**: bring exactly N. The item is short below N and over above N.
   - **Limit**: carry at most N. Anything from 0 to N is fine, and above N is over. A limit of 0 displays as **Never**.
 - A one-line hint at the bottom of the editor reads "Drop an item on a row to replace it · right-click for more".

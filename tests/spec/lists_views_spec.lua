@@ -566,20 +566,26 @@ local function planRow(world, name)
     error("no list row " .. name)
 end
 
-test.test("Mission profiles lists the profiles, and checks the chosen one's lists by category, unchecked grayed", function()
+test.test("Mission profiles lists the profiles but Custom, and checks the chosen one's lists, unchecked grayed", function()
     local world = newWorld()
-    makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    local healerId = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
     local raidId = makeList(world, "Molten Core", "cat3", {})
+    local questing = world.state:CreateProfile("Questing")
+    world.state:SetChecked(questing, healerId, true)
+    world.state:SelectProfile(questing)
     openProfiles(world)
 
     local shown = texts(world)
     test.assertContains(shown, "Mission profiles")
-    test.assertContains(shown, "Custom")
-    test.assertContains(shown, "LISTS IN CUSTOM")
+    test.assertContains(shown, "LISTS IN QUESTING")
     test.assertContains(shown, "ROLE")
     test.assertContains(shown, "RAID")
-    test.assertFalse(profileRow(world, "Custom").delete:IsShown(), "Custom can't be deleted")
-    test.assertFalse(profileRow(world, "Custom").rename:IsShown())
+    test.assertTrue(profileRow(world, "Questing").delete:IsShown())
+    local index
+    for index = 1, #world.profiles.profileRows do
+        local row = world.profiles.profileRows[index]
+        test.assertFalse(row:IsVisible() and row.name.text == "Custom", "Custom isn't a profile here")
+    end
     local healer, raid = planRow(world, "Healer"), planRow(world, "Molten Core")
     test.assertTrue(healer.box.check:IsShown())
     test.assertFalse(raid.box.check:IsShown())
@@ -587,9 +593,19 @@ test.test("Mission profiles lists the profiles, and checks the chosen one's list
     test.assertEqual(addon.Theme.COLORS.faint[1], raid.name.color[1], "unchecked lists are grayed out")
 
     click(raid)
-    test.assertTrue(world.library:IsActive("aria", raidId), "checking Custom's list switches it on")
+    test.assertTrue(world.library:IsActive("aria", raidId), "checking the picked profile's list switches it on")
     test.assertTrue(raid.box.check:IsShown())
-    test.assertEqual("2", world.kitCheck.listsChip.badge.count.text, "the Kit check follows")
+end)
+
+test.test("with only Custom, Mission profiles asks for a first profile", function()
+    local world = newWorld()
+    makeList(world, "Healer", "cat1", {}, true)
+    openProfiles(world)
+
+    test.assertEqual(nil, world.profiles.chosen)
+    test.assertContains(texts(world), "No profiles yet.")
+    test.assertEqual(nil, string.find(texts(world), "LISTS IN CUSTOM", 1, true))
+    test.assertTrue(world.profiles.newButton:IsShown())
 end)
 
 test.test("the planner's heading checkboxes switch a category's lists in the chosen profile", function()
@@ -658,7 +674,7 @@ test.test("the pencil renames a profile and the bin deletes it after asking", fu
 
     test.assertEqual(1, #world.database.characters.aria.profiles)
     test.assertEqual("Custom", world.kitCheck.profilePicker.label.text)
-    test.assertContains(texts(world), "LISTS IN CUSTOM")
+    test.assertContains(texts(world), "No profiles yet.")
 end)
 
 test.test("stopping using a list takes it out of every profile", function()

@@ -1,10 +1,12 @@
 local _, addon = ...
 
 -- The Mission profiles page of the expanded view: this character's
--- profiles on the left (New, and a pencil and bin on each but Custom), and
+-- profiles on the left (New, and a pencil and bin on each), and
 -- on the right the chosen profile's plan: every linked list under its
 -- category heading, each with a checkbox. Checked lists are on while that
 -- profile is picked on the Kit check; unchecked ones are grayed out.
+-- Custom isn't listed here: it's the Kit check's own pick-lists-by-hand
+-- choice, set from its Lists dropdown.
 local Theme = addon.Theme
 
 local MissionProfiles = {
@@ -16,6 +18,7 @@ local MissionProfiles = {
     HEADING = 24,
     GROUP_GAP = 8,
     EMPTY = "No lists yet. Make one on My lists, then check it here.",
+    NO_PROFILES = "No profiles yet. Make one with New profile, then check the lists it uses.",
     PROBLEMS = {
         ["empty name"] = "Give the profile a name.",
         ["too long"] = "Keep it to 24 letters.",
@@ -177,7 +180,7 @@ end
 -- The side panel's button: back to the profile picked on the Kit check.
 function View:Reset()
     local selected = self.state:SelectedProfile()
-    self.chosen = selected and selected.id or nil
+    self.chosen = selected ~= nil and selected.id ~= addon.Profiles.CUSTOM_ID and selected.id or nil
     self.renaming, self.adding = nil, false
     if self.page ~= nil then
         self.renameBox:ClearFocus()
@@ -300,10 +303,24 @@ local function drawCheckbox(row, on)
     row.items:SetTextColor(Theme.Color(on and "label" or "faint"))
 end
 
--- The chosen profile, or the one picked on the Kit check when it's gone.
+-- The profiles listed here: every one but Custom.
+function View:Profiles()
+    local profiles = {}
+    local all = self.state:Profiles()
+    local index
+    for index = 1, #all do
+        if not all[index].custom then
+            table.insert(profiles, all[index])
+        end
+    end
+    return profiles
+end
+
+-- The chosen profile; when it's gone, the one picked on the Kit check, else
+-- the first. Nil when there are none.
 function View:ChosenProfile()
-    local profiles = self.state:Profiles()
-    local fallback
+    local profiles = self:Profiles()
+    local fallback = profiles[1]
     local index
     for index = 1, #profiles do
         if profiles[index].id == self.chosen then
@@ -327,7 +344,7 @@ function View:Refresh()
 end
 
 function View:RefreshProfiles()
-    local profiles = self.state:Profiles()
+    local profiles = self:Profiles()
     local y = 0
     local index
     for index = 1, #profiles do
@@ -347,13 +364,8 @@ function View:RefreshProfiles()
         else
             row.picked:Hide()
         end
-        if profile.custom then
-            row.rename:Hide()
-            row.delete:Hide()
-        else
-            row.rename:Show()
-            row.delete:Show()
-        end
+        row.rename:Show()
+        row.delete:Show()
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", self.profiles, "TOPLEFT", 0, -y)
         row:SetPoint("RIGHT", self.profiles, "RIGHT", 0, 0)
@@ -412,6 +424,9 @@ function View:RefreshPlan(chosen)
     local groups = self.state:Groups()
     local y, rowIndex, headingIndex = 0, 1, 1
     local groupIndex
+    if chosen == nil then
+        groups = {}
+    end
     for groupIndex = 1, #groups do
         local group = groups[groupIndex]
         if y > 0 and (group.depth or 0) == 0 then
@@ -456,6 +471,7 @@ function View:RefreshPlan(chosen)
         self.headings[index]:Hide()
     end
     if rowIndex == 1 then
+        self.empty:SetText(chosen == nil and MissionProfiles.NO_PROFILES or MissionProfiles.EMPTY)
         self.empty:Show()
     else
         self.empty:Hide()

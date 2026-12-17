@@ -145,7 +145,7 @@ function View:SelectTab(tab)
 end
 
 -- Universal | <Character>: a segmented switch at the top of the Base kit
--- page. The chosen side is filled; the other is plain text.
+-- page. The chosen side is filled dark red; the other is plain text.
 function View:BuildTabs(page)
     local switch = self:CreateFrame("Frame", page)
     switch:SetSize(BaseEditor.TAB_WIDTH * 2 + 4, 28)
@@ -160,7 +160,7 @@ function View:BuildTabs(page)
         local button = self:CreateFrame("Button", switch)
         button:SetSize(BaseEditor.TAB_WIDTH, 24)
         button:SetPoint("LEFT", switch, "LEFT", 2 + (index - 1) * BaseEditor.TAB_WIDTH, 0)
-        button.fill = Theme.Fill(button, "selected")
+        button.fill = Theme.Fill(button, "primary")
         button.label = Theme.Text(button, "", "semibold", 12, "label")
         button.label:SetPoint("LEFT", button, "LEFT", 8, 0)
         button.label:SetPoint("RIGHT", button, "RIGHT", -8, 0)
@@ -185,7 +185,7 @@ function View:RefreshTabs()
     for key, button in pairs(self.tabs.buttons) do
         if key == self.tab then
             button.fill:Show()
-            button.label:SetTextColor(Theme.Color("text"))
+            button.label:SetTextColor(Theme.Color("onPrimary"))
         else
             button.fill:Hide()
             button.label:SetTextColor(Theme.Color("label"))
@@ -612,9 +612,41 @@ function View:Row(index)
         end
     end)
 
+    -- Left of the bin: move the row to the other section. A Carry row shows
+    -- the circle with a slash (Move to Limit), a Limit row the circle with
+    -- a plus (Move to Carry).
+    local modeButton = self:CreateFrame("Button", row)
+    modeButton:SetSize(28, 28)
+    modeButton:SetPoint("RIGHT", row.removeButton, "LEFT", -2, 0)
+    modeButton.icon = Theme.Texture(modeButton, "ARTWORK", Theme.TEXTURES.limit, "label")
+    modeButton.icon:SetSize(14, 14)
+    modeButton.icon:SetPoint("CENTER", modeButton, "CENTER", 0, 0)
+    modeButton:SetScript("OnEnter", function()
+        modeButton.icon:SetVertexColor(Theme.Color("text"))
+        local tooltip = self.environment.GameTooltip
+        if type(tooltip) == "table" and modeButton.tooltip ~= nil then
+            pcall(tooltip.SetOwner, tooltip, modeButton, "ANCHOR_TOP")
+            pcall(tooltip.SetText, tooltip, modeButton.tooltip)
+            pcall(tooltip.Show, tooltip)
+        end
+    end)
+    modeButton:SetScript("OnLeave", function()
+        modeButton.icon:SetVertexColor(Theme.Color("label"))
+        local tooltip = self.environment.GameTooltip
+        if type(tooltip) == "table" and type(tooltip.Hide) == "function" then
+            pcall(tooltip.Hide, tooltip)
+        end
+    end)
+    modeButton:SetScript("OnClick", function()
+        if row.itemID ~= nil then
+            self:Target():SetMode(row.itemID, row.mode == "limit" and "carry" or "limit")
+        end
+    end)
+    row.modeButton = modeButton
+
     local countBox = self:CreateFrame("EditBox", row)
     countBox:SetSize(52, 28)
-    countBox:SetPoint("RIGHT", row.removeButton, "LEFT", -16, 0)
+    countBox:SetPoint("RIGHT", modeButton, "LEFT", -12, 0)
     countBox:SetAutoFocus(false)
     countBox:SetNumeric(true)
     countBox:SetMaxLetters(4)
@@ -676,6 +708,13 @@ function View:Section(heading, hint, title, entries, y, rowIndex)
         row.itemID = entry.itemID
         row.mode = entry.mode
         row.icon:SetTexture(icon)
+        if entry.mode == "limit" then
+            row.modeButton.icon:SetTexture(Theme.TEXTURES.carry)
+            row.modeButton.tooltip = "Move to Carry"
+        else
+            row.modeButton.icon:SetTexture(Theme.TEXTURES.limit)
+            row.modeButton.tooltip = "Move to Limit (Never)"
+        end
         row.name:SetText(itemName)
         -- The name is as wide as its text, so the tag sits right after it,
         -- but never runs under the count box.
@@ -903,7 +942,8 @@ function View:MenuActions(row)
                 self.state:Ignore(listId, itemID)
             end })
         end
-    end    table.insert(actions, { "Remove", function()
+    end
+    table.insert(actions, { "Remove", function()
         self:Remove(itemID)
     end })
     return actions

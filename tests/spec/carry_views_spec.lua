@@ -441,7 +441,7 @@ test.test("the Limit heading appears only with Limit rows", function()
     test.assertEqual(nil, string.find(texts(world), "LIMIT", 1, true))
 end)
 
-test.test("right-click moves a row to Limit and back, keeping its count", function()
+test.test("right-click moves a row to Limit (at Never) and back (at 1)", function()
     local base = { carry(100, 20), carry(200, 5) }
     local world = newWorld(base)
     openEditor(world)
@@ -453,7 +453,7 @@ test.test("right-click moves a row to Limit and back, keeping its count", functi
 
     test.assertFalse(world.editor.menuCatcher:IsShown())
     test.assertEqual("limit", base[2].mode)
-    test.assertEqual(5, base[2].count)
+    test.assertEqual(0, base[2].count, "moved to Limit: Never")
     test.assertContains(texts(world), "CARRY · 1")
     test.assertContains(texts(world), "LIMIT · 1")
 
@@ -461,7 +461,40 @@ test.test("right-click moves a row to Limit and back, keeping its count", functi
     test.assertEqual("Move to Carry,Remove", menuLabels(world))
     choose(world, "Move to Carry")
     test.assertEqual("carry", base[2].mode)
-    test.assertEqual(5, base[2].count)
+    test.assertEqual(1, base[2].count)
+end)
+
+test.test("the button left of the bin moves a row between Carry and Limit", function()
+    local base = { carry(100, 20), carry(200, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+    local button = world.editor.rows[2].modeButton
+    test.assertEqual(addon.Theme.TEXTURES.limit, button.icon.texture, "a Carry row: the circle with a slash")
+    test.assertEqual("Move to Limit (Never)", button.tooltip)
+
+    button.scripts.OnClick(button, "LeftButton")
+    test.assertEqual("limit", base[2].mode)
+    test.assertEqual(0, base[2].count)
+    test.assertContains(texts(world), "Never")
+    local limitRow = world.editor.rows[2]
+    test.assertEqual(200, limitRow.itemID)
+    test.assertEqual(addon.Theme.TEXTURES.carry, limitRow.modeButton.icon.texture, "a Limit row: the circle with a plus")
+    test.assertEqual("Move to Carry", limitRow.modeButton.tooltip)
+
+    limitRow.modeButton.scripts.OnClick(limitRow.modeButton, "LeftButton")
+    test.assertEqual("carry", base[2].mode)
+    test.assertEqual(1, base[2].count)
+end)
+
+test.test("the Base loadout's chosen tab is filled dark red", function()
+    local world = newWorld({ carry(100, 1) })
+    openEditor(world)
+    local tabs = world.editor.tabs
+    test.assertTrue(tabs ~= nil, "the Base loadout has tabs")
+    local chosen = tabs.buttons[world.editor.tab]
+    test.assertTrue(chosen.fill:IsShown())
+    test.assertEqual(addon.Theme.COLORS.primary[1], chosen.fill.color[1])
+    test.assertEqual(addon.Theme.COLORS.onPrimary[1], chosen.label.color[1])
 end)
 
 test.test("right-clicking the icon opens the menu too; clicking elsewhere closes it", function()
