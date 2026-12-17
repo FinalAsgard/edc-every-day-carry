@@ -103,7 +103,9 @@ local function startInterface(database, characterKey, character)
     local itemInfo = addon.ItemInfo.Create(environment)
     local library = addon.Library.Create(database)
     local carry = addon.CarryState.Create({
-        base = character.baseList,
+        base = character.characterList,
+        universal = database.universalList,
+        characterName = characterName,
         nameOf = function(itemID)
             return itemInfo:Name(itemID)
         end,

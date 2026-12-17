@@ -634,9 +634,9 @@ function View:Refresh()
     if summary.allSet then
         need:Hide()
         self.squared:Show()
-        if #summary.activeLists > 1 then
+        if #summary.activeLists > 0 then
             self.squared.body:SetText("Every item on your active lists is on target.")
-        elseif #self.state.base == 0 then
+        elseif self.state:BaseKitEmpty() then
             self.squared.body:SetText("Your Base loadout is empty.\n✎ opens the editor to add what you always carry.")
         else
             self.squared.body:SetText("Every item on your Base loadout is on target.")

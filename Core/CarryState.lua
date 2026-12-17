@@ -1,6 +1,7 @@
 local _, addon = ...
 
--- The character's carry check in one place: its base list, the modifier
+-- The character's carry check in one place: the Base kit (the Universal
+-- list and the character's own list), the modifier
 -- lists it links from the library (and which are on), the bag counts the
 -- scanner reports, and the summary the Kit check draws. Views listen with
 -- OnChange and redraw. Pure Lua: the bag counts and item names come in from
@@ -18,14 +19,20 @@ local State = {}
 State.__index = State
 
 -- options:
---   base          the character's saved base list (an item-entry array,
---                 edited in place so it saves with the character)
+--   base          the character's saved character list (an item-entry
+--                 array, edited in place so it saves with the character)
+--   universal     the account-wide Universal list (an item-entry array,
+--                 shared by every character; optional)
+--   characterName the character's name: what the character list is called
+--                 in the sources (default "Base")
 --   nameOf        function(itemID) -> name, for sorting
 --   library       the Library (optional: without it, only Base applies)
 --   characterKey  this character's key in the library
 function CarryState.Create(options)
     local state = setmetatable({
         base = options.base,
+        universal = options.universal or {},
+        characterName = options.characterName,
         nameOf = options.nameOf,
         library = options.library,
         characterKey = options.characterKey,
@@ -34,6 +41,9 @@ function CarryState.Create(options)
         editors = {},
     }, State)
     state.baseList = EditableList.Create(state.base, function()
+        state:Changed()
+    end)
+    state.universalList = EditableList.Create(state.universal, function()
         state:Changed()
     end)
     return state
@@ -55,17 +65,28 @@ function State:SetCounts(counts)
     self:Changed()
 end
 
--- Base, then each active modifier by name; and their names.
+function State:SourceOptions()
+    return {
+        universal = self.universal,
+        character = self.base,
+        characterName = self.characterName,
+        library = self.library,
+        characterKey = self.characterKey,
+    }
+end
+
+-- Universal, the character list, then each active modifier by name; and
+-- the modifiers' names.
 function State:Sources()
-    return ActiveRequirements.Sources(self.base, self.library, self.characterKey)
+    return ActiveRequirements.Sources(self:SourceOptions())
 end
 
 function State:Requirements()
-    return (ActiveRequirements.Build(self.base, self.library, self.characterKey))
+    return (ActiveRequirements.Build(self:SourceOptions()))
 end
 
 function State:Summary()
-    local requirements, names = ActiveRequirements.Build(self.base, self.library, self.characterKey)
+    local requirements, names = ActiveRequirements.Build(self:SourceOptions())
     return CarrySummary.Build({
         requirements = requirements,
         carried = self.counts,
@@ -74,10 +95,21 @@ function State:Summary()
     })
 end
 
--- The base list's editor (EditableList). The base list's own edits below
--- go through it.
+-- The character list's editor (EditableList). The base list's own edits
+-- below go through it.
 function State:BaseList()
     return self.baseList
+end
+
+-- The Universal list's editor (EditableList): edits show for every
+-- character, since they all share the one list.
+function State:UniversalList()
+    return self.universalList
+end
+
+-- Whether the Base kit (Universal and the character list) has no items.
+function State:BaseKitEmpty()
+    return #self.base == 0 and #self.universal == 0
 end
 
 local EDITS = { "Add", "Remove", "Replace", "Clear", "CanUndo", "Undo", "SetCount", "SetMode", "SetAllowExtras" }
@@ -102,7 +134,6 @@ end
 -- The names of the modifiers switched on, by name.
 function State:ActiveNames()
     local _, names = self:Sources()
-    table.remove(names, 1)
     return names
 end
 

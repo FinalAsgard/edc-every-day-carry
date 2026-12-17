@@ -239,13 +239,13 @@ local function registerBootstrapTest(variant)
         fire(world, "PLAYER_LOGIN")
 
         local database = world.environment[variant.savedVariables]
-        test.assertEqual(2, database.schemaVersion)
+        test.assertEqual(3, database.schemaVersion)
         test.assertEqual(expectedKey, addon.characterKey)
         local character = database.characters[expectedKey]
         test.assertEqual(variant.client == "Forever" and "Aria Stormwind" or "Thrall-Area52", character.displayName)
         test.assertEqual("MAGE", character.class)
         test.assertEqual(1000, character.lastSeen)
-        test.assertEqual(0, #character.baseList)
+        test.assertEqual(0, #character.characterList)
         test.assertEqual(other, world.environment[otherName])
         test.assertEqual(nil, other.characters, "the other build's saved data is untouched")
         test.assertEqual(0, #world.messages)
@@ -293,7 +293,7 @@ test.test("a missing library is reported once and saved data still starts", func
     test.assertContains(world.messages[1], "[EDC]")
     test.assertContains(world.messages[1], "Missing libraries: LibDataBroker-1.1, LibDBIcon-1.0.")
     test.assertContains(world.messages[1], "tools/Fetch-Libraries.ps1")
-    test.assertEqual(2, world.environment.EveryDayCarryDB.schemaVersion)
+    test.assertEqual(3, world.environment.EveryDayCarryDB.schemaVersion)
 end)
 
 test.test("without LibStub every library is reported missing, without errors", function()

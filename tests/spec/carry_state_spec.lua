@@ -1,7 +1,8 @@
 local test = require("tests.test_helper")
 
 local addon = test.newAddon("Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
-    "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua")
+    "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
+    "Core/TooltipLine.lua")
 
 local function newState(base)
     local state = addon.CarryState.Create({ base = base })
@@ -121,7 +122,7 @@ test.test("switching a list on adds it to the summary, named as the deciding lis
 
     test.assertTrue(state:SetActive(id, true))
     local after = state:Summary()
-    test.assertEqual("Base,Molten Core", table.concat(after.activeLists, ","))
+    test.assertEqual("Molten Core", table.concat(after.activeLists, ","))
     test.assertEqual("Molten Core", table.concat(state:ActiveNames(), ","))
     test.assertEqual(2, #after.stillNeed)
     test.assertEqual(0, #after.leaveBehind)
@@ -177,4 +178,48 @@ test.test("linking announces a change once; linking again changes nothing", func
 
     test.assertEqual(before + 1, changes())
     test.assertEqual(1, #state:Groups())
+end)
+
+test.test("the Universal list counts with the character list and is named Universal", function()
+    local universal = { carry(100, 4) }
+    local state = addon.CarryState.Create({ base = { carry(200, 2) }, universal = universal, characterName = "Aria" })
+    state:SetCounts({ [100] = 1, [200] = 2 })
+
+    local requirements = state:Requirements()
+    test.assertEqual("Universal", requirements[100].minSource)
+    test.assertEqual("Aria", requirements[200].minSource)
+    local summary = state:Summary()
+    test.assertEqual(1, #summary.stillNeed)
+    test.assertEqual(100, summary.stillNeed[1].itemID)
+    test.assertEqual("EDC: 1 / 4 · 3 short (Universal)", addon.TooltipLine.Build(requirements[100], 1))
+    test.assertEqual("EDC: 2 / 2 (Aria)", addon.TooltipLine.Build(requirements[200], 2))
+end)
+
+test.test("an edit to Universal on one character shows for every character", function()
+    local universal = {}
+    local aria = addon.CarryState.Create({ base = {}, universal = universal, characterName = "Aria" })
+    local bryn = addon.CarryState.Create({ base = {}, universal = universal, characterName = "Bryn" })
+
+    test.assertTrue(aria:UniversalList():Add(100))
+    aria:UniversalList():SetCount(100, 3)
+
+    test.assertEqual(3, bryn:Requirements()[100].min)
+    test.assertEqual(0, #bryn.base, "Bryn's own list is untouched")
+    test.assertFalse(bryn:BaseKitEmpty())
+end)
+
+test.test("Universal edits announce a change, and undo works there too", function()
+    local universal = { carry(100, 4) }
+    local state = addon.CarryState.Create({ base = {}, universal = universal })
+    local changes = 0
+    state:OnChange(function()
+        changes = changes + 1
+    end)
+
+    state:UniversalList():Remove(100)
+    test.assertEqual(1, changes)
+    test.assertEqual(0, #universal)
+    test.assertTrue(state:UniversalList():Undo())
+    test.assertEqual(100, universal[1].itemID)
+    test.assertFalse(state:CanUndo(), "the character list's undo is its own")
 end)

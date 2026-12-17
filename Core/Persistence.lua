@@ -10,8 +10,12 @@ local _, addon = ...
 --   settings       account-wide settings (SettingsModel fills them in)
 --   lists          the modifier library: list id -> { name, categoryId, items }
 --                  (categoryId: a category's id, or nil for Uncategorized)
+--   universalList  the Universal list (items): one account-wide list, always
+--                  on for every character. It isn't in the library, so it
+--                  can't be linked, unlinked or deleted.
 --   characters     character key -> {
---                      displayName, class, baseList (items),
+--                      displayName, class, characterList (items: the
+--                      character's own list on the Base kit page),
 --                      linkedLists and activeLists (list id -> true),
 --                      bank (snapshot), lastSeen }
 --   exclusions     excluded locations
@@ -22,7 +26,7 @@ local _, addon = ...
 -- An item entry is { itemID, mode = "carry" | "limit", count, allowExtras,
 -- anyRank }.
 local Persistence = {
-    SCHEMA_VERSION = 2,
+    SCHEMA_VERSION = 3,
     DEFAULT_CATEGORIES = { "Role", "Dungeon", "Raid", "Professions", "Other" },
     CATEGORY_ID_PREFIX = "cat",
     -- MIGRATIONS[n] upgrades data at version n - 1 to version n.
@@ -73,6 +77,7 @@ function Persistence.NewDatabase()
         schemaVersion = Persistence.SCHEMA_VERSION,
         settings = {},
         lists = {},
+        universalList = {},
         characters = {},
         exclusions = {},
         categories = defaultCategories(),
@@ -83,7 +88,7 @@ function Persistence.NewCharacter(displayName, class)
     return {
         displayName = displayName,
         class = class,
-        baseList = {},
+        characterList = {},
         linkedLists = {},
         activeLists = {},
         bank = {},
@@ -186,7 +191,7 @@ local function repairCharacters(characters)
             if character.class ~= nil and type(character.class) ~= "string" then
                 character.class = nil
             end
-            character.baseList = Persistence.RepairItems(character.baseList)
+            character.characterList = Persistence.RepairItems(character.characterList)
             character.linkedLists = repairIdSet(character.linkedLists)
             character.activeLists = repairIdSet(character.activeLists)
             character.bank = tableOr(character.bank, {})
@@ -266,6 +271,7 @@ function Persistence.Repair(database)
     end
     database.settings = tableOr(database.settings, {})
     database.lists = repairLists(database.lists)
+    database.universalList = Persistence.RepairItems(database.universalList)
     database.characters = repairCharacters(database.characters)
     database.exclusions = repairExclusions(database.exclusions)
     database.categories = repairCategories(database.categories)
@@ -334,6 +340,26 @@ Persistence.MIGRATIONS[2] = function(database)
                 list.category = nil
             end
         end
+    end
+end
+
+-- Version 3: the Base kit splits in two. Each character's base list becomes
+-- their character list, unchanged, and an account-wide Universal list is
+-- added (empty). Safe to run again: a character list already there is kept.
+Persistence.MIGRATIONS[3] = function(database)
+    if type(database.characters) == "table" then
+        local _, character
+        for _, character in pairs(database.characters) do
+            if type(character) == "table" then
+                if character.characterList == nil then
+                    character.characterList = character.baseList
+                end
+                character.baseList = nil
+            end
+        end
+    end
+    if type(database.universalList) ~= "table" then
+        database.universalList = {}
     end
 end
 

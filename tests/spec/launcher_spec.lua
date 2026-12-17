@@ -62,10 +62,10 @@ local function newWorld(options)
     end
     local database = addon.Persistence.NewDatabase()
     database.characters.aria = addon.Persistence.NewCharacter("Aria")
-    database.characters.aria.baseList = options.base or {}
+    database.characters.aria.characterList = options.base or {}
     local settings = addon.SettingsModel.Create(options.saved or {})
     local state = addon.CarryState.Create({
-        base = database.characters.aria.baseList,
+        base = database.characters.aria.characterList,
         library = addon.Library.Create(database),
         characterKey = "aria",
     })

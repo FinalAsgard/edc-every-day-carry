@@ -180,7 +180,7 @@ test.test("damaged characters are repaired or dropped", function()
         ["aria stormwind"] = {
             displayName = "Aria Stormwind",
             class = "MAGE",
-            baseList = { { itemID = 7, count = 3 }, "junk" },
+            characterList = { { itemID = 7, count = 3 }, "junk" },
             linkedLists = { healing = true, bad = "yes", [4] = true },
             activeLists = "none",
             bank = 5,
@@ -195,8 +195,8 @@ test.test("damaged characters are repaired or dropped", function()
     local aria = database.characters["aria stormwind"]
     test.assertEqual("Aria Stormwind", aria.displayName)
     test.assertEqual("MAGE", aria.class)
-    test.assertEqual(1, #aria.baseList)
-    test.assertEqual(7, aria.baseList[1].itemID)
+    test.assertEqual(1, #aria.characterList)
+    test.assertEqual(7, aria.characterList[1].itemID)
     test.assertTrue(aria.linkedLists.healing)
     test.assertEqual(nil, aria.linkedLists.bad)
     test.assertEqual(nil, aria.linkedLists[4])
@@ -208,7 +208,7 @@ test.test("damaged characters are repaired or dropped", function()
     test.assertEqual("thrall-area52", thrall.displayName)
     test.assertEqual(nil, thrall.class)
     test.assertEqual(nil, thrall.lastSeen)
-    test.assertEqual(0, #thrall.baseList)
+    test.assertEqual(0, #thrall.characterList)
 
     test.assertEqual(nil, database.characters.broken)
 end)
@@ -255,7 +255,7 @@ test.test("version 1 data gets category ids, and lists move from names to ids", 
     local _, _, ready = initialize(database)
 
     test.assertTrue(ready)
-    test.assertEqual(2, database.schemaVersion)
+    test.assertEqual(3, database.schemaVersion)
     test.assertEqual("cat1=Role,cat2=Raid,cat3=Fishing", categoryText(database))
     test.assertEqual("cat1", database.lists.list1.categoryId)
     test.assertEqual("cat2", database.lists.list2.categoryId)
@@ -364,7 +364,7 @@ test.test("logging in creates a character record with empty lists", function()
     test.assertEqual("Aria Stormwind", character.displayName)
     test.assertEqual("MAGE", character.class)
     test.assertEqual(1000, character.lastSeen)
-    test.assertEqual(0, #character.baseList)
+    test.assertEqual(0, #character.characterList)
     test.assertEqual(nil, next(character.linkedLists))
     test.assertEqual(nil, next(character.activeLists))
 end)
@@ -372,13 +372,75 @@ end)
 test.test("logging in again updates the record and keeps its lists", function()
     local store = initialize(nil)
     local character = store:RecordCharacter("aria stormwind", "Aria Stormwind", "MAGE", 1000)
-    table.insert(character.baseList, { itemID = 1, mode = "carry", count = 1 })
+    table.insert(character.characterList, { itemID = 1, mode = "carry", count = 1 })
     character.activeLists.healing = true
 
     store:RecordCharacter("aria stormwind", "Aria Stormwind", nil, 2000)
 
     test.assertEqual(2000, character.lastSeen)
     test.assertEqual("MAGE", character.class, "an unknown class keeps the saved one")
-    test.assertEqual(1, #character.baseList)
+    test.assertEqual(1, #character.characterList)
     test.assertTrue(character.activeLists.healing)
+end)
+
+test.test("version 2 data: each base list becomes the character list, unchanged, and Universal is added", function()
+    local aria = { { itemID = 7, mode = "carry", count = 3, allowExtras = true, anyRank = false },
+        { itemID = 9, mode = "limit", count = 0, allowExtras = false, anyRank = false } }
+    local database = {
+        schemaVersion = 2,
+        categories = { { id = "cat1", name = "Role" } },
+        characters = {
+            aria = { displayName = "Aria", baseList = aria, linkedLists = {}, activeLists = {} },
+            bryn = { displayName = "Bryn", baseList = {} },
+        },
+    }
+
+    local _, _, ready = initialize(database)
+
+    test.assertTrue(ready)
+    test.assertEqual(3, database.schemaVersion)
+    local moved = database.characters.aria.characterList
+    test.assertEqual(2, #moved)
+    test.assertEqual(7, moved[1].itemID)
+    test.assertEqual(3, moved[1].count)
+    test.assertTrue(moved[1].allowExtras)
+    test.assertEqual("limit", moved[2].mode)
+    test.assertEqual(nil, database.characters.aria.baseList)
+    test.assertEqual(0, #database.characters.bryn.characterList)
+    test.assertEqual("table", type(database.universalList))
+    test.assertEqual(0, #database.universalList, "Universal starts empty")
+end)
+
+test.test("running the version 3 migration again changes nothing", function()
+    local database = {
+        schemaVersion = 2,
+        characters = { aria = { displayName = "Aria", baseList = { { itemID = 7, mode = "carry", count = 3 } } } },
+    }
+    initialize(database)
+    table.insert(database.universalList, { itemID = 5, mode = "carry", count = 1 })
+    local universal = database.universalList
+
+    Persistence.MIGRATIONS[3](database)
+
+    test.assertEqual(universal, database.universalList, "Universal is added once")
+    test.assertEqual(1, #database.universalList)
+    test.assertEqual(1, #database.characters.aria.characterList)
+    test.assertEqual(7, database.characters.aria.characterList[1].itemID)
+end)
+
+test.test("a damaged Universal list is repaired, and a missing one is made", function()
+    local database = Persistence.NewDatabase()
+    database.universalList = { { itemID = 5, count = 2 }, "junk", [4] = { itemID = 6, mode = "limit", count = 0 } }
+
+    initialize(database)
+
+    test.assertEqual(2, #database.universalList)
+    test.assertEqual(5, database.universalList[1].itemID)
+    test.assertEqual("carry", database.universalList[1].mode)
+    test.assertEqual(6, database.universalList[2].itemID)
+
+    database.universalList = "broken"
+    initialize(database)
+    test.assertEqual("table", type(database.universalList))
+    test.assertEqual(0, #database.universalList)
 end)

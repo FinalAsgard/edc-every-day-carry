@@ -25,7 +25,7 @@ local NAMES = { [100] = "Morning Glory Dew", [200] = "Major Healing Potion", [30
 
 -- A window with both views over `base`, in a client where `loaded` items are
 -- cached. Returns a world table for the specs.
-local function newWorld(base, loaded)
+local function newWorld(base, loaded, universal)
     local timers = {}
     -- The item being dragged; ClearCursor drops it back in the bag.
     local cursor = { cleared = 0 }
@@ -68,6 +68,7 @@ local function newWorld(base, loaded)
     local itemInfo = addon.ItemInfo.Create(environment)
     local state = addon.CarryState.Create({
         base = base or {},
+        universal = universal,
         nameOf = function(itemID)
             return itemInfo:Name(itemID)
         end,
@@ -906,4 +907,80 @@ test.test("Still need rows show the bank hint, with its age on hover; never befo
     test.assertEqual("(3 in bank)", world.kitCheck.rows[2].bank.text.text, "short of the 8 needed")
     test.assertEqual("Bank seen 1 h ago", world.kitCheck.rows[1].bank.age)
     test.assertEqual(addon.KitCheck.CountText(12, 20), world.kitCheck.rows[2].count.text, "the bank never counts as carried")
+end)
+
+local function tab(world, key)
+    local button = world.editor.tabs.buttons[key]
+    button.scripts.OnClick(button, "LeftButton")
+end
+
+test.test("the Base kit page switches between Universal and the character's own list", function()
+    local base, universal = { carry(100, 20) }, { carry(200, 1) }
+    local world = newWorld(base, nil, universal)
+    openEditor(world)
+
+    test.assertTrue(world.editor.tabs:IsVisible())
+    test.assertEqual("Universal", world.editor.tabs.buttons.universal.label.text)
+    test.assertEqual("Aria", world.editor.tabs.buttons.character.label.text)
+    test.assertTrue(world.editor.tabs.buttons.character.fill:IsShown(), "the character's tab is first chosen")
+    test.assertEqual("Morning Glory Dew", world.editor.rows[1].name.text)
+    test.assertContains(texts(world), "Aria only · always on")
+
+    tab(world, "universal")
+    test.assertTrue(world.editor.tabs.buttons.universal.fill:IsShown())
+    test.assertFalse(world.editor.tabs.buttons.character.fill:IsShown())
+    test.assertEqual("Major Healing Potion", world.editor.rows[1].name.text)
+    test.assertTrue(world.editor.rows[2] == nil or not world.editor.rows[2]:IsShown())
+    test.assertContains(texts(world), "every character · always on")
+
+    typeIn(world, "300")
+    test.assertEqual(2, #universal, "adds go to Universal")
+    test.assertEqual(300, universal[2].itemID)
+    test.assertEqual(1, #base)
+
+    tab(world, "character")
+    test.assertEqual("Morning Glory Dew", world.editor.rows[1].name.text)
+end)
+
+test.test("the Universal tab is the full list editor: counts, modes, Undo and Clear", function()
+    local universal = { carry(100, 2), carry(200, 1) }
+    local world = newWorld({}, nil, universal)
+    openEditor(world)
+    tab(world, "universal")
+
+    world.editor.rows[1].countBox:SetFocus()
+    world.editor.rows[1].countBox:SetText("5")
+    world.editor.rows[1].countBox:ClearFocus()
+    test.assertEqual(5, universal[1].count)
+    world.editor.rows[2].scripts.OnMouseUp(world.editor.rows[2], "RightButton")
+    test.assertEqual("Move to Limit", world.editor.menu.items[2].label.text)
+    world.editor.menu.items[2].scripts.OnClick(world.editor.menu.items[2])
+    test.assertEqual("limit", universal[2].mode)
+
+    world.editor.moreButton.scripts.OnClick(world.editor.moreButton)
+    test.assertEqual("Clear Universal list…", world.editor.menu.items[1].label.text)
+    world.editor.menu.items[1].scripts.OnClick(world.editor.menu.items[1])
+    world.editor.confirm.clear.scripts.OnClick(world.editor.confirm.clear)
+    test.assertEqual(0, #universal)
+    test.assertEqual("Cleared the Universal list", world.editor.notice.text.text)
+    world.editor.notice.undo.scripts.OnClick(world.editor.notice.undo, "LeftButton")
+    test.assertEqual(2, #universal)
+end)
+
+test.test("Universal items show on the Kit check like the character's own", function()
+    local world = newWorld({ carry(100, 2) }, nil, { carry(200, 3) })
+    world.state:SetCounts({ [100] = 2 })
+    world.window:Show()
+
+    test.assertContains(texts(world), "STILL NEED · 1")
+    test.assertEqual("Major Healing Potion", world.kitCheck.rows[1].name.text)
+end)
+
+test.test("a Base kit with only Universal items isn't called empty", function()
+    local world = newWorld({}, nil, { carry(200, 1) })
+    world.state:SetCounts({ [200] = 1 })
+    world.window:Show()
+
+    local shown = texts(world)
+    test.assertContains(shown, "Every item on your Base loadout is on target.")
 end)

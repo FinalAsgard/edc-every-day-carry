@@ -22,7 +22,7 @@ end
 --   requirements  from Requirement.Build
 --   carried       itemID -> count in the bags
 --   nameOf        function(itemID) -> the item's name (for sorting)
---   activeLists   the names of the active lists, Base first
+--   activeLists   the names of the active modifier lists
 -- Returns { stillNeed = { { itemID, have, need, status, source } },
 --           leaveBehind = { { itemID, have, max, extra, mode, source } },
 --           allSet, activeLists }.

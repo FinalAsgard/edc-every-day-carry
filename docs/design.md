@@ -36,7 +36,9 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 
 ## Lists
 
-- **Base list**: each character has exactly one. It is always active, belongs to that character only, and is not in the library. It can be cleared but not unlinked or deleted.
+- **Base kit**: two lists, always active, shown as two tabs on the Base loadout page behind a segmented switch (**Universal** | **\<Character name\>**). Each tab is the full list editor.
+  - **Universal**: one list for the whole account, shared by every character. Editing it on one character changes it for all. It is stored apart from the library, so it never shows in the library browser or My lists and can't be linked, unlinked or deleted. It can be cleared.
+  - **\<Character\>** (the character list): each character has exactly one. It belongs to that character only and is not in the library. It can be cleared but not unlinked or deleted. Saved data from before the split moves each character's old base list here unchanged, and Universal starts empty.
 - **Modifier lists**: these live in an **account-wide library** and are **linked** to characters, not copied. Editing a list changes it for every character that links it.
 - The library browser offers **Use list** (link the shared list) and **Make a copy** (a new list for this character only, starting from the same items; it opens in the editor), each with a one-line tooltip. Editing a list that other characters use shows a gold "Shared with …" line under its name, and My lists marks it "shared".
 - **Categories**: player-managed and account-wide. Defaults: **Role**, **Dungeon**, **Raid**, **Professions**, **Other**. Added, renamed and deleted in Settings. A list's category is chosen when it's created ("New list" asks for name and category, with "+ New category") and can be changed later. Deleting a category moves its lists to **Uncategorized**, shown last.
@@ -68,11 +70,12 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 
 ## Combining the active lists
 
-For each item, across the base list plus every active modifier:
+For each item, across the Universal list, the character list and every active modifier (in that order):
 
 - **Minimum needed** = the highest Carry count. Limits never create a need.
 - **Maximum allowed** = the highest of all counts, Carry and Limit together. If any active Carry entry allows extras, there is no maximum.
 - So a modifier can only add needs or loosen limits, never tighten them.
+- The list that decided a bound is named in the bag tooltip line: "Universal", the character's name, or a modifier's name. On a tie the earlier list decides: Universal, then the character list, then the modifiers.
 
 ## What counts as carried
 

@@ -67,11 +67,11 @@ local function newWorld(base)
     })
     local database = addon.Persistence.NewDatabase()
     database.characters.aria = addon.Persistence.NewCharacter("Aria")
-    database.characters.aria.baseList = base or {}
+    database.characters.aria.characterList = base or {}
     local library = addon.Library.Create(database)
     local itemInfo = addon.ItemInfo.Create(environment)
     local state = addon.CarryState.Create({
-        base = database.characters.aria.baseList,
+        base = database.characters.aria.characterList,
         nameOf = function(itemID)
             return itemInfo:Name(itemID)
         end,
@@ -414,7 +414,7 @@ test.test("clicking a list opens it in the full editor, and ‹ goes back", func
     test.assertEqual(1, #items)
     typeIn(editor, "300")
     test.assertContains(texts(world), "Already on Healer.")
-    test.assertEqual(0, #world.database.characters.aria.baseList, "the base list is untouched")
+    test.assertEqual(0, #world.database.characters.aria.characterList, "the base list is untouched")
 
     click(editor.backButton)
     test.assertEqual(nil, world.lists.editing)

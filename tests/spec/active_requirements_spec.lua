@@ -20,7 +20,8 @@ local function scenario(baseEntry, modifierEntry, inactive)
     if not inactive then
         library:SetActive("aria", id, true)
     end
-    local requirements, names = addon.ActiveRequirements.Build({ baseEntry }, library, "aria")
+    local requirements, names = addon.ActiveRequirements.Build({ character = { baseEntry }, library = library,
+        characterKey = "aria" })
     return requirements[ITEM], names
 end
 
@@ -70,7 +71,7 @@ test.test("an inactive modifier contributes nothing", function()
     test.assertEqual(5, requirement.min)
     test.assertEqual(5, requirement.max)
     test.assertEqual("Base", requirement.minSource)
-    test.assertEqual("Base", table.concat(names, ","))
+    test.assertEqual("", table.concat(names, ","), "no modifier is on")
 end)
 
 test.test("two active lists need the highest Carry, not the sum, and name the deciding list", function()
@@ -78,7 +79,7 @@ test.test("two active lists need the highest Carry, not the sum, and name the de
 
     test.assertEqual(8, requirement.min)
     test.assertEqual("Raid", requirement.minSource)
-    test.assertEqual("Base,Raid", table.concat(names, ","))
+    test.assertEqual("Raid", table.concat(names, ","))
 end)
 
 test.test("on a tie Base decides, ahead of the modifier", function()
@@ -88,9 +89,77 @@ test.test("on a tie Base decides, ahead of the modifier", function()
     test.assertEqual("Base", requirement.maxSource)
 end)
 
-test.test("without a library only Base applies", function()
-    local requirements, names = addon.ActiveRequirements.Build({ entry("carry", 3) }, nil, "aria")
+test.test("without a library only the Base kit applies", function()
+    local requirements, names = addon.ActiveRequirements.Build({ character = { entry("carry", 3) },
+        characterKey = "aria" })
 
     test.assertEqual(3, requirements[ITEM].min)
-    test.assertEqual("Base", table.concat(names, ","))
+    test.assertEqual(0, #names)
+end)
+
+local OTHER = 200
+
+local function other(mode, count)
+    return { itemID = OTHER, mode = mode, count = count, allowExtras = false, anyRank = false }
+end
+
+-- Universal, Aria's own list and an active "Raid" modifier.
+local function baseKit(universal, character, modifier)
+    local database = addon.Persistence.NewDatabase()
+    database.characters.aria = addon.Persistence.NewCharacter("Aria")
+    local library = addon.Library.Create(database)
+    local id = library:CreateList("Raid", "aria", "cat3")
+    database.lists[id].items = modifier or {}
+    library:SetActive("aria", id, true)
+    return addon.ActiveRequirements.Build({
+        universal = universal,
+        character = character,
+        characterName = "Aria",
+        library = library,
+        characterKey = "aria",
+    })
+end
+
+test.test("Universal, the character list and the modifiers all count, in that order", function()
+    local sources = addon.ActiveRequirements.Sources({
+        universal = { entry("carry", 1) },
+        character = { other("carry", 2) },
+        characterName = "Aria",
+    })
+
+    test.assertEqual(2, #sources)
+    test.assertEqual("Universal", sources[1].name)
+    test.assertEqual("Aria", sources[2].name)
+end)
+
+test.test("a Universal item is required on its own and named Universal", function()
+    local requirements, names = baseKit({ entry("carry", 4) }, { other("carry", 2) }, {})
+
+    test.assertEqual(4, requirements[ITEM].min)
+    test.assertEqual("Universal", requirements[ITEM].minSource)
+    test.assertEqual(2, requirements[OTHER].min)
+    test.assertEqual("Aria", requirements[OTHER].minSource, "the character list is named after the character")
+    test.assertEqual("Raid", table.concat(names, ","), "only modifiers are listed as active lists")
+end)
+
+test.test("the combining rules are unchanged across Universal, the character list and modifiers", function()
+    local requirement = baseKit({ entry("limit", 0) }, { entry("carry", 3) }, { entry("carry", 6) })[ITEM]
+
+    test.assertEqual(6, requirement.min, "the highest Carry")
+    test.assertEqual(6, requirement.max)
+    test.assertEqual("Raid", requirement.minSource)
+
+    requirement = baseKit({ entry("limit", 0) }, {}, { entry("limit", 10) })[ITEM]
+    test.assertEqual(0, requirement.min)
+    test.assertEqual(10, requirement.max, "a modifier's limit loosens Universal's Never")
+    test.assertEqual("Raid", requirement.maxSource)
+end)
+
+test.test("on a tie Universal decides ahead of the character list, which beats a modifier", function()
+    local requirement = baseKit({ entry("carry", 5) }, { entry("carry", 5) }, { entry("carry", 5) })[ITEM]
+    test.assertEqual("Universal", requirement.minSource)
+    test.assertEqual("Universal", requirement.maxSource)
+
+    requirement = baseKit({}, { entry("carry", 5) }, { entry("carry", 5) })[ITEM]
+    test.assertEqual("Aria", requirement.minSource)
 end)

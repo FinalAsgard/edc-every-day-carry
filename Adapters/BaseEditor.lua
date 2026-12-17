@@ -3,6 +3,9 @@ local _, addon = ...
 -- The Base loadout page of the expanded view, drawn as in the canvas: the
 -- add box, then the Carry and Limit rows (icon, name, count box, remove).
 --
+-- On the Base kit page (no `target`), a switch at the top picks between two
+-- lists: Universal, shared by every character, and the character's own.
+--
 -- The same editor serves a modifier list (My lists): it edits whatever
 -- list `target` gives, and names it in its heading and messages.
 --
@@ -31,6 +34,8 @@ local BaseEditor = {
     NAME_WIDTH = 430,
     SECTION_GAP = 18,
     EMPTY = "Nothing yet. Add the things you always want to carry.",
+    UNIVERSAL_EMPTY = "Nothing yet. Add what every character always carries, or never should.",
+    TAB_WIDTH = 110,
 }
 addon.BaseEditor = BaseEditor
 
@@ -39,7 +44,8 @@ View.__index = View
 
 -- options: environment, state (CarryState), itemInfo (ItemInfo),
 -- characterName (function -> the character's name). For a modifier list:
---   target     function -> the EditableList to edit (default: the base list)
+--   target     function -> the EditableList to edit (default: the Base
+--              kit, with its Universal | character switch)
 --   title      function -> the heading (default "Base loadout")
 --   subtitle   function -> the text beside it (default "<name> only · always on")
 --   label      function -> how messages name the list (default "your Base
@@ -67,11 +73,11 @@ function BaseEditor.Create(options)
             return "Base loadout"
         end,
         subtitle = options.subtitle,
-        label = options.label or function()
-            return "your Base loadout"
-        end,
-        clearLabel = options.clearLabel or "Clear base list…",
-        emptyText = options.emptyText or BaseEditor.EMPTY,
+        label = options.label,
+        clearLabel = options.clearLabel,
+        emptyText = options.emptyText,
+        -- The Base kit's tab: "universal" or "character".
+        tab = "character",
         onBack = options.onBack,
         banner = options.banner,
         bannerLink = options.bannerLink,
@@ -92,12 +98,94 @@ function View:CreateFrame(frameType, parent)
     return self.environment.CreateFrame(frameType, nil, parent)
 end
 
+-- Whether this is the Base kit page's Universal tab.
+function View:OnUniversal()
+    return self.target == nil and self.tab == "universal"
+end
+
 -- The list being edited (an EditableList) and its entries.
 function View:Target()
     if self.target ~= nil then
         return self.target()
     end
+    if self.tab == "universal" then
+        return self.state:UniversalList()
+    end
     return self.state:BaseList()
+end
+
+-- The ⋯ menu's clear action and the empty list's text.
+function View:ClearLabel()
+    if self.clearLabel ~= nil then
+        return self.clearLabel
+    end
+    return self:OnUniversal() and "Clear Universal list…" or "Clear base list…"
+end
+
+function View:EmptyText()
+    if self.emptyText ~= nil then
+        return self.emptyText
+    end
+    return self:OnUniversal() and BaseEditor.UNIVERSAL_EMPTY or BaseEditor.EMPTY
+end
+
+-- Switches the Base kit page to tab `tab` ("universal" or "character").
+function View:SelectTab(tab)
+    if self.target ~= nil or self.tab == tab then
+        return
+    end
+    self:Retarget()
+    self.tab = tab
+    self:Refresh()
+end
+
+-- Universal | <Character>: a segmented switch at the top of the Base kit
+-- page. The chosen side is filled; the other is plain text.
+function View:BuildTabs(page)
+    local switch = self:CreateFrame("Frame", page)
+    switch:SetSize(BaseEditor.TAB_WIDTH * 2 + 4, 28)
+    switch:SetPoint("RIGHT", self.moreButton, "LEFT", -8, 0)
+    Theme.Fill(switch, "raised")
+    Theme.Border(switch, "border")
+    switch.buttons = {}
+    local keys = { "universal", "character" }
+    local index
+    for index = 1, #keys do
+        local key = keys[index]
+        local button = self:CreateFrame("Button", switch)
+        button:SetSize(BaseEditor.TAB_WIDTH, 24)
+        button:SetPoint("LEFT", switch, "LEFT", 2 + (index - 1) * BaseEditor.TAB_WIDTH, 0)
+        button.fill = Theme.Fill(button, "selected")
+        button.label = Theme.Text(button, "", "semibold", 12, "label")
+        button.label:SetPoint("LEFT", button, "LEFT", 8, 0)
+        button.label:SetPoint("RIGHT", button, "RIGHT", -8, 0)
+        button.label:SetWordWrap(false)
+        button.key = key
+        button:SetScript("OnClick", function()
+            self:SelectTab(key)
+        end)
+        switch.buttons[key] = button
+    end
+    self.tabs = switch
+end
+
+function View:RefreshTabs()
+    if self.tabs == nil then
+        return
+    end
+    local name = self.characterName()
+    self.tabs.buttons.universal.label:SetText("Universal")
+    self.tabs.buttons.character.label:SetText(name ~= nil and name ~= "" and name or "Character")
+    local key, button
+    for key, button in pairs(self.tabs.buttons) do
+        if key == self.tab then
+            button.fill:Show()
+            button.label:SetTextColor(Theme.Color("text"))
+        else
+            button.fill:Hide()
+            button.label:SetTextColor(Theme.Color("label"))
+        end
+    end
 end
 
 function View:Entries()
@@ -132,7 +220,12 @@ end
 -- "your Base loadout", or a modifier list's name; "Your Base loadout" with
 -- `capital`.
 function View:Label(capital)
-    local label = self.label() or ""
+    local label
+    if self.label ~= nil then
+        label = self.label() or ""
+    else
+        label = self:OnUniversal() and "the Universal list" or "your Base loadout"
+    end
     if capital then
         return string.upper(string.sub(label, 1, 1)) .. string.sub(label, 2)
     end
@@ -353,6 +446,9 @@ function View:Build(parent)
         self:OpenListMenu()
     end)
     self.moreButton = more
+    if self.target == nil then
+        self:BuildTabs(page)
+    end
 
     self:BuildAddBox(page)
 
@@ -392,7 +488,7 @@ function View:Build(parent)
     self.limitHeading = Theme.Text(list, "", "semibold", 12, "label")
     self.limitHint = Theme.Text(list, "carry at most this many", "regular", 11, "label")
     self.limitHint:SetPoint("LEFT", self.limitHeading, "RIGHT", 8, 0)
-    self.empty = Theme.Text(list, self.emptyText, "regular", 12, "muted")
+    self.empty = Theme.Text(list, "", "regular", 12, "muted")
 
     self:BuildNotice(page)
     self:BuildConfirm(page)
@@ -648,8 +744,12 @@ function View:Refresh()
             self.linkButton:Hide()
         end
     end
+    self:RefreshTabs()
+    self.empty:SetText(self:EmptyText())
     if self.subtitle ~= nil then
         self.subheading:SetText(self.subtitle() or "")
+    elseif self:OnUniversal() then
+        self.subheading:SetText("every character · always on")
     else
         local name = self.characterName()
         self.subheading:SetText((name ~= nil and name ~= "" and (name .. " only · ") or "") .. "always on")
@@ -776,7 +876,7 @@ end
 -- ⋯ by the heading: actions on the whole list.
 function View:OpenListMenu()
     local actions = {
-        { self.clearLabel, function()
+        { self:ClearLabel(), function()
             self:ConfirmClear()
         end },
     }
