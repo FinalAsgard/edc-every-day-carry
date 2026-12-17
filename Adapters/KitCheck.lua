@@ -351,7 +351,8 @@ function View:FillListsMenu()
         end
         heading:SetText(string.upper(group.name))
         heading:ClearAllPoints()
-        heading:SetPoint("TOPLEFT", menu, "TOPLEFT", 14, -y - 8)
+        -- A subcategory's heading sits a step in, under its category's.
+        heading:SetPoint("TOPLEFT", menu, "TOPLEFT", 14 + 12 * (group.depth or 0), -y - 8)
         heading:Show()
         headingIndex = headingIndex + 1
         y = y + KitCheck.MENU_HEADING

@@ -143,8 +143,9 @@ function View:LayoutTabs()
     for index = 1, #filters do
         local tab = self:Tab(index)
         tab.categoryId = filters[index].id
-        tab.label:SetText(filters[index].name)
-        local width = textWidth(tab.label, filters[index].name)
+        local label = filters[index].label or filters[index].name
+        tab.label:SetText(label)
+        local width = textWidth(tab.label, label)
         if x > 0 and x + width > LibraryBrowser.WIDTH then
             x = 0
             y = y + LibraryBrowser.TAB_HEIGHT + LibraryBrowser.TAB_GAP

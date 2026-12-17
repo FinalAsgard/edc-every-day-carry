@@ -144,6 +144,15 @@ function State:Categories()
     return self.library:Categories()
 end
 
+-- Every category in tree order with its label ("Professions ›
+-- Blacksmithing"), for pickers: Library:CategoryTree.
+function State:CategoryTree()
+    if self.library == nil then
+        return {}
+    end
+    return self.library:CategoryTree()
+end
+
 function State:List(id)
     return self.library ~= nil and self.library:Get(id) or nil
 end
@@ -349,6 +358,14 @@ function State:AddCategory(name)
         return nil, "no library"
     end
     return changedIf(self, self.library:AddCategory(name))
+end
+
+-- Adds a subcategory under top-level category `parentId`.
+function State:AddSubcategory(parentId, name)
+    if self.library == nil then
+        return nil, "no library"
+    end
+    return changedIf(self, self.library:AddSubcategory(parentId, name))
 end
 
 function State:RenameCategory(id, name)

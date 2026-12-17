@@ -293,7 +293,8 @@ function View:Refresh()
         local heading = self:Heading(headingIndex)
         heading:SetText(string.upper(group.name))
         heading:ClearAllPoints()
-        heading:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -y - 6)
+        -- A subcategory's heading sits a step in, under its category's.
+        heading:SetPoint("TOPLEFT", self.list, "TOPLEFT", 12 * (group.depth or 0), -y - 6)
         heading:Show()
         headingIndex = headingIndex + 1
         y = y + MyLists.GROUP_HEADING
@@ -571,7 +572,8 @@ function View:SubmitRename()
     return true
 end
 
--- Every category for list `id`, Uncategorized last, the current one
+-- Every category and subcategory for list `id` in tree order
+-- ("Professions › Blacksmithing"), Uncategorized last, the current one
 -- checked: { label, action, checked } (also as [1], [2], [3] for the
 -- editor's menu). Choosing one moves the list on every character.
 function View:CategoryActions(id)
@@ -589,10 +591,10 @@ function View:CategoryActions(id)
         local checked = categoryId == current
         table.insert(actions, { label, action, checked, label = label, action = action, checked = checked })
     end
-    local categories = self.state:Categories()
+    local categories = self.state:CategoryTree()
     local index
     for index = 1, #categories do
-        add(categories[index].name, categories[index].id)
+        add(categories[index].label, categories[index].id)
     end
     add(addon.Library.UNCATEGORIZED, nil)
     return actions

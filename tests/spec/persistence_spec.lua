@@ -444,3 +444,30 @@ test.test("a damaged Universal list is repaired, and a missing one is made", fun
     test.assertEqual("table", type(database.universalList))
     test.assertEqual(0, #database.universalList)
 end)
+
+test.test("subcategories keep their parent; bad parents move up to the top level", function()
+    local database = Persistence.NewDatabase()
+    database.categories = {
+        { id = "cat1", name = "Professions" },
+        { id = "cat2", name = "Blacksmithing", parentId = "cat1" },
+        { id = "cat3", name = "Weapons", parentId = "cat2" },
+        { id = "cat4", name = "Lost", parentId = "gone" },
+        { id = "cat5", name = "Self", parentId = "cat5" },
+        { id = "cat6", name = "Odd", parentId = 7 },
+        { id = "cat7", name = "Mining", parentId = "cat1" },
+        { id = "cat8", name = "Mining", parentId = "cat1" },
+        { id = "cat9", name = "Mining" },
+        { id = "cat10", name = "Professions", parentId = "gone" },
+    }
+
+    initialize(database)
+
+    local parts = {}
+    local index
+    for index = 1, #database.categories do
+        local category = database.categories[index]
+        parts[index] = category.id .. (category.parentId and (">" .. category.parentId) or "")
+    end
+    test.assertEqual("cat1,cat2>cat1,cat3,cat4,cat5,cat6,cat7>cat1,cat9", table.concat(parts, ","),
+        "one level only, parents that exist, names unique within a parent")
+end)

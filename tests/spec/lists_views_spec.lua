@@ -1216,3 +1216,108 @@ test.test("Settings lists the excluded places with remove buttons, shared across
     test.assertEqual("All of Ironforge", rows[1].name.text)
     test.assertFalse(rows[2]:IsShown())
 end)
+
+test.test("+ on a category adds a subcategory under it, shown a step in", function()
+    local world = newWorld()
+    world.window:OpenSettings()
+    local card = world.categories
+
+    test.assertFalse(card.subBox:IsShown())
+    click(categoryRow(world, "Professions").addSub)
+    test.assertTrue(card.subBox:IsShown())
+    card.subBox:SetText("Blacksmithing")
+    card.subBox.scripts.OnEnterPressed(card.subBox)
+
+    test.assertFalse(card.subBox:IsShown())
+    local row = categoryRow(world, "Blacksmithing")
+    test.assertEqual(card.rows[5], row, "right after its category")
+    test.assertEqual(16 + addon.CategorySettings.INDENT, row.points[1][4])
+    test.assertFalse(row.addSub:IsShown(), "no subcategories under a subcategory")
+    test.assertEqual("cat4", world.library:Category(row.categoryId).parentId)
+
+    click(categoryRow(world, "Professions").addSub)
+    card.subBox:SetText("blacksmithing")
+    card.subBox.scripts.OnEnterPressed(card.subBox)
+    test.assertEqual("There's already a category called that.", card.problem.text)
+    card.subBox.scripts.OnEscapePressed(card.subBox)
+    test.assertFalse(card.subBox:IsShown())
+end)
+
+test.test("a subcategory renames with the pencil, and deleting it moves its lists up", function()
+    local world = newWorld()
+    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
+    local id = makeList(world, "Forge Work", smithing)
+    world.window:OpenSettings()
+    local card = world.categories
+
+    click(categoryRow(world, "Blacksmithing").rename)
+    card.renameBox:SetText("Smithing")
+    card.renameBox.scripts.OnEnterPressed(card.renameBox)
+    categoryRow(world, "Smithing")
+    test.assertEqual("1 list", categoryRow(world, "Professions").count.text, "a category counts its subcategories")
+
+    click(categoryRow(world, "Smithing").delete)
+    test.assertEqual("Its list moves up to Professions, on every character.", card.confirm.body.text)
+    click(card.confirm.ok)
+    test.assertEqual("cat4", world.database.lists[id].categoryId)
+end)
+
+test.test("deleting a category with subcategories says they go too", function()
+    local world = newWorld()
+    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
+    world.window:OpenSettings()
+    local card = world.categories
+
+    click(categoryRow(world, "Professions").delete)
+    test.assertEqual("Its subcategory goes too.", card.confirm.body.text)
+
+    makeList(world, "Forge Work", smithing)
+    click(categoryRow(world, "Professions").delete)
+    test.assertEqual("Its list moves to Uncategorized, on every character. Its subcategory goes too.",
+        card.confirm.body.text)
+    click(card.confirm.ok)
+    test.assertEqual(nil, world.library:Category(smithing))
+end)
+
+test.test("My lists, Change category, the New list dialog and the browser show the tree", function()
+    local world = newWorld()
+    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
+    makeList(world, "Forge Work", smithing)
+    makeList(world, "Daily Carry", "cat4")
+    openMyLists(world)
+
+    local shown = texts(world)
+    test.assertContains(shown, "PROFESSIONS")
+    test.assertContains(shown, "BLACKSMITHING")
+    local headings = world.lists.headings
+    test.assertEqual("PROFESSIONS", headings[1].text)
+    test.assertEqual("BLACKSMITHING", headings[2].text)
+    test.assertEqual(12, headings[2].points[1][4], "a subcategory heading sits a step in")
+
+    click(myListsRow(world, "Daily Carry"), "RightButton")
+    click(listMenuButton(world, "Change category…"))
+    click(listMenuButton(world, "Professions › Blacksmithing"))
+    test.assertEqual(smithing, world.database.lists[world.library:All(smithing)[1].id].categoryId)
+
+    world.dialog:Show()
+    local chips = {}
+    local index
+    for index = 1, #world.dialog.chips do
+        if world.dialog.chips[index]:IsShown() then
+            table.insert(chips, world.dialog.chips[index].label.text)
+        end
+    end
+    test.assertEqual("Role,Dungeon,Raid,Professions,Professions › Blacksmithing,Other", table.concat(chips, ","))
+    world.dialog:Hide()
+
+    openLibrary(world)
+    local tabs = {}
+    for index = 1, #world.browser.tabs do
+        if world.browser.tabs[index]:IsVisible() then
+            table.insert(tabs, world.browser.tabs[index].label.text)
+        end
+    end
+    test.assertEqual("All,Role,Dungeon,Raid,Professions,Professions › Blacksmithing,Other", table.concat(tabs, ","))
+    click(world.browser.tabs[5])
+    test.assertTrue(world.browser.rows[2]:IsVisible(), "Professions includes its subcategory's lists")
+end)

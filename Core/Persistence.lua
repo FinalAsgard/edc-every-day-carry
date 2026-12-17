@@ -19,9 +19,11 @@ local _, addon = ...
 --                      linkedLists and activeLists (list id -> true),
 --                      bank (snapshot), lastSeen }
 --   exclusions     excluded locations
---   categories     the ordered list categories: { { id, name }, ... }. Lists
---                  point at a category by id, so renaming it renames it
---                  for every list.
+--   categories     the ordered list categories: { { id, name, parentId },
+--                  ... }. Lists point at a category by id, so renaming it
+--                  renames it for every list. A category with a parentId is
+--                  a subcategory of that (top-level) category: one level
+--                  deep only.
 --
 -- An item entry is { itemID, mode = "carry" | "limit", count, allowExtras,
 -- anyRank }.
@@ -221,9 +223,12 @@ local function repairExclusions(exclusions)
     return kept
 end
 
--- The categories as an array of { id, name }, in order, with distinct ids
--- and names. A missing or damaged list gets the defaults; a player's empty
--- list stays empty. A bare name (older data) gets a fresh id.
+-- The categories as an array of { id, name, parentId }, in order, with
+-- distinct ids, and names distinct within a parent. A missing or damaged
+-- list gets the defaults; a player's empty list stays empty. A bare name
+-- (older data) gets a fresh id. A subcategory whose parent is gone, or is
+-- itself a subcategory, moves up to the top level (dropped if a top-level
+-- category already has its name).
 local function repairCategories(categories)
     if type(categories) ~= "table" then
         return defaultCategories()
@@ -238,29 +243,59 @@ local function repairCategories(categories)
     end
     table.sort(indexes)
     local repaired, seenIds, seenNames, bare = {}, {}, {}, {}
+    local function nameKey(parentId, name)
+        return (parentId or "") .. "\0" .. name
+    end
     local index
     for index = 1, #indexes do
         local category = categories[indexes[index]]
         if type(category) == "string" then
             category = { name = category }
         end
+        if type(category) == "table" and (type(category.parentId) ~= "string" or category.parentId == "") then
+            category.parentId = nil
+        end
         if type(category) == "table" and type(category.name) == "string" and category.name ~= ""
-            and not seenNames[category.name]
+            and not seenNames[nameKey(category.parentId, category.name)]
         then
             if type(category.id) ~= "string" or category.id == "" or seenIds[category.id] then
                 category.id = nil
                 table.insert(bare, category)
             else
-                seenIds[category.id] = true
+                seenIds[category.id] = category
             end
-            seenNames[category.name] = true
+            seenNames[nameKey(category.parentId, category.name)] = true
             table.insert(repaired, category)
         end
     end
     for index = 1, #bare do
         bare[index].id = Persistence.NewCategoryId(repaired)
     end
-    return repaired
+    -- Parents: one level deep, and only categories that are still here.
+    local orphans = {}
+    for index = 1, #repaired do
+        local category = repaired[index]
+        if category.parentId ~= nil then
+            local parent = seenIds[category.parentId]
+            if parent == nil or parent == category or parent.parentId ~= nil then
+                orphans[category] = true
+            end
+        end
+    end
+    local kept = {}
+    for index = 1, #repaired do
+        local category = repaired[index]
+        if orphans[category] then
+            category.parentId = nil
+            if not seenNames[nameKey(nil, category.name)] then
+                seenNames[nameKey(nil, category.name)] = true
+                table.insert(kept, category)
+            end
+        else
+            table.insert(kept, category)
+        end
+    end
+    return kept
 end
 
 -- Repairs every known field in place. Returns the database to use: the same

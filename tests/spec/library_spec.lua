@@ -441,3 +441,129 @@ test.test("the Universal list lives apart from the library: never listed, linked
     test.assertEqual(nil, (library:DeleteList("universalList")))
     test.assertEqual(1, #database.universalList)
 end)
+
+-- "id>parent:name" (or "id:name" at the top) for the tree order.
+local function treeText(library)
+    local parts = {}
+    local ordered = library:CategoryTree()
+    local index
+    for index = 1, #ordered do
+        parts[index] = string.rep("-", ordered[index].depth) .. ordered[index].label
+    end
+    return table.concat(parts, ",")
+end
+
+test.test("subcategories sit one level under a category, in tree order", function()
+    local library = newLibrary()
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    local mining = library:AddSubcategory("cat4", " Mining ")
+    library:AddSubcategory("cat1", "Healer")
+
+    test.assertEqual("cat4", library:Category(smithing).parentId)
+    test.assertEqual("Mining", library:Category(mining).name)
+    test.assertEqual("Role,-Role › Healer,Dungeon,Raid,Professions,-Professions › Blacksmithing,"
+        .. "-Professions › Mining,Other", treeText(library))
+    test.assertEqual("Professions › Blacksmithing", library:CategoryLabel(smithing))
+end)
+
+test.test("a subcategory can't have subcategories, and needs a real parent", function()
+    local library = newLibrary()
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+
+    test.assertEqual("too deep", select(2, library:AddSubcategory(smithing, "Weapons")))
+    test.assertEqual("unknown category", select(2, library:AddSubcategory("nope", "Weapons")))
+end)
+
+test.test("subcategory names are unique within their parent only", function()
+    local library = newLibrary()
+    local gear = library:AddSubcategory("cat4", "Gear")
+
+    test.assertEqual("taken", select(2, library:AddSubcategory("cat4", "gear ")))
+    test.assertTrue(library:AddSubcategory("cat3", "Gear") ~= nil, "another parent may use it")
+    test.assertTrue(library:AddSubcategory("cat4", "Raid") ~= nil, "a top-level name is fine under a parent")
+    test.assertTrue(library:AddSubcategory("cat4", "Uncategorized") ~= nil)
+    test.assertTrue(library:AddCategory("Gear") ~= nil, "and a sub's name is fine at the top")
+    local other = library:AddSubcategory("cat4", "Tools")
+    test.assertEqual("taken", select(2, library:RenameCategory(other, "GEAR")))
+    test.assertTrue(library:RenameCategory(gear, "Kit"))
+    test.assertEqual("Professions › Kit", library:CategoryLabel(gear))
+end)
+
+test.test("deleting a subcategory moves its lists up to the parent", function()
+    local library, database = newLibrary()
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    local id = library:CreateList("Forge Work", "aria", smithing)
+
+    test.assertEqual(1, library:CategoryCount("cat4"), "a category counts its subcategories' lists")
+    test.assertEqual(1, library:DeleteCategory(smithing))
+    test.assertEqual("cat4", database.lists[id].categoryId)
+    test.assertEqual(nil, library:Category(smithing))
+end)
+
+test.test("deleting a top-level category takes its subcategories, and all their lists go to Uncategorized", function()
+    local library, database = newLibrary()
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    local own = library:CreateList("Daily Carry", "aria", "cat4")
+    local sub = library:CreateList("Forge Work", "aria", smithing)
+    local other = library:CreateList("Molten Core", "aria", "cat3")
+
+    test.assertEqual(2, library:DeleteCategory("cat4"))
+    test.assertEqual(nil, database.lists[own].categoryId)
+    test.assertEqual(nil, database.lists[sub].categoryId)
+    test.assertEqual("cat3", database.lists[other].categoryId)
+    test.assertEqual(nil, library:Category(smithing))
+    test.assertEqual("Role,Dungeon,Raid,Other", treeText(library))
+end)
+
+test.test("Tree gives category › subcategory › lists, with Uncategorized last", function()
+    local library = newLibrary({ "aria", "bryn" })
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    library:CreateList("Forge Work", "aria", smithing)
+    library:CreateList("Anvil", "aria", smithing)
+    library:CreateList("Daily Carry", "aria", "cat4")
+    library:CreateList("Loose", "aria", nil)
+    library:CreateList("Bryn's", "bryn", "cat1")
+
+    local tree = library:Tree("aria")
+    test.assertEqual(6, #tree, "every category, then Uncategorized")
+    test.assertEqual("Professions", tree[4].name)
+    test.assertEqual("Daily Carry", tree[4].lists[1].list.name)
+    test.assertEqual("Blacksmithing", tree[4].children[1].name)
+    test.assertEqual("Professions › Blacksmithing", tree[4].children[1].label)
+    test.assertEqual("Anvil", tree[4].children[1].lists[1].list.name, "lists by name")
+    test.assertEqual("Forge Work", tree[4].children[1].lists[2].list.name)
+    test.assertEqual(0, #tree[1].lists, "Bryn's list isn't Aria's")
+    test.assertEqual("Uncategorized", tree[6].name)
+
+    test.assertEqual(1, #library:Tree()[1].lists, "without a character, every list")
+end)
+
+test.test("Groups show a category, then its subcategories, leaving out empty ones", function()
+    local library = newLibrary()
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    library:AddSubcategory("cat4", "Mining")
+    library:CreateList("Forge Work", "aria", smithing)
+
+    local groups = library:Groups("aria")
+    test.assertEqual(2, #groups)
+    test.assertEqual("Professions", groups[1].name)
+    test.assertEqual(0, groups[1].depth)
+    test.assertEqual(0, #groups[1].lists, "the parent heads its subcategory even with no lists of its own")
+    test.assertEqual("Blacksmithing", groups[2].name)
+    test.assertEqual(1, groups[2].depth)
+    test.assertEqual("Forge Work", groups[2].lists[1].list.name)
+end)
+
+test.test("filtering the library by a category includes its subcategories' lists", function()
+    local library = newLibrary()
+    local smithing = library:AddSubcategory("cat4", "Blacksmithing")
+    library:CreateList("Forge Work", "aria", smithing)
+    library:CreateList("Daily Carry", "aria", "cat4")
+
+    test.assertEqual(2, #library:All("cat4"))
+    test.assertEqual(1, #library:All(smithing))
+    local filters = library:Filters()
+    test.assertEqual("Professions › Blacksmithing", filters[5].label)
+    test.assertEqual(1, filters[5].depth)
+    test.assertEqual("Professions › Blacksmithing", select(2, library:CategoryOf(library:All(smithing)[1].list)))
+end)
