@@ -93,12 +93,19 @@ function MyLists.Create(options)
                 view:CopyInstead()
             end,
         },
-        -- The pencil after "Raid": pick the list's category.
-        subtitleMenu = function()
-            return view:CategoryActions(view.editing)
-        end,
+        -- The ⋯ menu: the list's own actions. Rename, category and copy
+        -- open the row menu's name box or choices under the ⋯.
         moreActions = function()
+            local function open(show)
+                return function()
+                    view:OpenListMenu(view.editing, view.editor.moreButton, 0)
+                    show(view)
+                end
+            end
             return {
+                { "Rename…", open(View.ShowRename) },
+                { "Change category…", open(View.ShowCategories) },
+                { "Make a copy…", open(View.ShowCopy) },
                 { "Delete list…", function()
                     view:ConfirmDelete()
                 end },
@@ -441,7 +448,11 @@ function View:BuildListMenu()
     Theme.Fill(box, "input")
     Theme.Border(box, "highlight")
     box:SetScript("OnEnterPressed", function()
-        self:SubmitRename()
+        if menu.mode == "copy" then
+            self:SubmitCopy()
+        else
+            self:SubmitRename()
+        end
     end)
     box:SetScript("OnEscapePressed", function()
         self:CloseListMenu()
@@ -509,8 +520,9 @@ function View:FillListMenu(entries, top)
     menu:SetHeight(y + MyLists.MENU_PAD)
 end
 
--- Opens list `id`'s menu beside `anchor` (its row).
-function View:OpenListMenu(id, anchor)
+-- Opens list `id`'s menu beside `anchor` (its row), `x` from its right
+-- edge (-40 by default, clear of a row's buttons).
+function View:OpenListMenu(id, anchor, x)
     if self.page == nil or self.state:List(id) == nil then
         return
     end
@@ -519,7 +531,7 @@ function View:OpenListMenu(id, anchor)
     end
     self.menuList = id
     self.listMenu:ClearAllPoints()
-    self.listMenu:SetPoint("TOPRIGHT", anchor or self.page, "BOTTOMRIGHT", -40, 2)
+    self.listMenu:SetPoint("TOPRIGHT", anchor or self.page, "BOTTOMRIGHT", x or -40, 2)
     self.listMenuCatcher:Show()
     self.listMenu:Show()
     self:ShowListActions()
@@ -571,6 +583,42 @@ function View:SubmitRename()
         self.editor:Refresh()
     end
     return true
+end
+
+-- "Make a copy…": a name box (the name plus " (copy)"); Save makes a copy
+-- of the list for this character only, with that name, and opens it.
+function View:ShowCopy()
+    local menu = self.listMenu
+    menu.mode = "copy"
+    local list = self.state:List(self.menuList)
+    menu.nameBox:SetText(list ~= nil and (list.name .. " (copy)") or "")
+    menu.nameBox:Show()
+    menu.nameBox:SetFocus()
+    self:FillListMenu({
+        { label = "Make a copy", action = function()
+            self:SubmitCopy()
+        end },
+    }, MyLists.MENU_PAD * 2 + 28)
+end
+
+-- Makes the copy; an empty name changes nothing and keeps the box open.
+function View:SubmitCopy()
+    local menu = self.listMenu
+    if menu == nil or self.menuList == nil then
+        return nil
+    end
+    local name = string.match(menu.nameBox:GetText() or "", "^%s*(.-)%s*$")
+    if name == "" then
+        return nil
+    end
+    local copyId = self.state:CopyList(self.menuList)
+    if copyId == nil then
+        return nil
+    end
+    self.state:RenameList(copyId, name)
+    self:CloseListMenu()
+    self:Edit(copyId)
+    return copyId
 end
 
 -- Every category and subcategory for list `id` in tree order

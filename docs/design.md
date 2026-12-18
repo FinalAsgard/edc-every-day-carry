@@ -60,7 +60,7 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
   - In the list's editor, ignored rows show dimmed with an "ignored" tag, and their right-click menu offers "Stop ignoring".
   - Ignores for a list that's deleted are dropped.
 - **Delete** lives in the library browser (the trash can) and in the list editor's ⋯ menu (Delete list…). Both work the same way, in up to two steps. If this character uses the list, "Delete <list>?" first takes it off this character. If other characters use it, "Delete this from <their names>?" follows, and "Yes, delete from all characters" removes it everywhere; Cancel leaves it with them. A list this character doesn't use asks only the second question, and one no other character uses is deleted after the first. In the editor, closing the window during the second question counts as Cancel.
-- **Rename** and **Change category** apply everywhere.
+- **Rename** and **Change category** apply everywhere. Both are on a list's right-click menu in My lists and on the list editor's ⋯ menu, which also offers **Make a copy…**: a name box starting "<name> (copy)", then a copy for this character only that opens in the editor. The editor has no category pencil.
 - Lists no character uses are **kept** and marked "not used".
 - **Starter kit**: EDC ships starter content per client (Forever and Retail have separate data files), so a new character opens a working kit. It's set up once per account and once per character, and never duplicated.
   - **Universal defaults**: a few things to bring (Hearthstone and other basics) and things to leave behind (Never rows), added to the Universal list.

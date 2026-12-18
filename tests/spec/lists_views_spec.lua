@@ -1605,31 +1605,78 @@ test.test("Create with no list name makes no category either", function()
     test.assertEqual(5, #world.state:Categories())
 end)
 
-test.test("the pencil after a list's category in the editor changes it, on every character", function()
+local function listMenuButton(world, label)
+    local menu = world.lists.listMenu
+    local index
+    for index = 1, #menu.buttons do
+        local button = menu.buttons[index]
+        if button:IsVisible() and button.label.text == label then
+            return button
+        end
+    end
+end
+
+test.test("the editor's ⋯ menu changes the list's category, on every character; no pencil", function()
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3")
     world.state:Link(id)
     world.window:EditList(id)
     local editor = world.lists.editor
     test.assertContains(editor.subheading.text, "Raid")
-    test.assertTrue(editor.subtitleButton:IsShown())
+    test.assertEqual(nil, editor.subtitleButton, "no pencil")
 
-    click(editor.subtitleButton)
-    local checked
-    local index
-    for index = 1, #editor.menu.items do
-        local item = editor.menu.items[index]
-        if item:IsVisible() and item.checked then
-            checked = item.label.text
-        end
-    end
-    test.assertEqual("Raid", checked, "the current category is checked")
-    chooseMenu(editor, "Dungeon")
+    click(editor.moreButton)
+    chooseMenu(editor, "Change category…")
+    test.assertTrue(world.lists.listMenu:IsVisible())
+    local raid = listMenuButton(world, "Raid")
+    test.assertTrue(raid.check:IsShown(), "the current category is checked")
+    click(listMenuButton(world, "Dungeon"))
 
     test.assertEqual("cat2", world.database.lists[id].categoryId)
     test.assertContains(editor.subheading.text, "Dungeon")
     test.assertEqual("Dungeon", world.library:Groups("bryn")[1].name)
     test.assertEqual(id, world.lists.editing, "still editing the list")
+end)
+
+test.test("the editor's ⋯ menu renames the list", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1")
+    world.window:EditList(id)
+    local editor = world.lists.editor
+    click(editor.moreButton)
+    chooseMenu(editor, "Rename…")
+    local box = world.lists.listMenu.nameBox
+    test.assertTrue(box:IsVisible())
+    test.assertEqual("Healer", box:GetText())
+    box:SetText("Raid healer")
+    box.scripts.OnEnterPressed(box)
+    test.assertEqual("Raid healer", world.database.lists[id].name)
+    test.assertFalse(world.lists.listMenu:IsVisible())
+    test.assertEqual(id, world.lists.editing)
+end)
+
+test.test("the editor's ⋯ menu makes a named copy for this character and opens it", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    world.state:Link(id)
+    world.window:EditList(id)
+    local editor = world.lists.editor
+    click(editor.moreButton)
+    chooseMenu(editor, "Make a copy…")
+    local box = world.lists.listMenu.nameBox
+    test.assertEqual("Molten Core (copy)", box:GetText())
+    box:SetText("   ")
+    box.scripts.OnEnterPressed(box)
+    test.assertTrue(box:IsVisible(), "an empty name keeps the box open")
+    box:SetText("My Molten Core")
+    click(listMenuButton(world, "Make a copy"))
+
+    local copyId = world.lists.editing
+    test.assertTrue(copyId ~= id, "the copy opens")
+    test.assertEqual("My Molten Core", world.database.lists[copyId].name)
+    test.assertTrue(world.library:IsLinked("aria", copyId))
+    test.assertFalse(world.database.characters.bryn.linkedLists[copyId] == true, "not shared")
+    test.assertTrue(world.library:IsLinked("aria", id), "the original stays")
 end)
 
 test.test("the Base loadout has no category pencil", function()

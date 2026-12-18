@@ -67,7 +67,7 @@ Some days need more than the Base loadout: a dungeon as a healer, a raid, an her
   - **Make a copy**: a list of your own on My lists, starting from the same items. Edits to the copy change only the copy.
 - **Edit it** from **My lists**: click a list to open it in the same editor as the Base loadout, with the same rows, right-click menu and Undo. ‹ goes back.
 - **Switch lists on and off** with a Mission profile (below).
-- **Change a list's category** with the small pencil after its category in the editor, or the right-click menu on My lists.
+- **Rename, move or copy the list you're editing** from the ⋯ menu beside its name: **Rename…**, **Change category…** and **Make a copy…** (asks for a name; the copy is yours only and opens in the editor).
 - **Rename, move or stop using a list**: right-click it on My lists. Rename and Change category apply on every character using it; Stop using takes it off this character only, and the library keeps it ("Not used" if nobody has it).
 - **Delete a list** from the ⋯ menu beside its name in the editor, or the trash can on its Library row. If you use it, the first question takes it off this character; if other characters use it, a second asks "Delete this from <their names>?", and **Yes, delete from all characters** removes it everywhere.
 - **Categories** are shared by every character. Add, rename or delete them in the List categories card in Settings, or make one with **+ New category** in the New list dialog. **+** on a category adds a **subcategory** (one level deep, like Professions › Blacksmithing). Names must be unique (case doesn't matter). Deleting a category that holds lists asks first and moves them to Uncategorized, which shows last and only while it has lists.
