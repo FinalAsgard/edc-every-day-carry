@@ -213,6 +213,11 @@ end
 function View:Build(parent)
     local page = self:CreateFrame("Frame", parent)
     page:SetAllPoints(parent)
+    -- Closing the window or leaving the page closes the list menu, so it
+    -- can't act on a list you've left.
+    page:SetScript("OnHide", function()
+        self:CloseListMenu()
+    end)
     self.page = page
     self:BuildOverview(page)
     self.editorPage = self.editor:Build(page)
@@ -404,6 +409,11 @@ function View:CopyInstead()
         self:Edit(copyId)
     end
     return copyId
+end
+
+-- Another page was opened: the list menu closes.
+function View:Leave()
+    self:CloseListMenu()
 end
 
 -- The side panel's My lists button always lands on the overview.

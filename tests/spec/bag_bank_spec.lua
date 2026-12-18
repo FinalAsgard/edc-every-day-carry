@@ -250,8 +250,11 @@ test.test("in the bank, stacks of items you need more of get the gold outline", 
     overlay:Start()
     test.assertTrue(shownOverlay(environment.BankFrameItem1), "needed: outlined")
     test.assertEqual(">", environment.BankFrameItem1.edcOverlay.marker.text, "move it over")
-    test.assertEqual(addon.Theme.COLORS.outlineGold[1], environment.BankFrameItem1.edcOverlay.edges[1].color[1],
-        "gold: something to change")
+    local gold, color = addon.Theme.COLORS.outlineGold, environment.BankFrameItem1.edcOverlay.edges[1].color
+    local part
+    for part = 1, 3 do
+        test.assertEqual(gold[part], color[part], "gold, every part: something to change")
+    end
     test.assertFalse(shownOverlay(environment.BankFrameItem2), "untracked")
     test.assertFalse(shownOverlay(environment.BankFrameItem3), "already on target")
     test.assertContains(overlay:ProbeLines()[1], "bank stacks outlined 1")

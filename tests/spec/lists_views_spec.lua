@@ -1726,6 +1726,25 @@ test.test("the editor's ⋯ menu changes the list's category, on every character
     test.assertEqual(id, world.lists.editing, "still editing the list")
 end)
 
+test.test("leaving My lists closes an open list menu", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1")
+    world.window:EditList(id)
+    click(world.lists.editor.moreButton)
+    chooseMenu(world.lists.editor, "Rename…")
+    test.assertTrue(world.lists.listMenu:IsShown())
+
+    world.window:ShowPage("library")
+    test.assertFalse(world.lists.listMenu:IsShown())
+    test.assertEqual(nil, world.lists.menuList, "it no longer points at the list")
+
+    world.window:ShowPage("lists")
+    click(myListsRow(world, "Healer"), "RightButton")
+    test.assertTrue(world.lists.listMenu:IsShown())
+    world.lists.page.scripts.OnHide(world.lists.page)
+    test.assertFalse(world.lists.listMenu:IsShown(), "closing the window closes it too")
+end)
+
 test.test("the editor's ⋯ menu renames the list", function()
     local world = newWorld()
     local id = makeList(world, "Healer", "cat1")
