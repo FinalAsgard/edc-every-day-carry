@@ -16,8 +16,9 @@ local _, addon = ...
 -- the launcher button or the window is on screen (not outside rested areas
 -- or in excluded places with the window closed).
 --
--- The bank: stacks of anything you still need more of get the blue
--- outline, so they're easy to grab. Best guesses for its buttons:
+-- The bank: stacks of anything you still need more of get the gold
+-- outline (something to change: move it to your bags), so they're easy to
+-- grab. Best guesses for its buttons:
 --   Forever  BankFrame with BankFrameItem1..28 (bag BANK_CONTAINER, -1),
 --            ReagentBankFrame (REAGENTBANK_CONTAINER), and bank bags in
 --            ContainerFrameN (their GetID is the bag)
@@ -30,7 +31,7 @@ local OutlineAllocation = addon.OutlineAllocation
 local BagOverlay = {
     FRAMES = 13,
     EDGE = 2,
-    COLORS = { gold = "outlineGold", blue = "outlineBlue", red = "outlineRed", bank = "outlineBlue" },
+    COLORS = { gold = "outlineGold", blue = "outlineBlue", red = "outlineRed", bank = "outlineGold" },
     BANK_BUTTONS = 28,
     BANK_EVENTS = { "BANKFRAME_OPENED", "PLAYERBANKSLOTS_CHANGED", "PLAYERBANKBAGSLOTS_CHANGED",
         "PLAYERREAGENTBANKSLOTS_CHANGED", "BAG_UPDATE_DELAYED" },

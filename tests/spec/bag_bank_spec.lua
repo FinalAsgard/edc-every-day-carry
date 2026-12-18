@@ -216,7 +216,7 @@ test.test("BankWatcher records on opening and while open, never when closed", fu
     test.assertContains(watcher:ProbeLines()[1], "containers -1, 6, -3")
 end)
 
-test.test("in the bank, stacks of items you need more of get the blue outline", function()
+test.test("in the bank, stacks of items you need more of get the gold outline", function()
     local bankSlots = { { itemID = 1, stackCount = 10 }, { itemID = 3, stackCount = 5 }, { itemID = 2, stackCount = 4 } }
     local environment = FakeFrames.install({
         BANK_CONTAINER = -1,
@@ -250,6 +250,11 @@ test.test("in the bank, stacks of items you need more of get the blue outline", 
     overlay:Start()
     test.assertTrue(shownOverlay(environment.BankFrameItem1), "needed: outlined")
     test.assertEqual(">", environment.BankFrameItem1.edcOverlay.marker.text, "move it over")
+    local gold, color = addon.Theme.COLORS.outlineGold, environment.BankFrameItem1.edcOverlay.edges[1].color
+    local part
+    for part = 1, 3 do
+        test.assertEqual(gold[part], color[part], "gold, every part: something to change")
+    end
     test.assertFalse(shownOverlay(environment.BankFrameItem2), "untracked")
     test.assertFalse(shownOverlay(environment.BankFrameItem3), "already on target")
     test.assertContains(overlay:ProbeLines()[1], "bank stacks outlined 1")
