@@ -37,6 +37,30 @@ local function carry(itemID, count)
     return { itemID = itemID, mode = "carry", count = count, allowExtras = false, anyRank = false }
 end
 
+-- The New list dialog's category menu row named `text` (shown), or nil.
+local function dialogItem(world, text)
+    local index
+    for index = 1, #world.dialog.menuItems do
+        local item = world.dialog.menuItems[index]
+        if item:IsVisible() and item.label.text == text then
+            return item
+        end
+    end
+end
+
+-- Opens the dialog's category drop-down if it's closed.
+local function openCategories(world)
+    if not world.dialog:IsCategoryMenuOpen() then
+        world.dialog.picker.scripts.OnClick(world.dialog.picker, "LeftButton")
+    end
+end
+
+local function chooseNewCategory(world)
+    openCategories(world)
+    local item = dialogItem(world, "+ New category")
+    item.scripts.OnClick(item, "LeftButton")
+end
+
 -- The window with every view, as EveryDayCarry.lua builds it, over a saved
 -- database with one character, "aria".
 local function newWorld(base)
@@ -299,7 +323,7 @@ test.test("New list… in the dropdown closes it and opens the New list dialog",
     test.assertContains(shown, "New list")
     test.assertContains(shown, "Name")
     test.assertContains(shown, "Category")
-    test.assertContains(shown, "Professions")
+    test.assertContains(shown, "Role", "the drop-down shows the first category")
     test.assertContains(shown, "Linked to Aria and saved in your library.")
 end)
 
@@ -311,14 +335,11 @@ test.test("the dialog creates the list in the chosen category, linked here, and 
 
     local box = world.dialog.nameBox
     box:SetText("Blackwing Lair")
-    local raid
-    local index
-    for index = 1, #world.dialog.chips do
-        if world.dialog.chips[index].label.text == "Raid" then
-            raid = world.dialog.chips[index]
-        end
-    end
-    click(raid)
+    test.assertEqual("Role", world.dialog.picker.label.text)
+    openCategories(world)
+    click(dialogItem(world, "Raid"))
+    test.assertFalse(world.dialog:IsCategoryMenuOpen(), "choosing closes the drop-down")
+    test.assertEqual("Raid", world.dialog.picker.label.text)
     box.scripts.OnEnterPressed(box)
 
     test.assertFalse(world.dialog:IsShown())
@@ -1609,7 +1630,7 @@ test.test("+ New category in the New list dialog makes the category and selects 
     world.window:Show()
     world.dialog:Show(world.window.frame)
 
-    click(world.dialog.newCategoryChip)
+    chooseNewCategory(world)
     test.assertTrue(world.dialog.categoryBox:IsShown())
     world.dialog.categoryBox:SetText("other")
     world.dialog.categoryBox.scripts.OnEnterPressed(world.dialog.categoryBox)
@@ -1632,7 +1653,7 @@ test.test("Create uses a category typed into the new-category box without pressi
     world.window:Show()
     world.dialog:Show(world.window.frame)
     world.dialog.nameBox:SetText("Arena")
-    click(world.dialog.newCategoryChip)
+    chooseNewCategory(world)
     world.dialog.categoryBox:SetText("  PvP ")
 
     click(world.dialog.createButton)
@@ -1648,7 +1669,7 @@ test.test("Create with a clashing typed category says so and makes nothing", fun
     world.window:Show()
     world.dialog:Show(world.window.frame)
     world.dialog.nameBox:SetText("Arena")
-    click(world.dialog.newCategoryChip)
+    chooseNewCategory(world)
     world.dialog.categoryBox:SetText("raid")
 
     click(world.dialog.createButton)
@@ -1663,7 +1684,7 @@ test.test("Create with no list name makes no category either", function()
     local world = newWorld()
     world.window:Show()
     world.dialog:Show(world.window.frame)
-    click(world.dialog.newCategoryChip)
+    chooseNewCategory(world)
     world.dialog.categoryBox:SetText("PvP")
 
     click(world.dialog.createButton)
@@ -1875,14 +1896,28 @@ test.test("My lists, Change category, the New list dialog and the browser show t
     test.assertEqual(smithing, world.database.lists[world.library:All(smithing)[1].id].categoryId)
 
     world.dialog:Show()
-    local chips = {}
-    local index
-    for index = 1, #world.dialog.chips do
-        if world.dialog.chips[index]:IsShown() then
-            table.insert(chips, world.dialog.chips[index].label.text)
+    local function shown()
+        local names = {}
+        local index
+        for index = 1, #world.dialog.menuItems do
+            local item = world.dialog.menuItems[index]
+            if item:IsVisible() then
+                table.insert(names, item.label.text)
+            end
         end
+        return table.concat(names, ",")
     end
-    test.assertEqual("Role,Dungeon,Raid,Professions,Professions › Blacksmithing,Other", table.concat(chips, ","))
+    openCategories(world)
+    test.assertEqual("Role,Dungeon,Raid,Professions,Other,+ New category", shown(), "subcategories start hidden")
+    local professions = dialogItem(world, "Professions")
+    test.assertTrue(professions.toggle:IsShown(), "a chevron on a category with subcategories")
+    test.assertFalse(dialogItem(world, "Raid").toggle:IsShown())
+    click(professions.toggle)
+    test.assertEqual("Role,Dungeon,Raid,Professions,Blacksmithing,Other,+ New category", shown())
+    test.assertTrue(world.dialog:IsCategoryMenuOpen(), "the chevron keeps the drop-down open")
+    click(dialogItem(world, "Blacksmithing"))
+    test.assertEqual(smithing, world.dialog.categoryId)
+    test.assertEqual("Professions › Blacksmithing", world.dialog.picker.label.text)
     world.dialog:Hide()
 
     openLibrary(world)
