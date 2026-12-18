@@ -96,7 +96,7 @@ On first load EDC sets up a starter kit (once per account, once per character, n
 
 ### The Kit check
 
-The compact window compares your bags and reagent bag (never the bank) with your Base loadout and the picked Mission profile's lists, live:
+The compact window compares your bags, reagent bag and worn gear (never the bank; a fishing pole in hand counts) with your Base loadout and the picked Mission profile's lists, live:
 
 - **Still need**: missing and short items, as "have / need", missing first.
 - **Leave behind**: anything you carry too much of, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras never land here.

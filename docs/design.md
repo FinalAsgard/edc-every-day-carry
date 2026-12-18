@@ -99,7 +99,7 @@ For each item, across the Universal list, the character list and every list the 
 
 ## What counts as carried
 
-- Only the **bags and the reagent bag** count. The bank never counts toward a target.
+- Only the **bags, the reagent bag and what the character is wearing** count, so a fishing pole in hand still counts as carried. Worn items are equipment slots 1-19, plus Retail's profession tool and gear slots, one each. The ammo slot isn't read, because that ammo is already counted in the bags. Changing equipment rescans. With a worn item and a spare in the bags, the worn one is kept and the spare is the extra. The bank never counts toward a target.
 - **Bank hint**: EDC remembers this character's bank contents from the last time the bank was open and shows them as a hint, such as "(38 in bank)". Warband bank and alts' bags are out of scope.
 
 ## Item states

@@ -1,7 +1,16 @@
 local _, addon = ...
 
--- Counts what the character carries: the backpack, the bag slots and the
--- reagent bag. Never the bank. Rescans when the bags change.
+-- Counts what the character carries: the backpack, the bag slots, the
+-- reagent bag, and what it's wearing (a fishing pole in hand still counts).
+-- Never the bank. Rescans when the bags or the equipment change.
+--
+-- Worn items: equipment slots 1-19 through GetInventoryItemID("player",
+-- slot), one each, plus Retail's profession tool and gear slots when the
+-- client defines their INVSLOT_ constants. Slot 0 (Forever's ammo) is left
+-- out: that ammo is still in the bags and already counted. Slots 20-23 are
+-- Forever's bag slots, not gear, so only the named constants are read past
+-- 19. Worn items join the slots list under the pseudo bag EQUIPPED, so the
+-- outlines keep them first; no bag button matches it.
 --
 -- APIs, confirmed on both clients by the #9 probes (docs/client-api.md):
 -- C_Container on Forever (16001) and Retail, bags 0-4 plus the reagent bag at
@@ -11,6 +20,15 @@ local BagScanner = {
     -- BAG_UPDATE_DELAYED can come in bursts (looting, selling); one rescan
     -- covers a burst.
     THROTTLE_SECONDS = 0.2,
+    EQUIPPED = -100,
+    FIRST_GEAR = 1,
+    LAST_GEAR = 19,
+    PROFESSION_SLOTS = {
+        "INVSLOT_PROF0TOOL", "INVSLOT_PROF0GEAR0", "INVSLOT_PROF0GEAR1",
+        "INVSLOT_PROF1TOOL", "INVSLOT_PROF1GEAR0", "INVSLOT_PROF1GEAR1",
+        "INVSLOT_COOKINGTOOL", "INVSLOT_COOKINGGEAR0",
+        "INVSLOT_FISHINGTOOL", "INVSLOT_FISHINGGEAR0", "INVSLOT_FISHINGGEAR1",
+    },
 }
 addon.BagScanner = BagScanner
 
@@ -44,6 +62,24 @@ function Scanner:Bags()
         table.insert(bags, reagent)
     end
     return bags
+end
+
+-- The equipment slots that hold gear: 1-19, then any profession slots the
+-- client names.
+function Scanner:GearSlots()
+    local slots = {}
+    local slot
+    for slot = BagScanner.FIRST_GEAR, BagScanner.LAST_GEAR do
+        table.insert(slots, slot)
+    end
+    local index
+    for index = 1, #BagScanner.PROFESSION_SLOTS do
+        local value = tonumber(self.environment[BagScanner.PROFESSION_SLOTS[index]])
+        if value ~= nil and value > BagScanner.LAST_GEAR then
+            table.insert(slots, value)
+        end
+    end
+    return slots
 end
 
 -- Slot count and a reader for one slot's { itemID, count }, from
@@ -97,6 +133,18 @@ function Scanner:Scan()
             end
         end
     end
+    local getItem = self.environment.GetInventoryItemID
+    if type(getItem) == "function" then
+        local gear = self:GearSlots()
+        local index
+        for index = 1, #gear do
+            local ok, itemID = pcall(getItem, "player", gear[index])
+            if ok and type(itemID) == "number" then
+                counts[itemID] = (counts[itemID] or 0) + 1
+                table.insert(slots, { bag = BagScanner.EQUIPPED, slot = gear[index], itemID = itemID, count = 1 })
+            end
+        end
+    end
     self.counts, self.slots = counts, slots
     return counts, slots
 end
@@ -139,6 +187,8 @@ function Scanner:Start()
             self:Schedule()
         end)
         frame:RegisterEvent("BAG_UPDATE_DELAYED")
+        -- Putting a fishing pole on or taking it off.
+        frame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
         self.frame = frame
     end
     self:Rescan()
