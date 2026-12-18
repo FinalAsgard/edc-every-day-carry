@@ -110,7 +110,7 @@ local function newWorld(base)
             window:ShowPage("library")
         end })
     world.profiles = addon.MissionProfiles.Create({ environment = environment, state = state })
-    world.browser = addon.LibraryBrowser.Create({ environment = environment, state = state,
+    world.browser = addon.LibraryBrowser.Create({ environment = environment, state = state, itemInfo = itemInfo,
         onCopied = function(id)
             window:EditList(id)
         end })
@@ -848,6 +848,73 @@ local function openLibrary(world)
     world.window:Show()
     world.window:ShowPage("library")
 end
+
+test.test("clicking a library row opens the list read-only; ‹ goes back", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    local items = world.database.lists[id].items
+    items[#items + 1] = { itemID = 300, mode = "limit", count = 0, allowExtras = false, anyRank = false }
+    items[#items + 1] = carry(200, 5)
+    items[#items].allowExtras = true
+    items[#items + 1] = { itemID = 100, mode = "limit", count = 3, allowExtras = false, anyRank = false }
+    openLibrary(world)
+
+    click(browserRow(world, "Molten Core"))
+    local viewer = world.browser.viewer
+    test.assertTrue(viewer:IsVisible())
+    test.assertFalse(world.browser.page:IsVisible(), "the browsing view steps aside")
+    test.assertEqual("Molten Core", viewer.title.text)
+    test.assertContains(viewer.info.text, "Raid")
+    test.assertContains(viewer.info.text, "Read only")
+    local rules = {}
+    local index
+    for index = 1, #world.browser.itemRows do
+        local row = world.browser.itemRows[index]
+        if row:IsVisible() then
+            table.insert(rules, row.name.text .. "=" .. row.rule.text)
+        end
+    end
+    local text = table.concat(rules, ",")
+    test.assertContains(text, "Major Healing Potion=Carry 5 · extras ok")
+    test.assertTrue(string.find(text, "Elixir of the Mongoose=Never", 1, true)
+        > string.find(text, "Major Healing Potion", 1, true), "Carry rows first")
+    test.assertContains(text, "Morning Glory Dew=At most 3")
+    test.assertTrue(viewer.linkButton:IsShown(), "Use list, since Aria doesn't use it")
+
+    click(viewer.linkButton)
+    test.assertTrue(world.library:IsLinked("aria", id))
+    test.assertTrue(viewer.linkedMark:IsShown())
+    test.assertTrue(viewer:IsVisible(), "still viewing")
+
+    click(viewer.back)
+    test.assertFalse(viewer:IsVisible())
+    test.assertTrue(world.browser.page:IsVisible())
+end)
+
+test.test("the read-only view's Make a copy opens the copy in the editor", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    openLibrary(world)
+    click(browserRow(world, "Molten Core"))
+    click(world.browser.viewer.copyButton)
+    test.assertTrue(world.lists.editing ~= nil and world.lists.editing ~= id)
+    test.assertEqual(nil, world.browser.viewing)
+end)
+
+test.test("the Library button goes back to browsing, and a deleted list closes its view", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3")
+    openLibrary(world)
+    click(browserRow(world, "Molten Core"))
+    world.window:ShowPage("library")
+    world.browser:Reset()
+    test.assertEqual(nil, world.browser.viewing)
+
+    click(browserRow(world, "Molten Core"))
+    world.state:DeleteList(id)
+    test.assertEqual(nil, world.browser.viewing)
+    test.assertTrue(world.browser.page:IsVisible())
+end)
 
 test.test("Add existing on My lists opens the library browser", function()
     local world = newWorld()

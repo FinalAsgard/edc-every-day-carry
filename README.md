@@ -65,6 +65,7 @@ Some days need more than the Base loadout: a dungeon as a healer, a raid, an her
 - **Use a list from another character** with **Add existing** on My lists (or the **Library** page): it shows every list on your account with who uses each one ("Not used" if nobody does). There's a tab per category; a category's tab lists its subcategories first as collapsible groups, then, under "Lists in <category>", the lists directly in it. Each list offers two buttons:
   - **Use list**: add it to My lists, shared. It's the same list on every character that uses it, so an edit on one changes it for all of them. While editing a shared list, a gold line names the other characters, and My lists marks it "shared". **Make a copy instead** beside that line swaps the shared list for a copy of your own (same name, items and on/off); the other characters keep the original.
   - **Make a copy**: a list of your own on My lists, starting from the same items. Edits to the copy change only the copy.
+  - **Click a list** to see what's on it, read-only, before you use or copy it.
 - **Edit it** from **My lists**: click a list to open it in the same editor as the Base loadout, with the same rows, right-click menu and Undo. ‹ goes back.
 - **Switch lists on and off** with a Mission profile (below).
 - **Rename, move or copy the list you're editing** from the ⋯ menu beside its name: **Rename…**, **Change category…** and **Make a copy…** (asks for a name; the copy is yours only and opens in the editor).

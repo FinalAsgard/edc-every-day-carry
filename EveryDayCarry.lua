@@ -281,6 +281,7 @@ local function startInterface(database, characterKey, character)
             library = addon.LibraryBrowser.Create({
                 environment = environment,
                 state = carry,
+                itemInfo = itemInfo,
                 -- A copy opens in the editor, ready to change.
                 onCopied = function(id)
                     window:EditList(id)
