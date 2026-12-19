@@ -553,7 +553,7 @@ function State:Stock(key, itemID)
 end
 
 -- The Kit check's rows with their routes resolved, for PlaceJobs:
--- leaveBehind { itemID, extra, action }, stillNeed { itemID, shortfall, source,
+-- leaveBehind { itemID, extra, action, recipient, recipientName (Mail) }, stillNeed { itemID, shortfall, source,
 -- inBank }. bankCount(itemID) -> this character's banked count or nil.
 function State:Jobs(bankCount)
     local summary = self:Summary()
@@ -561,8 +561,10 @@ function State:Jobs(bankCount)
     local index
     for index = 1, #summary.leaveBehind do
         local item = summary.leaveBehind[index]
-        table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra,
-            action = self:Routes(item.entry).action })
+        local routes = self:Routes(item.entry)
+        table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra, action = routes.action,
+            recipient = routes.action == "mail" and routes.actionCharacter or nil,
+            recipientName = routes.action == "mail" and routes.actionName or nil })
     end
     for index = 1, #summary.stillNeed do
         local item = summary.stillNeed[index]

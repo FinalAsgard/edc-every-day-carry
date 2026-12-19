@@ -37,6 +37,9 @@ local function fakeApi(options)
         cursor = false,
         available = true,
         merchant = true,
+        mail = true,
+        letter = {},
+        attachmentSlots = 12,
         selling = false,
         goods = {},
         money = 0,
@@ -162,6 +165,52 @@ local function fakeApi(options)
                 self.sides.bags[bag .. ":" .. slot] = { itemID = itemID, count = count }
             end
         end)
+    end
+    function api:MailAvailable()
+        return self.mail
+    end
+    function api:FreeAttachment()
+        local index
+        for index = 1, self.attachmentSlots do
+            if self.letter[index] == nil then
+                return index
+            end
+        end
+    end
+    function api:FreeAttachments()
+        local free, index = 0, nil
+        for index = 1, self.attachmentSlots do
+            if self.letter[index] == nil then
+                free = free + 1
+            end
+        end
+        return free
+    end
+    function api:Pickup(bag, slot)
+        table.insert(self.calls, "pickup " .. bag .. ":" .. slot)
+        local item = self.sides.bags[bag .. ":" .. slot]
+        self.held = { bag = bag, slot = slot, count = item.count }
+        self.cursor = true
+    end
+    function api:Attach(index)
+        table.insert(self.calls, "attach " .. index)
+        local held = self.held
+        self.held = nil
+        local key = held.bag .. ":" .. held.slot
+        local item = self.sides.bags[key]
+        self.cursor = self.refuseAttach == true
+        if self.refuseAttach then
+            return
+        end
+        self.letter[index] = { itemID = item.itemID, count = held.count }
+        item.count = item.count - held.count
+        if item.count <= 0 then
+            self.sides.bags[key] = nil
+        end
+    end
+    function api:SetRecipient(name)
+        table.insert(self.calls, "to " .. name)
+        self.recipient = name
     end
     function api:CursorHasItem()
         return self.cursor
@@ -532,4 +581,110 @@ test.test("a refused purchase ends the run as full", function()
     runner:Run("buy", "merchant", "bags", { { itemID = 2, buy = true, index = 1, count = 4 } }, 4)
     api:RunTimers()
     test.assertEqual("full", runner:State().status)
+end)
+
+-- Mailbox errands.
+
+test.test("the mail plan groups Mail extras by recipient, 12 stacks to a letter", function()
+    local slots = {}
+    local slot
+    for slot = 1, 15 do
+        table.insert(slots, { bag = 0, slot = slot, itemID = 1, count = 1 })
+    end
+    table.insert(slots, { bag = 1, slot = 1, itemID = 2, count = 10 })
+    table.insert(slots, { bag = 1, slot = 2, itemID = 3, count = 4 })
+    local letters = addon.ErrandPlan.Mail({
+        extras = {
+            { itemID = 1, extra = 15, action = "mail", recipient = "thrall", recipientName = "Thrall-Realm" },
+            { itemID = 2, extra = 4, action = "mail", recipient = "brin", recipientName = "Brin-Realm" },
+            { itemID = 3, extra = 4, action = "bank" },
+        },
+        bagSlots = slots,
+    })
+    test.assertEqual(2, #letters, "one per recipient; Bank extras never mailed")
+    test.assertEqual("brin", letters[1].recipient, "by name")
+    test.assertEqual(1, #letters[1].moves)
+    test.assertTrue(letters[1].moves[1].split, "4 split off the 10")
+    test.assertEqual(12, #letters[2].moves, "a letter takes 12 stacks")
+    test.assertEqual(12, letters[2].count)
+    test.assertEqual(3, letters[2].left, "the rest waits for the next letter")
+    letters[2].current = "Aria-Realm"
+    test.assertEqual("Attach for Thrall · 3 left", addon.ErrandPlan.AttachLabel(letters[2]))
+end)
+
+test.test("recipient names: Forever as they are, Retail without our own realm", function()
+    test.assertEqual("Brin Hollowmere", addon.ErrandPlan.Recipient("Brin Hollowmere", "Aria Dawn"))
+    test.assertEqual("Thrall", addon.ErrandPlan.Recipient("Thrall-Realm", "Aria-Realm"))
+    test.assertEqual("Thrall-Other", addon.ErrandPlan.Recipient("Thrall-Other", "Aria-Realm"))
+end)
+
+-- A controller at the mailbox over stub jobs.
+local function mailWorld(leaveBehind)
+    local api = fakeApi()
+    local state = { characterName = "Aria-Realm", listeners = {} }
+    function state:Jobs()
+        return { leaveBehind = leaveBehind, stillNeed = {} }
+    end
+    function state:OnChange(listener)
+        table.insert(self.listeners, listener)
+    end
+    local places = { place = "mailbox" }
+    function places:Place()
+        return self.place
+    end
+    function places:OnChange() end
+    local settings = addon.SettingsModel.Create({})
+    local runner = newRunner(api, "mailbox")
+    local errands = addon.Errands.Create({ settings = settings, state = state, places = places, runner = runner,
+        api = api })
+    return api, errands, runner
+end
+
+local function labels(errands)
+    local result = {}
+    local buttons = errands:Buttons()
+    local index
+    for index = 1, #buttons do
+        table.insert(result, buttons[index].label .. (buttons[index].primary and "*" or ""))
+    end
+    return table.concat(result, ",")
+end
+
+test.test("at the mailbox: one Attach button per recipient; it fills the name and attaches, never sends", function()
+    local api, errands, runner = mailWorld({
+        { itemID = 1, extra = 2, action = "mail", recipient = "thrall", recipientName = "Thrall-Realm" },
+        { itemID = 2, extra = 5, action = "mail", recipient = "brin", recipientName = "Brin-Other" },
+        { itemID = 3, extra = 1, action = "vendor" },
+    })
+    api.sides.bags["0:1"] = { itemID = 1, count = 2 }
+    api.sides.bags["0:2"] = { itemID = 2, count = 8 }
+    api.sides.bags["0:3"] = { itemID = 3, count = 1 }
+    test.assertEqual("Attach for Brin-Other*,Attach for Thrall", labels(errands))
+
+    errands:Start("attach:thrall")
+    api:RunTimers()
+    test.assertEqual("done", runner:State().status)
+    test.assertEqual("to Thrall,pickup 0:1,attach 1", table.concat(api.calls, ","))
+    test.assertEqual(2, api.letter[1].count)
+    test.assertEqual(nil, string.find(table.concat(api.calls, ","), "send"), "EDC never sends")
+end)
+
+test.test("a full letter says so, and mail buttons need the mail calls", function()
+    local api, errands, runner = mailWorld({
+        { itemID = 1, extra = 2, action = "mail", recipient = "thrall", recipientName = "Thrall-Realm" },
+    })
+    api.sides.bags["0:1"] = { itemID = 1, count = 2 }
+    api.attachmentSlots = 0
+    test.assertEqual("Letter full · 2 left*", labels(errands))
+    test.assertFalse(errands:Start("attach:thrall"), "nothing fits")
+
+    api.attachmentSlots = 12
+    api.refuseAttach = true
+    errands:Start("attach:thrall")
+    api:RunTimers()
+    test.assertEqual("full", runner:State().status, "the letter took nothing")
+    test.assertFalse(api.cursor, "the cursor is cleared")
+
+    api.mail = false
+    test.assertEqual("", labels(errands), "glow only")
 end)

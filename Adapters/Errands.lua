@@ -15,9 +15,10 @@ local ErrandPlan = addon.ErrandPlan
 local Errands = {
     SETTING = "errands",
     -- Where each job's stacks go.
-    DESTINATIONS = { stash = "bank", take = "bags", sell = "sell", buy = "bags" },
-    -- The jobs at each place, in button order.
-    ORDER = { bank = { "stash", "take" }, merchant = { "sell", "buy" } },
+    DESTINATIONS = { stash = "bank", take = "bags", sell = "sell", buy = "bags", attach = "mail" },
+    -- The jobs at each place, in button order (the mailbox has one
+    -- "attach" button per recipient, by name).
+    ORDER = { bank = { "stash", "take" }, merchant = { "sell", "buy" }, mailbox = {} },
 }
 addon.Errands = Errands
 
@@ -74,6 +75,9 @@ function Controller:Enabled()
     if self.places:Place() == "merchant" then
         return self.api:MerchantAvailable() == true
     end
+    if self.places:Place() == "mailbox" then
+        return self.api:MailAvailable() == true
+    end
     return true
 end
 
@@ -89,12 +93,20 @@ function Controller:Plan()
     local index
     for index = 1, #jobs.leaveBehind do
         local item = jobs.leaveBehind[index]
-        table.insert(extras, { itemID = item.itemID, extra = item.extra, action = item.action })
+        table.insert(extras, { itemID = item.itemID, extra = item.extra, action = item.action,
+            recipient = item.recipient, recipientName = item.recipientName })
     end
     for index = 1, #jobs.stillNeed do
         local item = jobs.stillNeed[index]
         table.insert(shortfalls, { itemID = item.itemID, shortfall = item.shortfall, source = item.source,
             inBank = item.inBank })
+    end
+    if place == "mailbox" then
+        return ErrandPlan.Mail({
+            extras = extras,
+            bagSlots = self.api:Slots("bags"),
+            attachments = self.api:FreeAttachments(),
+        })
     end
     if place == "merchant" then
         return ErrandPlan.Merchant({
@@ -128,6 +140,9 @@ function Controller:Buttons()
         return buttons
     end
     local run = self.runner:State()
+    if self.places:Place() == "mailbox" then
+        return self:MailButtons(plan, run)
+    end
     local order = Errands.ORDER[self.places:Place()]
     local index
     for index = 1, #order do
@@ -158,10 +173,61 @@ function Controller:Buttons()
     return buttons
 end
 
+-- One "Attach for <name>" per recipient with Mail extras waiting; job
+-- "attach:<key>".
+function Controller:MailButtons(letters, run)
+    local buttons = {}
+    local index
+    for index = 1, #letters do
+        local letter = letters[index]
+        letter.current = self.state.characterName
+        local job = "attach:" .. letter.recipient
+        local label
+        local mine = run ~= nil and run.job == "attach" and run.target == letter.recipient
+        if mine and run.status == "running" then
+            label = ErrandPlan.Progress("attach", run.done, run.total)
+        elseif #letter.moves == 0 or (mine and run.status == "full") then
+            label = ErrandPlan.Full("attach", letter.count + letter.left)
+        else
+            label = ErrandPlan.AttachLabel(letter)
+        end
+        table.insert(buttons, {
+            job = job,
+            label = label,
+            primary = index == 1,
+            onClick = function()
+                self:Start(job)
+            end,
+        })
+    end
+    return buttons
+end
+
+-- Fills the letter for `recipient` and attaches its stacks.
+function Controller:StartMail(recipient)
+    local letters = self:Plan()
+    local index
+    for index = 1, #letters do
+        local letter = letters[index]
+        if letter.recipient == recipient and #letter.moves > 0 then
+            self.api:SetRecipient(ErrandPlan.Recipient(letter.name, self.state.characterName))
+            return self.runner:Run("attach", "mailbox", "mail", letter.moves, letter.count, recipient)
+        end
+    end
+    return false
+end
+
 -- Plans again and runs `job` (the next click finishes a stopped run).
 function Controller:Start(job)
     if self.runner:IsRunning() or not self:Enabled() then
         return false
+    end
+    local recipient = string.match(job, "^attach:(.+)$")
+    if recipient ~= nil then
+        if self.places:Place() ~= "mailbox" then
+            return false
+        end
+        return self:StartMail(recipient)
     end
     local plan = self:Plan()
     if plan == nil or plan[job] == nil or plan[job].count == 0 then

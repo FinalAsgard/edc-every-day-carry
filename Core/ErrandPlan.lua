@@ -24,9 +24,11 @@ local _, addon = ...
 --          stacks go first, whole while they don't cover what's left; the
 --          rest is split off the next one (12 from 20 and 5: 12 off the 20).
 local ErrandPlan = {
-    LABELS = { stash = "Stash", take = "Take", sell = "Sell", buy = "Buy" },
-    BUSY = { stash = "Stashing…", take = "Taking…", sell = "Selling…", buy = "Buying…" },
-    FULL = { stash = "Bank full", take = "Bags full", sell = "Bags full", buy = "Bags full" },
+    LABELS = { stash = "Stash", take = "Take", sell = "Sell", buy = "Buy", attach = "Attach for" },
+    BUSY = { stash = "Stashing…", take = "Taking…", sell = "Selling…", buy = "Buying…", attach = "Attaching…" },
+    FULL = { stash = "Bank full", take = "Bags full", sell = "Bags full", buy = "Bags full", attach = "Letter full" },
+    -- Attachments per letter when the client doesn't say.
+    ATTACHMENTS = 12,
 }
 addon.ErrandPlan = ErrandPlan
 
@@ -226,6 +228,81 @@ function ErrandPlan.Merchant(options)
         end), true),
         buy = buy,
     }
+end
+
+-- Mailbox: each recipient's Mail-action extras, one letter at a time.
+-- options:
+--   extras       { { itemID, extra, action, recipient (key), recipientName }, ... }
+--   bagSlots     the carried stacks (worn ones never attached)
+--   attachments  free attachment slots in the letter (default 12)
+-- Returns { { recipient, name, moves, count, left }, ... } sorted by name:
+-- `moves` fill at most `attachments` slots (one stack each, part of a
+-- stack split off); `left` is how many items wait for the next letter.
+function ErrandPlan.Mail(options)
+    local attachments = options.attachments or ErrandPlan.ATTACHMENTS
+    local byRecipient, order = {}, {}
+    local index
+    for index = 1, #(options.extras or {}) do
+        local extra = options.extras[index]
+        if extra.action == "mail" and extra.recipient ~= nil then
+            local group = byRecipient[extra.recipient]
+            if group == nil then
+                group = { recipient = extra.recipient, name = extra.recipientName or extra.recipient, items = {} }
+                byRecipient[extra.recipient] = group
+                table.insert(order, group)
+            end
+            table.insert(group.items, { itemID = extra.itemID, count = extra.extra })
+        end
+    end
+    table.sort(order, function(a, b)
+        return a.name < b.name
+    end)
+    local stacks = stacksByItem(options.bagSlots, function(slot)
+        return slot.isWorn == true
+    end)
+    local letters = {}
+    for index = 1, #order do
+        local group = order[index]
+        local all = plan(group.items, stacks, true)
+        local letter = { recipient = group.recipient, name = group.name, moves = {}, count = 0, left = 0 }
+        local move
+        for move = 1, #all.moves do
+            if move <= attachments then
+                table.insert(letter.moves, all.moves[move])
+                letter.count = letter.count + all.moves[move].count
+            else
+                letter.left = letter.left + all.moves[move].count
+            end
+        end
+        if #all.moves > 0 then
+            table.insert(letters, letter)
+        end
+    end
+    return letters
+end
+
+-- The name to send mail to from `current` (this character's display
+-- name): Forever names ("First Last") as they are; Retail "Name-Realm"
+-- loses the realm when it's this character's realm.
+function ErrandPlan.Recipient(name, current)
+    if type(name) ~= "string" then
+        return nil
+    end
+    local base, realm = string.match(name, "^([^%-]+)%-(.+)$")
+    local _, currentRealm = string.match(current or "", "^([^%-]+)%-(.+)$")
+    if base ~= nil and realm == currentRealm then
+        return base
+    end
+    return name
+end
+
+-- "Attach for Thrall", "Attach for Thrall · 3 left".
+function ErrandPlan.AttachLabel(letter)
+    local label = ErrandPlan.LABELS.attach .. " " .. ErrandPlan.Recipient(letter.name, letter.current)
+    if (letter.left or 0) > 0 then
+        label = label .. " · " .. letter.left .. " left"
+    end
+    return label
 end
 
 -- "2g 40s", "35s", "12c", "1g": copper as gold, silver and copper.

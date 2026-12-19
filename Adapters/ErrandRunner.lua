@@ -69,12 +69,15 @@ end
 
 -- Starts `moves` for `job` at `place`. destination: "bank" or "bags", where
 -- split stacks go. Returns false when a run is already going.
-function Runner:Run(job, place, destination, moves, total)
+-- destination "mail": each stack goes to the open letter (target: the
+-- recipient's key, kept in the state; the caller fills the name first).
+function Runner:Run(job, place, destination, moves, total, target)
     if self:IsRunning() then
         return false
     end
     self.moves, self.destination = moves, destination
-    self.state = { job = job, place = place, status = "running", done = 0, total = total, index = 1 }
+    self.state = { job = job, place = place, status = "running", done = 0, total = total, index = 1,
+        target = target }
     self:Changed()
     self:Step()
     return true
@@ -143,6 +146,25 @@ function Runner:Step()
         self:Finish("stopped", "bags changed")
         return
     end
+    if self.destination == "mail" then
+        -- Onto the cursor (whole, or split off), then into a free
+        -- attachment slot. EDC never presses Send.
+        local attachment = self.api:FreeAttachment()
+        if attachment == nil then
+            self:Finish("full")
+            return
+        end
+        if move.split then
+            self.api:Split(move.bag, move.slot, move.count)
+        else
+            self.api:Pickup(move.bag, move.slot)
+        end
+        self.api:Attach(attachment)
+        self.attaching = true
+        self:Wait()
+        return
+    end
+    self.attaching = nil
     if move.split then
         -- Selling part of a stack: split it into the bags first, then sell
         -- the new stack.
@@ -208,6 +230,16 @@ function Runner:Check()
     local move = self.moves[state.index]
     if move.buy then
         self:CheckBuy(move)
+        return
+    end
+    if self.attaching then
+        -- Still on the cursor: the letter took nothing.
+        if self.api:CursorHasItem() then
+            self.api:ClearCursor()
+            self:Finish("full")
+            return
+        end
+        self:Advance(move)
         return
     end
     local itemID, count, locked = self.api:Read(move.bag, move.slot)
@@ -470,6 +502,79 @@ function Api:MerchantAvailable()
         and type(environment.BuyMerchantItem) == "function" and type(environment.GetMoney) == "function"
         and (type(environment.GetMerchantItemInfo) == "function" or (type(environment.C_MerchantFrame) == "table"
             and type(environment.C_MerchantFrame.GetItemInfo) == "function"))
+end
+
+-- Picks up a whole stack.
+function Api:Pickup(bag, slot)
+    run(container(self.environment, "PickupContainerItem"), bag, slot)
+end
+
+-- How many attachments a letter takes (ATTACHMENTS_MAX_SEND, else 12).
+function Api:Attachments()
+    return tonumber(self.environment.ATTACHMENTS_MAX_SEND) or 12
+end
+
+-- The first empty attachment slot of the letter being written, or nil.
+function Api:FreeAttachment()
+    local getItem = self.environment.GetSendMailItem
+    local index
+    for index = 1, self:Attachments() do
+        local occupied = false
+        if type(getItem) == "function" then
+            local ok, name = pcall(getItem, index)
+            occupied = ok and name ~= nil
+        end
+        if not occupied then
+            return index
+        end
+    end
+    return nil
+end
+
+-- How many attachment slots are free.
+function Api:FreeAttachments()
+    local getItem = self.environment.GetSendMailItem
+    local free = 0
+    local index
+    for index = 1, self:Attachments() do
+        local occupied = false
+        if type(getItem) == "function" then
+            local ok, name = pcall(getItem, index)
+            occupied = ok and name ~= nil
+        end
+        if not occupied then
+            free = free + 1
+        end
+    end
+    return free
+end
+
+-- Puts what the cursor holds into attachment slot `index`.
+function Api:Attach(index)
+    run(self.environment.ClickSendMailItemButton, index)
+end
+
+-- Opens the Send Mail tab (best guess: MailFrameTab_OnClick(nil, 2)) and
+-- fills the recipient. Never sends.
+function Api:SetRecipient(name)
+    local environment = self.environment
+    local sendFrame = environment.SendMailFrame
+    local shown = type(sendFrame) == "table" and type(sendFrame.IsShown) == "function" and sendFrame:IsShown()
+    if not shown and type(environment.MailFrameTab_OnClick) == "function" then
+        pcall(environment.MailFrameTab_OnClick, nil, 2)
+    end
+    local box = environment.SendMailNameEditBox
+    if type(box) == "table" and type(box.SetText) == "function" then
+        pcall(box.SetText, box, name)
+    end
+end
+
+-- Whether the mail calls errands need are there.
+function Api:MailAvailable()
+    local environment = self.environment
+    local box = environment.SendMailNameEditBox
+    return type(environment.ClickSendMailItemButton) == "function" and type(box) == "table"
+        and type(box.SetText) == "function" and container(environment, "PickupContainerItem") ~= nil
 end
 
 function Api:CursorHasItem()
