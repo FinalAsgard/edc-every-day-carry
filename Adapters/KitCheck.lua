@@ -32,6 +32,10 @@ local KitCheck = {
     IGNORED_LINE = 26,
     IGNORED_ROW = 28,
     IGNORE = "Ignore on this character",
+    -- The errand strip under the header (bank, merchant, mailbox).
+    ERRAND_HEIGHT = 42,
+    ERRAND_BUTTON_HEIGHT = 30,
+    ERRAND_GAP = 8,
     ROW_MENU_WIDTH = 230,
     UNIVERSAL_NOTE = "New: a Universal list that every character shares, always on. It's on the Base loadout page.",
     NOTE_HEIGHT = 52,
@@ -68,8 +72,18 @@ function KitCheck.Create(options)
         bankHint = options.bankHint,
         -- onMovingOut(): the Moving out button (quote card, then gone).
         onMovingOut = options.onMovingOut,
+        -- Errands (optional): the one-click buttons for the open town
+        -- window.
+        errands = options.errands,
+        errandButtons = {},
+        errandHeight = 0,
         rows = {},
     }, View)
+    if view.errands ~= nil then
+        view.errands:OnChange(function()
+            view:Refresh()
+        end)
+    end
     view.state:OnChange(function()
         view:Refresh()
     end)
@@ -635,6 +649,7 @@ function View:Build(parent)
     page:SetAllPoints(parent)
     self.page = page
     self:BuildChips(page)
+    self:BuildErrands(page)
     self:BuildSquaredAway(page)
     self:BuildNeed(page)
     self:BuildIgnored(page)
@@ -644,6 +659,93 @@ function View:Build(parent)
     end
     self:Refresh()
     return page
+end
+
+-- The errand strip: one button per job at the open town window ("Stash
+-- 6", "Take 12"), the first in the accent color.
+function View:BuildErrands(page)
+    local strip = self:CreateFrame("Frame", page)
+    strip:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 10)
+    strip:SetPoint("RIGHT", page, "RIGHT", -16, 0)
+    strip:SetHeight(KitCheck.ERRAND_BUTTON_HEIGHT)
+    strip:Hide()
+    self.errandStrip = strip
+end
+
+function View:ErrandButton(index)
+    local button = self.errandButtons[index]
+    if button ~= nil then
+        return button
+    end
+    button = self:CreateFrame("Button", self.errandStrip)
+    button:SetHeight(KitCheck.ERRAND_BUTTON_HEIGHT)
+    button.fill = Theme.Fill(button, "raised")
+    button.edges = Theme.Border(button, "border")
+    button.label = Theme.Text(button, "", "semibold", 12, "text")
+    button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
+    local function paint(hover)
+        if button.primary then
+            button.fill:SetVertexColor(Theme.Color(hover and "primaryHover" or "primary"))
+            button.label:SetTextColor(Theme.Color("onPrimary"))
+        else
+            button.fill:SetVertexColor(Theme.Color(hover and "selected" or "raised"))
+            button.label:SetTextColor(Theme.Color("text"))
+        end
+    end
+    button.paint = paint
+    button:SetScript("OnEnter", function()
+        paint(true)
+    end)
+    button:SetScript("OnLeave", function()
+        paint(false)
+    end)
+    button:SetScript("OnClick", function()
+        if button.onClick ~= nil then
+            button.onClick()
+        end
+    end)
+    self.errandButtons[index] = button
+    return button
+end
+
+-- Draws the errand buttons; sets errandHeight (0 with none).
+function View:RefreshErrands()
+    local buttons = self.errands ~= nil and self.errands:Buttons() or {}
+    local x = 0
+    local index
+    for index = 1, #buttons do
+        local spec = buttons[index]
+        local button = self:ErrandButton(index)
+        button.job, button.onClick, button.primary = spec.job, spec.onClick, spec.primary == true
+        button.label:SetText(spec.label)
+        local width = button.label:GetStringWidth()
+        width = math.max(96, (type(width) == "number" and width or #spec.label * 7) + 28)
+        button:SetWidth(width)
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", self.errandStrip, "TOPLEFT", x, 0)
+        button.paint(false)
+        button:Show()
+        x = x + width + KitCheck.ERRAND_GAP
+    end
+    for index = #buttons + 1, #self.errandButtons do
+        self.errandButtons[index].onClick = nil
+        self.errandButtons[index]:Hide()
+    end
+    if #buttons > 0 then
+        self.errandStrip:Show()
+        self.errandHeight = KitCheck.ERRAND_HEIGHT
+    else
+        self.errandStrip:Hide()
+        self.errandHeight = 0
+    end
+    -- Everything under the header moves down to make room.
+    local top = KitCheck.CHIPS_HEIGHT + self.errandHeight
+    self.squared:ClearAllPoints()
+    self.squared:SetPoint("TOPLEFT", self.page, "TOPLEFT", 0, -top)
+    self.squared:SetPoint("RIGHT", self.page, "RIGHT", 0, 0)
+    self.need:ClearAllPoints()
+    self.need:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -top - 12)
+    self.need:SetPoint("BOTTOMRIGHT", self.page, "BOTTOMRIGHT", -16, 0)
 end
 
 -- Moving out: the one accent button, at the bottom right.
@@ -848,6 +950,7 @@ function View:Refresh()
     local summary = self.state:Summary()
     self.summary = summary
     self:RefreshChips()
+    self:RefreshErrands()
     local need = self.need
     if summary.allSet then
         need:Hide()
@@ -945,9 +1048,9 @@ end
 -- The header and the items (or Squared away), above the ignored line.
 function View:ItemsHeight()
     if self.summary == nil or self.summary.allSet then
-        return KitCheck.CHIPS_HEIGHT + KitCheck.SQUARED_HEIGHT
+        return KitCheck.CHIPS_HEIGHT + self.errandHeight + KitCheck.SQUARED_HEIGHT
     end
-    return KitCheck.CHIPS_HEIGHT + 12 + self.contentHeight + 6
+    return KitCheck.CHIPS_HEIGHT + self.errandHeight + 12 + self.contentHeight + 6
 end
 
 -- The row menu, on the row's deciding list: "Source on <list> ▸" (Still

@@ -123,7 +123,7 @@ test.test("the settings page lists each section's settings in order", function()
     end
 
     test.assertEqual(
-        "Kit check: buttonInRestedAreas,openWhenShort,soundOnAutoOpen,quotes | Bags: bagOutlines,cornerMarkers | " ..
+        "Kit check: buttonInRestedAreas,openWhenShort,soundOnAutoOpen,quotes,errands | Bags: bagOutlines,cornerMarkers | " ..
             "Window: minimapShown,locked",
         table.concat(names, " | ")
     )

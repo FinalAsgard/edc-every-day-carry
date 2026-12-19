@@ -195,6 +195,32 @@ local function startInterface(database, characterKey, character)
         end,
     })
     addon.bankWatcher:Start()
+    -- Which town window is open: the bank, a merchant, the mailbox or the
+    -- Auction House (glow, and opening by itself where there's a job).
+    local places = addon.PlaceWatcher.Create(environment)
+    addon.placeWatcher = places
+    -- One-click errands at the open window, one stack at a time.
+    local errandApi = addon.ErrandRunner.Api(environment, {
+        bags = function()
+            return scanner:Bags()
+        end,
+        bank = function()
+            return addon.bankWatcher:Containers()
+        end,
+    })
+    local errandRunner = addon.ErrandRunner.Create({
+        api = errandApi,
+        place = function()
+            return places:Place()
+        end,
+    })
+    addon.errands = addon.Errands.Create({
+        settings = settings,
+        state = carry,
+        places = places,
+        runner = errandRunner,
+        api = errandApi,
+    })
     addon.tooltipHook = addon.TooltipHook.Create({
         environment = environment,
         state = carry,
@@ -273,6 +299,7 @@ local function startInterface(database, characterKey, character)
                 zone = currentZone,
                 bankHint = bankHint,
                 onMovingOut = movingOut,
+                errands = addon.errands,
             }),
             base = addon.BaseEditor.Create({
                 environment = environment,
@@ -312,10 +339,6 @@ local function startInterface(database, characterKey, character)
     })
     addon.window = window
     scanner:Start()
-    -- Which town window is open: the bank, a merchant, the mailbox or the
-    -- Auction House (glow, and opening by itself where there's a job).
-    local places = addon.PlaceWatcher.Create(environment)
-    addon.placeWatcher = places
     -- Outlines and corner markers on the default bags.
     addon.bagOverlay = addon.BagOverlay.Create({
         environment = environment,
