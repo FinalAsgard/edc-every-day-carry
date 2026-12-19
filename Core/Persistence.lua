@@ -20,7 +20,8 @@ local _, addon = ...
 --                      selectedProfile (Mission Profiles: see Profiles),
 --                      ignores (list id -> itemID -> { locked }: see
 --                      Ignores),
---                      bank (snapshot), lastSeen }
+--                      bank (snapshot), bags (snapshot: see
+--                      CharacterSnapshot), lastSeen }
 --   exclusions     excluded locations
 --   categories     the ordered list categories: { { id, name, parentId },
 --                  ... }. Lists point at a category by id, so renaming it
@@ -100,6 +101,7 @@ function Persistence.NewCharacter(displayName, class)
         selectedProfile = addon.Profiles.CUSTOM_ID,
         ignores = {},
         bank = {},
+        bags = {},
         settings = {},
     }
 end
@@ -303,6 +305,7 @@ local function repairCharacters(characters, lists)
             repairProfiles(character, lists)
             character.ignores = repairIgnores(character.ignores, lists)
             character.bank = tableOr(character.bank, {})
+            character.bags = tableOr(character.bags, {})
             character.settings = tableOr(character.settings, {})
             if character.lastSeen ~= nil and type(character.lastSeen) ~= "number" then
                 character.lastSeen = nil

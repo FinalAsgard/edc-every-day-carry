@@ -31,6 +31,7 @@ local MANIFEST_FILES = {
     "Core/OutlineAllocation.lua",
     "Core/TooltipLine.lua",
     "Core/BankSnapshot.lua",
+    "Core/CharacterSnapshot.lua",
     "Core/QuoteDeck.lua",
     "Core/QuoteTiming.lua",
     "Data/Quotes.lua",
@@ -261,10 +262,15 @@ local function registerBootstrapTest(variant)
         test.assertEqual(nil, other.characters, "the other build's saved data is untouched")
         test.assertEqual(0, #world.messages)
 
+        test.assertEqual(1000, character.bags.seenAt, "the first bag scan saves this character's bags")
+
         -- Later loading screens this session don't start it again.
         world.now = 2000
         fire(world, "PLAYER_ENTERING_WORLD")
         test.assertEqual(1000, character.lastSeen, "already started this session")
+
+        fire(world, "PLAYER_LOGOUT")
+        test.assertEqual(2000, character.bags.seenAt, "logging out saves the bags again")
     end)
 end
 

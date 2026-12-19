@@ -11,6 +11,7 @@ local addon = test.newAddon(
     "Core/OutlineAllocation.lua",
     "Core/TooltipLine.lua",
     "Core/BankSnapshot.lua",
+    "Core/CharacterSnapshot.lua",
     "Adapters/Theme.lua",
     "Adapters/BagScanner.lua",
     "Adapters/BagOverlay.lua",
@@ -298,4 +299,34 @@ test.test("outlines are drawn only while the button or window is on screen", fun
     world.overlay:Refresh()
     test.assertTrue(shownOverlay(world.buttons[1]), "ready stacks too, while the button shows")
     test.assertTrue(shownOverlay(world.buttons[2]))
+end)
+
+test.test("CharacterSnapshot: record, unseen counts zero, age text, stock and the source line", function()
+    local CharacterSnapshot = addon.CharacterSnapshot
+    local bags = {}
+    test.assertFalse(CharacterSnapshot.Seen(bags))
+    test.assertEqual(0, CharacterSnapshot.Count(bags, 1), "never seen: zero")
+    test.assertEqual(nil, CharacterSnapshot.AgeText(bags, 5000))
+
+    CharacterSnapshot.Record(bags, { [1] = 10, [2] = 0 }, 1000)
+    test.assertTrue(CharacterSnapshot.Seen(bags))
+    test.assertEqual(10, CharacterSnapshot.Count(bags, 1))
+    test.assertEqual(0, CharacterSnapshot.Count(bags, 2))
+    test.assertEqual(0, CharacterSnapshot.Count(bags, 3))
+    test.assertEqual("Seen 1 h ago", CharacterSnapshot.AgeText(bags, 4600))
+    test.assertEqual("Bank seen 1 h ago", BankSnapshot.AgeText({ seenAt = 1000, counts = {} }, 4600),
+        "the same format as the bank's")
+
+    CharacterSnapshot.Record(bags, { [3] = 4 }, 2000)
+    test.assertEqual(0, CharacterSnapshot.Count(bags, 1), "re-recording replaces the snapshot")
+
+    local record = { bank = {}, bags = bags }
+    BankSnapshot.Record(record.bank, { [3] = 2 }, 2000)
+    local inBank, onHand = CharacterSnapshot.Stock(record, 3)
+    test.assertEqual(2, inBank)
+    test.assertEqual(4, onHand)
+    inBank, onHand = CharacterSnapshot.Stock(nil, 3)
+    test.assertEqual(0, inBank, "a character with no record counts zero")
+    test.assertEqual(0, onHand)
+    test.assertEqual("Thrall · 2 in bank, 10 on hand", CharacterSnapshot.SourceText("Thrall", 2, 10))
 end)

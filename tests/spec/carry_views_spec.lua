@@ -16,6 +16,7 @@ local addon = test.newAddon(
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
     "Core/BankSnapshot.lua",
+    "Core/CharacterSnapshot.lua",
     "Adapters/Theme.lua",
     "Adapters/ItemInfo.lua",
     "Adapters/ItemTooltip.lua",

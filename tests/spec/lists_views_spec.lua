@@ -17,6 +17,8 @@ local addon = test.newAddon(
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
     "Core/Exclusions.lua",
+    "Core/BankSnapshot.lua",
+    "Core/CharacterSnapshot.lua",
     "Adapters/Theme.lua",
     "Adapters/ItemInfo.lua",
     "Adapters/ItemTooltip.lua",
@@ -2189,7 +2191,7 @@ test.test("Kit check rows show the source on Still need and the action on Leave 
     world.window:Show()
 
     test.assertEqual("Craft", routeText(world, "Morning Glory Dew"), "crafted here")
-    test.assertEqual("Crafted on Brin Hollowmere", routeText(world, "Major Healing Potion"))
+    test.assertEqual("Brin Hollowmere · 0 in bank, 0 on hand", routeText(world, "Major Healing Potion"), "never seen: zero")
     test.assertEqual("", routeText(world, "Elixir of the Mongoose"), "no source, nothing shown")
     test.assertEqual("Sell", routeText(world, "Thing 400"))
     test.assertEqual("Bank", routeText(world, "Thing 500"), "Mail to me acts as Bank here")
@@ -2254,4 +2256,36 @@ test.test("Universal and character list rows get the submenus too", function()
     chooseRowMenu(world, "Source on Base ▸")
     chooseRowMenu(world, "Vendor")
     test.assertEqual("vendor", world.database.characters.aria.characterList[1].source)
+end)
+
+test.test("a Crafted on row shows the crafter's bank and bags apart, never as carried", function()
+    local world = newWorld()
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    addon.BankSnapshot.Record(world.database.characters.bryn.bank, { [200] = 2 }, 1000)
+    addon.CharacterSnapshot.Record(world.database.characters.bryn.bags, { [200] = 10 }, 1000)
+    local row = carry(200, 5)
+    addon.RowRoutes.SetSource(row, "craft", "bryn", "Brin Hollowmere")
+    makeList(world, "Healer", "cat1", { row }, true)
+    world.state:SetCounts({ [200] = 1 })
+    world.window:Show()
+
+    test.assertEqual("Brin Hollowmere · 2 in bank, 10 on hand", routeText(world, "Major Healing Potion"))
+    test.assertContains(texts(world), "STILL NEED · 1", "Bryn's stock never counts toward Aria's 5")
+end)
+
+test.test("on the Kit check a forgotten character keeps its name, dimmed, and acts as no source or Bank", function()
+    local world = newWorld()
+    local short = carry(200, 5)
+    addon.RowRoutes.SetSource(short, "craft", "gone", "Gone Away")
+    local extra = { itemID = 300, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(extra, "mail", "gone", "Gone Away")
+    makeList(world, "Healer", "cat1", { short, extra }, true)
+    world.state:SetCounts({ [300] = 3 })
+    world.window:Show()
+
+    test.assertEqual("Gone Away (forgotten)", routeText(world, "Major Healing Potion"))
+    test.assertEqual(addon.Theme.COLORS.faint[1], kitRow(world, "Major Healing Potion").route.color[1])
+    test.assertEqual(nil, world.state:Routes(short).source, "no source")
+    test.assertEqual("Bank · Gone Away (forgotten)", routeText(world, "Elixir of the Mongoose"))
+    test.assertEqual("bank", world.state:Routes(extra).action, "acts as Bank")
 end)

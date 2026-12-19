@@ -188,6 +188,16 @@ test.test("rows from older saves load with no source and no action; set ones are
     test.assertEqual(nil, items[3].action, "Mail without a character goes")
 end)
 
+test.test("every character has a bags snapshot table; a damaged one is reset", function()
+    test.assertEqual("table", type(Persistence.NewCharacter("Aria").bags))
+    local database = Persistence.NewDatabase()
+    database.characters.aria = { displayName = "Aria", bags = "lots" }
+    database.characters.bryn = { displayName = "Bryn", bags = { seenAt = 5, counts = { [1] = 2 } } }
+    Persistence.Repair(database)
+    test.assertEqual("table", type(database.characters.aria.bags))
+    test.assertEqual(5, database.characters.bryn.bags.seenAt, "a good snapshot is kept")
+end)
+
 test.test("item lists with holes keep their order", function()
     local items = Persistence.RepairItems({ [1] = { itemID = 10 }, [3] = { itemID = 30 }, [2] = "bad" })
 

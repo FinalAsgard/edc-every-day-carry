@@ -745,6 +745,34 @@ KitCheck.SECTION_HEADING = 20
 KitCheck.SECTION_GAP = 14
 KitCheck.MAX_HEIGHT = 8 * (KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP)
 
+-- The quiet label under a row's count: the source on Still need ("Vendor",
+-- "Craft", "Thrall · 2 in bank, 10 on hand"), unless this character's own
+-- bank covers it; the action on Leave behind ("Bank", "Mail to Thrall").
+-- A forgotten character keeps its name, dimmed, and the row acts as no
+-- source or Bank. Returns the label and true when it names a forgotten
+-- character.
+function View:RouteLabel(section, item, covered)
+    local RowRoutes = addon.RowRoutes
+    local routes = self.state:Routes(item.entry)
+    if section == "leave" then
+        if routes.actionForgotten then
+            return "Bank · " .. tostring(routes.actionName) .. " " .. RowRoutes.FORGOTTEN, true
+        end
+        return RowRoutes.ActionLabel(routes), false
+    end
+    if covered then
+        return nil, false
+    end
+    if routes.sourceForgotten then
+        return tostring(routes.sourceName) .. " " .. RowRoutes.FORGOTTEN, true
+    end
+    if routes.source == "craftedOn" then
+        local inBank, onHand = self.state:Stock(routes.sourceCharacter, item.itemID)
+        return addon.CharacterSnapshot.SourceText(routes.sourceName, inBank, onHand), false
+    end
+    return RowRoutes.SourceLabel(routes), false
+end
+
 -- Lays out one section from y (going down). Returns the next y and row index.
 function View:Section(heading, title, items, countText, y, rowIndex)
     local list = self.need.list
@@ -780,16 +808,12 @@ function View:Section(heading, title, items, countText, y, rowIndex)
         row.listName = item.source
         -- Own bank first: when it covers the shortfall, the bank hint says
         -- so and the source steps aside.
-        local route
-        local routes = self.state:Routes(item.entry)
-        if row.section == "leave" then
-            route = addon.RowRoutes.ActionLabel(routes)
-        elseif not covered then
-            route = addon.RowRoutes.SourceLabel(routes)
-        end
+        local route, forgotten = self:RouteLabel(row.section, item, covered)
+        row.routeForgotten = forgotten
         row.count:ClearAllPoints()
         if route ~= nil then
             row.route:SetText(route)
+            row.route:SetTextColor(Theme.Color(row.routeForgotten and "faint" or "label"))
             row.route:Show()
             row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
         else

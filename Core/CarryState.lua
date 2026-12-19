@@ -544,6 +544,14 @@ function State:Routes(entry)
     return addon.RowRoutes.Resolve(entry, key, names)
 end
 
+-- What character `key` has of `itemID` from its last snapshots: bank
+-- count and bag count, each 0 when never seen. Never counts toward this
+-- character's own target.
+function State:Stock(key, itemID)
+    local record = self.library ~= nil and self.library:Character(key) or nil
+    return addon.CharacterSnapshot.Stock(record, itemID)
+end
+
 -- The dim tag for a row of a list ("Thrall · Sell"), or nil on the
 -- defaults; and true when it names a forgotten character.
 function State:RouteTag(entry)
