@@ -220,6 +220,9 @@ local function startInterface(database, characterKey, character)
         places = places,
         runner = errandRunner,
         api = errandApi,
+        bankCount = function(itemID)
+            return addon.BankSnapshot.Count(bank, itemID)
+        end,
     })
     addon.tooltipHook = addon.TooltipHook.Create({
         environment = environment,

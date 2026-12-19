@@ -7,7 +7,16 @@ local _, addon = ...
 -- stack in bag/slot, the whole stack when `split` is false, or split
 -- `count` off it when true (exact counts).
 --
--- Bank (this issue):
+-- Merchant:
+--   sell   every extra whose action is Vendor, the same way as stash;
+--          items worth nothing at a vendor are skipped. Selling needs no
+--          confirmation: buyback undoes it.
+--   buy    each Vendor-sourced shortfall this merchant sells, less what
+--          this character's bank holds, rounded up to whole bundles. Rows
+--          set to Craft are never bought. When money runs short it buys
+--          what fits, from the top of the list.
+--
+-- Bank:
 --   stash  every extra whose action is Bank, from the bags. Small stacks go
 --          first and whole while they fit, so the big stacks stay; the rest
 --          is split off.
@@ -15,9 +24,9 @@ local _, addon = ...
 --          stacks go first, whole while they don't cover what's left; the
 --          rest is split off the next one (12 from 20 and 5: 12 off the 20).
 local ErrandPlan = {
-    LABELS = { stash = "Stash", take = "Take" },
-    BUSY = { stash = "Stashing…", take = "Taking…" },
-    FULL = { stash = "Bank full", take = "Bags full" },
+    LABELS = { stash = "Stash", take = "Take", sell = "Sell", buy = "Buy" },
+    BUSY = { stash = "Stashing…", take = "Taking…", sell = "Selling…", buy = "Buying…" },
+    FULL = { stash = "Bank full", take = "Bags full", sell = "Bags full", buy = "Bags full" },
 }
 addon.ErrandPlan = ErrandPlan
 
@@ -152,6 +161,99 @@ function ErrandPlan.Bank(options)
         end), true),
         take = plan(take, stacksByItem(options.bankSlots), false),
     }
+end
+
+-- options:
+--   extras      { { itemID, extra, action }, ... } (resolved actions)
+--   shortfalls  { { itemID, shortfall, source, inBank }, ... } (resolved
+--               sources; inBank from this character's bank snapshot)
+--   bagSlots    the carried stacks (worn ones never sold)
+--   sellPrice   function(itemID) -> copper a vendor pays, 0 for nothing
+--   goods       itemID -> { index, price (copper per purchase), bundle
+--               (items per purchase), maxStack } for what this merchant
+--               sells for gold
+--   money       copper on hand
+-- Returns { sell = { moves, count }, buy = { moves, count, cost, left } }:
+-- a buy move is { itemID, buy = true, index, count (items, whole
+-- bundles) }; `left` is how many needed items money didn't cover.
+function ErrandPlan.Merchant(options)
+    local sellPrice = options.sellPrice or function()
+        return 0
+    end
+    local sell = {}
+    local index
+    for index = 1, #(options.extras or {}) do
+        local extra = options.extras[index]
+        if extra.action == "vendor" and (sellPrice(extra.itemID) or 0) > 0 then
+            table.insert(sell, { itemID = extra.itemID, count = extra.extra })
+        end
+    end
+    local buy = { moves = {}, count = 0, cost = 0, left = 0 }
+    local money = options.money or 0
+    local goods = options.goods or {}
+    for index = 1, #(options.shortfalls or {}) do
+        local short = options.shortfalls[index]
+        local good = goods[short.itemID]
+        local need = (short.shortfall or 0) - (short.inBank or 0)
+        if short.source == "vendor" and good ~= nil and need > 0 and (good.price or 0) >= 0 then
+            local bundle = math.max(1, good.bundle or 1)
+            local bundles = math.ceil(need / bundle)
+            local affordable = bundles
+            if (good.price or 0) > 0 then
+                affordable = math.min(bundles, math.floor(money / good.price))
+            end
+            if affordable < bundles then
+                buy.left = buy.left + math.max(0, need - affordable * bundle)
+            end
+            if affordable > 0 then
+                money = money - affordable * (good.price or 0)
+                buy.cost = buy.cost + affordable * (good.price or 0)
+                buy.count = buy.count + affordable * bundle
+                -- One purchase per stack at most.
+                local perCall = math.max(bundle, math.floor((good.maxStack or bundle) / bundle) * bundle)
+                local items = affordable * bundle
+                while items > 0 do
+                    local count = math.min(items, perCall)
+                    table.insert(buy.moves, { itemID = short.itemID, buy = true, index = good.index, count = count })
+                    items = items - count
+                end
+            end
+        end
+    end
+    return {
+        sell = plan(sell, stacksByItem(options.bagSlots, function(slot)
+            return slot.isWorn == true
+        end), true),
+        buy = buy,
+    }
+end
+
+-- "2g 40s", "35s", "12c", "1g": copper as gold, silver and copper.
+function ErrandPlan.Money(copper)
+    copper = math.max(0, math.floor(copper or 0))
+    local gold = math.floor(copper / 10000)
+    local silver = math.floor((copper % 10000) / 100)
+    local rest = copper % 100
+    local parts = {}
+    if gold > 0 then
+        table.insert(parts, gold .. "g")
+    end
+    if silver > 0 then
+        table.insert(parts, silver .. "s")
+    end
+    if rest > 0 or #parts == 0 then
+        table.insert(parts, rest .. "c")
+    end
+    return table.concat(parts, " ")
+end
+
+-- "Buy 8 · 2g 40s", and " · 3 left" when money didn't cover everything.
+function ErrandPlan.BuyLabel(buy)
+    local label = ErrandPlan.Label("buy", buy.count) .. " · " .. ErrandPlan.Money(buy.cost)
+    if (buy.left or 0) > 0 then
+        label = label .. " · " .. buy.left .. " left"
+    end
+    return label
 end
 
 -- "Stash 6", "Take 12".

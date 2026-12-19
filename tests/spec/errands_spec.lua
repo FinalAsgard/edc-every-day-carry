@@ -36,6 +36,11 @@ local function fakeApi(options)
         combat = false,
         cursor = false,
         available = true,
+        merchant = true,
+        selling = false,
+        goods = {},
+        money = 0,
+        prices = {},
         calls = {},
     }
     local function find(bag, slot)
@@ -90,6 +95,12 @@ local function fakeApi(options)
         local item = self.sides[side][key]
         item.locked = true
         local toBag, toSlot = self:EmptySlot(other(side))
+        if self.selling then
+            table.insert(self.timers, function()
+                self.sides[side][key] = nil
+            end)
+            return
+        end
         table.insert(self.timers, function()
             item.locked = false
             if toBag ~= nil and not options.refuse then
@@ -112,6 +123,44 @@ local function fakeApi(options)
             local item = self.sides[fromSide][fromKey]
             item.count = item.count - held.count
             self.sides[toSide][bag .. ":" .. slot] = { itemID = item.itemID, count = held.count }
+        end)
+    end
+    function api:MerchantAvailable()
+        return self.merchant
+    end
+    function api:Goods()
+        return self.goods
+    end
+    function api:Money()
+        return self.money
+    end
+    function api:SellPrice(itemID)
+        return self.prices[itemID] or 0
+    end
+    function api:CountItem(itemID)
+        local total = 0
+        local _, item
+        for _, item in pairs(self.sides.bags) do
+            if item.itemID == itemID then
+                total = total + item.count
+            end
+        end
+        return total
+    end
+    function api:Buy(index, count)
+        table.insert(self.calls, "buy " .. index .. "×" .. count)
+        local itemID
+        local id, good
+        for id, good in pairs(self.goods) do
+            if good.index == index then
+                itemID = id
+            end
+        end
+        local bag, slot = self:EmptySlot("bags")
+        table.insert(self.timers, function()
+            if bag ~= nil then
+                self.sides.bags[bag .. ":" .. slot] = { itemID = itemID, count = count }
+            end
         end)
     end
     function api:CursorHasItem()
@@ -319,7 +368,7 @@ test.test("at the bank the Kit check shows Stash and Take, each only with work, 
     test.assertEqual(addon.KitCheck.ERRAND_HEIGHT, world.kitCheck.errandHeight)
 
     world.places:Set("merchant")
-    test.assertEqual("", buttonLabels(world), "no bank errands at a merchant")
+    test.assertEqual("", buttonLabels(world), "nothing to sell or buy at this merchant")
 end)
 
 test.test("clicking Stash runs it with progress on the button, and the buttons follow", function()
@@ -362,4 +411,125 @@ test.test("the setting hides the buttons, and so does a client without the conta
     world.state:Changed()
     test.assertEqual("", buttonLabels(world), "glow only")
     test.assertContains(world.errands:ProbeLines()[1], "missing (glow only)")
+end)
+
+-- Merchant errands.
+
+local function vendorRow(itemID, count, source)
+    local row = carry(itemID, count)
+    row.source = source
+    return row
+end
+
+local function limitRow(itemID, count, action)
+    return { itemID = itemID, mode = "limit", count = count, allowExtras = false, anyRank = false, action = action }
+end
+
+test.test("the plan sells Vendor extras and skips items worth nothing", function()
+    local plan = addon.ErrandPlan.Merchant({
+        extras = {
+            { itemID = 1, extra = 3, action = "vendor" },
+            { itemID = 2, extra = 2, action = "vendor" },
+            { itemID = 3, extra = 4, action = "bank" },
+        },
+        bagSlots = { { bag = 0, slot = 1, itemID = 1, count = 5 }, { bag = 0, slot = 2, itemID = 2, count = 2 },
+            { bag = 0, slot = 3, itemID = 3, count = 4 } },
+        sellPrice = function(itemID)
+            return itemID == 2 and 0 or 50
+        end,
+    })
+    test.assertEqual(3, plan.sell.count, "item 2 has no sell price; item 3 goes to the bank")
+    test.assertEqual(1, #plan.sell.moves)
+    test.assertTrue(plan.sell.moves[1].split, "3 split off the 5")
+end)
+
+test.test("the plan buys Vendor shortfalls less the bank, in whole bundles, never Craft rows", function()
+    local plan = addon.ErrandPlan.Merchant({
+        shortfalls = {
+            { itemID = 1, shortfall = 10, source = "vendor", inBank = 4 },
+            { itemID = 2, shortfall = 7, source = "vendor" },
+            { itemID = 3, shortfall = 5, source = "craft" },
+            { itemID = 4, shortfall = 5, source = "craftedOn" },
+            { itemID = 5, shortfall = 5, source = "vendor" },
+        },
+        goods = {
+            [1] = { index = 1, price = 100, bundle = 1, maxStack = 20 },
+            [2] = { index = 2, price = 250, bundle = 5, maxStack = 20 },
+            [3] = { index = 3, price = 10, bundle = 1 },
+            [4] = { index = 4, price = 10, bundle = 1 },
+        },
+        money = 100000,
+    })
+    test.assertEqual(16, plan.buy.count, "6 of item 1 (4 in the bank) and two bundles of 5 of item 2")
+    test.assertEqual(600 + 500, plan.buy.cost)
+    test.assertEqual(0, plan.buy.left)
+    test.assertEqual("Buy 16 · 11s", addon.ErrandPlan.BuyLabel(plan.buy))
+    local moves = {}
+    local index
+    for index = 1, #plan.buy.moves do
+        table.insert(moves, plan.buy.moves[index].index .. "×" .. plan.buy.moves[index].count)
+    end
+    test.assertEqual("1×6,2×10", table.concat(moves, ","))
+end)
+
+test.test("short of money it buys what fits from the top and says what's left", function()
+    local plan = addon.ErrandPlan.Merchant({
+        shortfalls = {
+            { itemID = 1, shortfall = 3, source = "vendor" },
+            { itemID = 2, shortfall = 4, source = "vendor" },
+        },
+        goods = {
+            [1] = { index = 1, price = 10000, bundle = 1 },
+            [2] = { index = 2, price = 5000, bundle = 1 },
+        },
+        money = 42000,
+    })
+    test.assertEqual(5, plan.buy.count, "3 of the first (3g), then 2 of the second (1g)")
+    test.assertEqual(2, plan.buy.left)
+    test.assertEqual("Buy 5 · 4g · 2 left", addon.ErrandPlan.BuyLabel(plan.buy))
+    test.assertEqual("2g 40s", addon.ErrandPlan.Money(24000))
+    test.assertEqual("35s 2c", addon.ErrandPlan.Money(3502))
+end)
+
+test.test("at a merchant the Kit check offers Sell and Buy, and they run", function()
+    local world = errandWorld({ limitRow(1, 2, "vendor"), vendorRow(2, 6, "vendor") })
+    world.api.sides.bags["0:1"] = { itemID = 1, count = 5 }
+    world.api.prices[1] = 30
+    world.api.goods[2] = { index = 3, price = 200, bundle = 1, maxStack = 20 }
+    world.api.money = 50000
+    world.state:SetCounts({ [1] = 5 })
+    world.places:Set("merchant")
+    test.assertEqual("Sell 3*,Buy 6 · 12s", buttonLabels(world))
+
+    world.api.selling = true
+    world.errands:Start("sell")
+    world.api:RunTimers()
+    test.assertEqual("done", world.runner:State().status)
+    test.assertEqual(2, world.api:CountItem(1), "3 split off and sold")
+
+    world.api.selling = false
+    world.errands:Start("buy")
+    world.api:RunTimers()
+    test.assertEqual("done", world.runner:State().status)
+    test.assertEqual(6, world.api:CountItem(2))
+    test.assertContains(table.concat(world.api.calls, ","), "buy 3×6")
+end)
+
+test.test("merchant buttons need the merchant calls: glow only without them", function()
+    local world = errandWorld({ vendorRow(2, 6, "vendor") })
+    world.api.goods[2] = { index = 1, price = 1, bundle = 1 }
+    world.api.money = 100
+    world.api.merchant = false
+    world.places:Set("merchant")
+    test.assertEqual("", buttonLabels(world))
+end)
+
+test.test("a refused purchase ends the run as full", function()
+    local api = fakeApi()
+    api.sizes.bags = { [0] = 0 }
+    api.goods[2] = { index = 1, price = 1, bundle = 1 }
+    local runner = newRunner(api, "merchant")
+    runner:Run("buy", "merchant", "bags", { { itemID = 2, buy = true, index = 1, count = 4 } }, 4)
+    api:RunTimers()
+    test.assertEqual("full", runner:State().status)
 end)

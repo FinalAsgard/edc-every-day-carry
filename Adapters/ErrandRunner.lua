@@ -8,6 +8,11 @@ local _, addon = ...
 -- with what fits done. It never sends mail, never deletes and never
 -- touches the Auction House.
 --
+-- Moves: a stack to the other side (bank or bags), a stack sold to the
+-- open merchant (destination "sell": part of a stack is split into the
+-- bags first, then sold), or a purchase (buy = true: BuyMerchantItem, then
+-- the bags must hold that many more).
+--
 -- The game calls go through an api (ErrandRunner.Api), so the runner is
 -- tested with a fake one. Best guesses for the container calls, detected
 -- at runtime: C_Container.UseContainerItem / SplitContainerItem /
@@ -18,6 +23,9 @@ local ErrandRunner = {
     STEP_SECONDS = 0.2,
     -- How many checks a slot may stay locked before the run gives up.
     MAX_WAITS = 15,
+    -- Steps a purchase may take to show in the bags before it counts as
+    -- refused (bags full, or the money ran out).
+    BUY_WAITS = 5,
 }
 addon.ErrandRunner = ErrandRunner
 
@@ -92,6 +100,22 @@ function Runner:StopReason()
     return nil
 end
 
+function Runner:Wait()
+    self.waits = 0
+    self.api:After(ErrandRunner.STEP_SECONDS, function()
+        self:Check()
+    end)
+end
+
+-- One move done: count it and go on.
+function Runner:Advance(move)
+    local state = self.state
+    state.done = state.done + move.count
+    state.index = state.index + 1
+    self:Changed()
+    self:Step()
+end
+
 function Runner:Step()
     local state = self.state
     local move = self.moves[state.index]
@@ -104,6 +128,14 @@ function Runner:Step()
         self:Finish("stopped", reason)
         return
     end
+    self.pendingSell = nil
+    if move.buy then
+        -- A purchase: counted in the bags once the server answers.
+        self.before = self.api:CountItem(move.itemID)
+        self.api:Buy(move.index, move.count)
+        self:Wait()
+        return
+    end
     local itemID, count = self.api:Read(move.bag, move.slot)
     if itemID ~= move.itemID or count == nil or (move.split and count <= move.count)
         or (not move.split and count ~= move.count)
@@ -112,21 +144,59 @@ function Runner:Step()
         return
     end
     if move.split then
-        local bag, slot = self.api:EmptySlot(self.destination)
+        -- Selling part of a stack: split it into the bags first, then sell
+        -- the new stack.
+        local side = self.destination == "sell" and "bags" or self.destination
+        local bag, slot = self.api:EmptySlot(side)
         if bag == nil then
             self:Finish("full")
             return
         end
         self.api:Split(move.bag, move.slot, move.count)
         self.api:Place(bag, slot)
+        if self.destination == "sell" then
+            self.pendingSell = { bag = bag, slot = slot, stage = "split" }
+        end
     else
         self.api:Use(move.bag, move.slot)
     end
     self.before = count
-    self.waits = 0
+    self:Wait()
+end
+
+-- After a purchase: the bags hold more of the item, or they're full (or
+-- the money ran out).
+function Runner:CheckBuy(move)
+    if self.api:CountItem(move.itemID) - self.before >= move.count then
+        self:Advance(move)
+        return
+    end
+    -- The server may still be answering: give it a few steps first.
+    self.waits = self.waits + 1
+    if self.waits >= ErrandRunner.BUY_WAITS then
+        self:Finish("full")
+        return
+    end
     self.api:After(ErrandRunner.STEP_SECONDS, function()
         self:Check()
     end)
+end
+
+-- After splitting part of a stack off to sell: sell the new stack, then
+-- see that it went.
+function Runner:CheckSell(move)
+    local pending = self.pendingSell
+    if pending.stage == "split" then
+        pending.stage = "sold"
+        self.api:Use(pending.bag, pending.slot)
+        self:Wait()
+        return
+    end
+    if self.api:Read(pending.bag, pending.slot) == move.itemID then
+        self:Finish("stopped", "server")
+        return
+    end
+    self:Advance(move)
 end
 
 -- After a move: wait while the slot is locked, then see whether it moved.
@@ -136,7 +206,15 @@ function Runner:Check()
         return
     end
     local move = self.moves[state.index]
+    if move.buy then
+        self:CheckBuy(move)
+        return
+    end
     local itemID, count, locked = self.api:Read(move.bag, move.slot)
+    if self.pendingSell ~= nil and not locked then
+        local _, _, pendingLocked = self.api:Read(self.pendingSell.bag, self.pendingSell.slot)
+        locked = pendingLocked
+    end
     if locked then
         self.waits = self.waits + 1
         if self.waits >= ErrandRunner.MAX_WAITS then
@@ -149,6 +227,10 @@ function Runner:Check()
         return
     end
     local left = itemID == move.itemID and count or 0
+    if self.pendingSell ~= nil and self.pendingSell.stage == "sold" then
+        self:CheckSell(move)
+        return
+    end
     if left > self.before - move.count then
         -- Nothing went: the other side has no room.
         if self.api:CursorHasItem() then
@@ -157,10 +239,11 @@ function Runner:Check()
         self:Finish("full")
         return
     end
-    state.done = state.done + move.count
-    state.index = state.index + 1
-    self:Changed()
-    self:Step()
+    if self.pendingSell ~= nil then
+        self:CheckSell(move)
+        return
+    end
+    self:Advance(move)
 end
 
 -- The game calls behind the runner. containers: { bags = function -> bag
@@ -286,6 +369,107 @@ end
 
 function Api:Place(bag, slot)
     run(container(self.environment, "PickupContainerItem"), bag, slot)
+end
+
+-- How many of an item the bags hold now.
+function Api:CountItem(itemID)
+    local total = 0
+    local slots = self:Slots("bags")
+    local index
+    for index = 1, #slots do
+        if slots[index].itemID == itemID then
+            total = total + slots[index].count
+        end
+    end
+    return total
+end
+
+-- Buys `count` items of merchant slot `index` (whole bundles).
+function Api:Buy(index, count)
+    run(self.environment.BuyMerchantItem, index, count)
+end
+
+local function itemInfo(environment, itemID)
+    local items = type(environment.C_Item) == "table" and environment.C_Item or nil
+    local getInfo = items ~= nil and items.GetItemInfo or environment.GetItemInfo
+    if type(getInfo) ~= "function" then
+        return nil
+    end
+    return { pcall(getInfo, itemID) }
+end
+
+-- The copper a vendor pays for one, or 0 (or nil when not known yet).
+function Api:SellPrice(itemID)
+    local results = itemInfo(self.environment, itemID)
+    if results == nil or not results[1] then
+        return nil
+    end
+    return tonumber(results[12])
+end
+
+-- What the open merchant sells for gold: itemID -> { index, price,
+-- bundle, maxStack }. Goods costing other currencies are left out. Best
+-- guesses: C_MerchantFrame.GetItemInfo (Retail), else GetMerchantItemInfo;
+-- GetMerchantItemID and GetMerchantItemMaxStack on both.
+function Api:Goods()
+    local environment = self.environment
+    local goods = {}
+    if type(environment.GetMerchantNumItems) ~= "function" or type(environment.GetMerchantItemID) ~= "function" then
+        return goods
+    end
+    local ok, total = pcall(environment.GetMerchantNumItems)
+    if not ok or type(total) ~= "number" then
+        return goods
+    end
+    local merchant = type(environment.C_MerchantFrame) == "table" and environment.C_MerchantFrame or nil
+    local index
+    for index = 1, total do
+        local found, itemID = pcall(environment.GetMerchantItemID, index)
+        local price, bundle, extended, purchasable
+        if merchant ~= nil and type(merchant.GetItemInfo) == "function" then
+            local got, info = pcall(merchant.GetItemInfo, index)
+            if got and type(info) == "table" then
+                price, bundle = info.price, info.stackCount
+                extended, purchasable = info.hasExtendedCost, info.isPurchasable
+            end
+        elseif type(environment.GetMerchantItemInfo) == "function" then
+            local got, _, _, itemPrice, quantity, _, isPurchasable, _, extendedCost = pcall(environment.GetMerchantItemInfo,
+                index)
+            if got then
+                price, bundle, extended, purchasable = itemPrice, quantity, extendedCost, isPurchasable
+            end
+        end
+        if found and type(itemID) == "number" and type(price) == "number" and not extended
+            and purchasable ~= false and goods[itemID] == nil
+        then
+            local maxStack
+            if type(environment.GetMerchantItemMaxStack) == "function" then
+                local got, value = pcall(environment.GetMerchantItemMaxStack, index)
+                maxStack = got and tonumber(value) or nil
+            end
+            goods[itemID] = { index = index, price = price, bundle = math.max(1, tonumber(bundle) or 1),
+                maxStack = maxStack }
+        end
+    end
+    return goods
+end
+
+function Api:Money()
+    local getMoney = self.environment.GetMoney
+    if type(getMoney) ~= "function" then
+        return 0
+    end
+    local ok, money = pcall(getMoney)
+    return ok and tonumber(money) or 0
+end
+
+-- Whether the merchant calls errands need are there.
+function Api:MerchantAvailable()
+    local environment = self.environment
+    return type(environment.GetMerchantNumItems) == "function" and type(environment.GetMerchantItemID) == "function"
+        and type(environment.BuyMerchantItem) == "function" and type(environment.GetMoney) == "function"
+        and (type(environment.GetMerchantItemInfo) == "function" or (type(environment.C_MerchantFrame) == "table"
+            and type(environment.C_MerchantFrame.GetItemInfo) == "function"))
 end
 
 function Api:CursorHasItem()
