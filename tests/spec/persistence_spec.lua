@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/Persistence.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/Persistence.lua")
 local Persistence = addon.Persistence
 
 local function newClient(database)
@@ -164,6 +164,28 @@ test.test("damaged item entries are repaired field by field", function()
 
     test.assertEqual(6, items[5].itemID)
     test.assertEqual(1, items[5].count)
+end)
+
+test.test("rows from older saves load with no source and no action; set ones are kept", function()
+    local items = Persistence.RepairItems({
+        { itemID = 1, mode = "carry", count = 5, allowExtras = false, anyRank = false },
+        { itemID = 2, mode = "carry", count = 1, source = "craft", sourceCharacter = "thrall",
+            sourceCharacterName = "Thrall", action = "mail", actionCharacter = "aria", actionCharacterName = "Aria" },
+        { itemID = 3, mode = "carry", count = 1, source = "wishing well", action = "mail" },
+    })
+
+    test.assertEqual(nil, items[1].source)
+    test.assertEqual(nil, items[1].action)
+    test.assertEqual(nil, addon.RowRoutes.Source(items[1]))
+    test.assertEqual("bank", addon.RowRoutes.Action(items[1]))
+
+    test.assertEqual("craft", items[2].source)
+    test.assertEqual("thrall", items[2].sourceCharacter)
+    test.assertEqual("mail", items[2].action)
+    test.assertEqual("Aria", items[2].actionCharacterName)
+
+    test.assertEqual(nil, items[3].source, "an unknown source goes")
+    test.assertEqual(nil, items[3].action, "Mail without a character goes")
 end)
 
 test.test("item lists with holes keep their order", function()

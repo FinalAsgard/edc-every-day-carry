@@ -4,6 +4,7 @@ local FakeFrames = require("tests.fake_frames")
 local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
+    "Core/RowRoutes.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
@@ -1991,4 +1992,150 @@ test.test("a category's Library tab shows each subcategory as a closed group fir
 
     click(group)
     test.assertEqual(nil, string.find(texts(world), "Forge Work", 1, true), "closed again")
+end)
+
+-- The labels of the editor's open menu, in order.
+local function editorMenuLabels(editor)
+    local labels = {}
+    local index
+    for index = 1, #editor.menu.items do
+        local item = editor.menu.items[index]
+        if item:IsVisible() then
+            table.insert(labels, item.label.text .. (item.check:IsShown() and "✓" or ""))
+        end
+    end
+    return table.concat(labels, ",")
+end
+
+-- Opens list `id` in My lists' editor and returns the editor.
+local function editList(world, id)
+    openMyLists(world)
+    world.window:EditList(id)
+    return world.lists.editor
+end
+
+test.test("the editor's right-click sets a row's source, with a Craft on picker listing me first", function()
+    local world = newWorld()
+    world.database.characters.zed = addon.Persistence.NewCharacter("Zed")
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local editor = editList(world, id)
+    local row = editor.rows[1]
+    test.assertFalse(row.routes:IsShown(), "no tag on the defaults")
+
+    row.scripts.OnMouseUp(row, "RightButton")
+    test.assertEqual("Allow extras,Move to Limit,Source ▸,Action ▸,Ignore on this character,Remove",
+        editorMenuLabels(editor))
+    chooseMenu(editor, "Source ▸")
+    test.assertTrue(editor.menuCatcher:IsShown(), "a submenu keeps the menu open")
+    test.assertEqual("None✓,Vendor,AH,Gather,Craft on ▸", editorMenuLabels(editor))
+    chooseMenu(editor, "Craft on ▸")
+    test.assertEqual("Craft (me),Brin Hollowmere,Zed", editorMenuLabels(editor))
+    chooseMenu(editor, "Brin Hollowmere")
+
+    local entry = world.database.lists[id].items[1]
+    test.assertFalse(editor.menuCatcher:IsShown())
+    test.assertEqual("craft", entry.source)
+    test.assertEqual("bryn", entry.sourceCharacter, "stored by key")
+    test.assertTrue(row.routes:IsShown())
+    test.assertEqual("Brin Hollowmere", row.routes.text, "shown by name")
+
+    row.scripts.OnMouseUp(row, "RightButton")
+    chooseMenu(editor, "Source ▸")
+    test.assertEqual("None,Vendor,AH,Gather,Craft on ▸✓", editorMenuLabels(editor))
+    chooseMenu(editor, "Craft on ▸")
+    test.assertEqual("Craft (me),Brin Hollowmere✓,Zed", editorMenuLabels(editor))
+    chooseMenu(editor, "Craft (me)")
+    test.assertEqual("Craft", row.routes.text, "Craft on this character reads Craft")
+
+    row.scripts.OnMouseUp(row, "RightButton")
+    chooseMenu(editor, "Source ▸")
+    chooseMenu(editor, "None")
+    test.assertEqual(nil, entry.source)
+    test.assertFalse(row.routes:IsShown())
+end)
+
+test.test("the editor's right-click sets an action on every row, with Mail to listing Bank (me) first", function()
+    local world = newWorld()
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    local id = makeList(world, "Healer", "cat1", { { itemID = 300, mode = "limit", count = 0 } })
+    local editor = editList(world, id)
+    local row = editor.rows[1]
+
+    row.scripts.OnMouseUp(row, "RightButton")
+    test.assertEqual(nil, string.find(editorMenuLabels(editor), "Source", 1, true), "Limit rows have no source")
+    chooseMenu(editor, "Action ▸")
+    test.assertEqual("Bank✓,Mail to ▸,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
+    chooseMenu(editor, "Vendor")
+    local entry = world.database.lists[id].items[1]
+    test.assertEqual("vendor", entry.action)
+    test.assertEqual("Sell", row.routes.text)
+
+    row.scripts.OnMouseUp(row, "RightButton")
+    chooseMenu(editor, "Action ▸")
+    chooseMenu(editor, "Mail to ▸")
+    test.assertEqual("Bank (me),Brin Hollowmere", editorMenuLabels(editor))
+    chooseMenu(editor, "Brin Hollowmere")
+    test.assertEqual("bryn", entry.actionCharacter)
+    test.assertEqual("→ Brin Hollowmere", row.routes.text)
+
+    row.scripts.OnMouseUp(row, "RightButton")
+    chooseMenu(editor, "Action ▸")
+    test.assertEqual("Bank,Mail to ▸✓,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
+    chooseMenu(editor, "Bank")
+    test.assertEqual("bank", entry.action, "Bank can be picked outright")
+    test.assertFalse(row.routes:IsShown(), "and looks like no action")
+end)
+
+test.test("a row naming a forgotten character keeps the name, dimmed", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local items = world.database.lists[id].items
+    addon.RowRoutes.SetSource(items[1], "craft", "gone", "Gone Away")
+    local editor = editList(world, id)
+
+    test.assertEqual("Gone Away (forgotten)", editor.rows[1].routes.text)
+    test.assertEqual(addon.Theme.COLORS.faint[1], editor.rows[1].routes.color[1])
+end)
+
+test.test("a shared list shares its sources and actions with every character using it", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3", { carry(200, 5) })
+    world.library:Link("aria", id)
+    local editor = editList(world, id)
+    local row = editor.rows[1]
+    row.scripts.OnMouseUp(row, "RightButton")
+    chooseMenu(editor, "Source ▸")
+    chooseMenu(editor, "Craft on ▸")
+    chooseMenu(editor, "Craft (me)")
+
+    local bryn = addon.CarryState.Create({ base = world.database.characters.bryn.characterList,
+        universal = world.database.universalList, library = world.library, characterKey = "bryn",
+        nameOf = function() return "" end })
+    local shared = world.database.lists[id].items[1]
+    test.assertEqual("Craft", world.state:RouteTag(shared))
+    test.assertEqual("Aria", bryn:RouteTag(shared), "Bryn sees who crafts it")
+end)
+
+test.test("the read-only Library view shows the same tags", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3", { carry(200, 5), carry(100, 2) })
+    local items = world.database.lists[id].items
+    addon.RowRoutes.SetSource(items[1], "craft", "bryn", "Brin Hollowmere")
+    addon.RowRoutes.SetAction(items[1], "vendor")
+    openLibrary(world)
+    click(browserRow(world, "Molten Core"))
+
+    local tags = {}
+    local index
+    for index = 1, #world.browser.itemRows do
+        local row = world.browser.itemRows[index]
+        if row:IsVisible() then
+            table.insert(tags, row.name.text .. "=" .. (row.routes:IsShown() and row.routes.text or ""))
+        end
+    end
+    local text = table.concat(tags, ",")
+    test.assertContains(text, "Major Healing Potion=Brin Hollowmere · Sell")
+    test.assertContains(text, "Morning Glory Dew=")
+    test.assertEqual(nil, string.find(text, "Morning Glory Dew=B", 1, true))
 end)

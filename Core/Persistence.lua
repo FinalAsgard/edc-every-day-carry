@@ -29,7 +29,8 @@ local _, addon = ...
 --                  deep only.
 --
 -- An item entry is { itemID, mode = "carry" | "limit", count, allowExtras,
--- anyRank }.
+-- anyRank }, plus an optional source and action (see RowRoutes). Older rows
+-- have neither and behave as no source and Bank.
 local Persistence = {
     SCHEMA_VERSION = 3,
     DEFAULT_CATEGORIES = { "Role", "Dungeon", "Raid", "Professions", "Other" },
@@ -123,6 +124,8 @@ function Persistence.RepairItem(entry)
     if type(entry.anyRank) ~= "boolean" then
         entry.anyRank = false
     end
+    -- Source and action are optional; repair only drops broken ones.
+    addon.RowRoutes.Repair(entry)
     return entry
 end
 

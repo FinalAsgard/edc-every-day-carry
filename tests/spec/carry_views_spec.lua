@@ -5,6 +5,7 @@ local addon = test.newAddon(
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
+    "Core/RowRoutes.lua",
     "Core/ListEditing.lua",
     "Core/DropResolution.lua",
     "Core/EditableList.lua",
@@ -450,7 +451,7 @@ test.test("right-click moves a row to Limit (at Never) and back (at 1)", functio
 
     rightClick(world, world.editor.rows[2])
     test.assertTrue(world.editor.menuCatcher:IsShown())
-    test.assertEqual("Allow extras,Move to Limit,Remove", menuLabels(world))
+    test.assertEqual("Allow extras,Move to Limit,Source ▸,Action ▸,Remove", menuLabels(world))
     choose(world, "Move to Limit")
 
     test.assertFalse(world.editor.menuCatcher:IsShown())
@@ -460,7 +461,7 @@ test.test("right-click moves a row to Limit (at Never) and back (at 1)", functio
     test.assertContains(texts(world), "LIMIT · 1")
 
     rightClick(world, world.editor.rows[2])
-    test.assertEqual("Move to Carry,Remove", menuLabels(world))
+    test.assertEqual("Move to Carry,Action ▸,Remove", menuLabels(world))
     choose(world, "Move to Carry")
     test.assertEqual("carry", base[2].mode)
     test.assertEqual(1, base[2].count)
@@ -626,7 +627,7 @@ test.test("Limit rows don't offer Allow extras, and moving to Limit clears it", 
     test.assertFalse(world.editor.rows[1].plus:IsShown())
 
     rightClick(world, world.editor.rows[1])
-    test.assertEqual("Move to Carry,Remove", menuLabels(world))
+    test.assertEqual("Move to Carry,Action ▸,Remove", menuLabels(world))
 end)
 
 

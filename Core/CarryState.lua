@@ -505,6 +505,31 @@ function State:Characters()
     return characters
 end
 
+-- For list rows' sources and actions (RowRoutes): this character's key,
+-- every known character's name by key, and the characters the "Craft on"
+-- and "Mail to" pickers list (this one first, then the rest by name).
+function State:RouteCharacters()
+    local characters = self.library ~= nil and self.library:Characters() or {}
+    local key = self.characterKey
+    local names = {}
+    local index
+    for index = 1, #characters do
+        names[characters[index].key] = characters[index].name
+    end
+    if key ~= nil and names[key] == nil then
+        table.insert(characters, { key = key, name = self.characterName or key })
+        names[key] = self.characterName or key
+    end
+    return key, names, addon.RowRoutes.PickerCharacters(characters, key)
+end
+
+-- The dim tag for a row of a list ("Thrall · Sell"), or nil on the
+-- defaults; and true when it names a forgotten character.
+function State:RouteTag(entry)
+    local key, names = self:RouteCharacters()
+    return addon.RowRoutes.Tag(entry, key, names)
+end
+
 function State:ForgetCharacter(key)
     if self.library == nil then
         return nil, "no library"

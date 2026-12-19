@@ -593,6 +593,14 @@ function View:Row(index)
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
 
+    -- A dim tag after the name when the row has a source or an action off
+    -- the defaults ("Thrall · Sell").
+    row.routes = Theme.Text(row, "", "regular", 11, "label")
+    row.routes:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
+    row.routes:SetJustifyH("LEFT")
+    row.routes:SetWordWrap(false)
+    row.routes:Hide()
+
     -- A small tag after the name: "Never" for a Limit of 0.
     local tag = self:CreateFrame("Frame", row)
     tag:SetHeight(18)
@@ -726,10 +734,27 @@ function View:Section(heading, hint, title, entries, y, rowIndex)
             row.modeButton.tooltip = "Move to Limit (Never)"
         end
         row.name:SetText(itemName)
-        -- The name is as wide as its text, so the tag sits right after it,
-        -- but never runs under the count box.
+        -- Source and action, dim, after the name; the pill tag follows them.
+        local routeTag, forgotten = addon.RowRoutes.Tag(entry, self.routeKey, self.routeNames)
+        local routeWidth = 0
+        row.tag:ClearAllPoints()
+        if routeTag ~= nil then
+            row.routes:SetText(routeTag)
+            row.routes:SetTextColor(Theme.Color(forgotten and "faint" or "label"))
+            row.routes:Show()
+            local measured = row.routes:GetStringWidth()
+            routeWidth = (type(measured) == "number" and measured or 0) + 8
+            row.tag:SetPoint("LEFT", row.routes, "RIGHT", 8, 0)
+        else
+            row.routes:SetText("")
+            row.routes:Hide()
+            row.tag:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
+        end
+        -- The name is as wide as its text, so the tags sit right after it,
+        -- but never run under the count box.
+        local nameLimit = math.max(120, BaseEditor.NAME_WIDTH - routeWidth)
         local width = row.name:GetStringWidth()
-        row.name:SetWidth(math.min(type(width) == "number" and width + 2 or BaseEditor.NAME_WIDTH, BaseEditor.NAME_WIDTH))
+        row.name:SetWidth(math.min(type(width) == "number" and width + 2 or nameLimit, nameLimit))
         -- Never overwrite what the player is typing.
         if not row.countBox:HasFocus() then
             row.countBox:SetText(tostring(entry.count))
@@ -815,6 +840,7 @@ function View:Refresh()
     else
         self.subheading:SetText("")
     end
+    self.routeKey, self.routeNames = self.state:RouteCharacters()
     local carry, limit = {}, {}
     local index
     for index = 1, #self:Entries() do
@@ -891,6 +917,11 @@ function View:MenuItem(index)
             item.fill:Hide()
         end)
         item:SetScript("OnClick", function()
+            -- A submenu ("Source ▸") opens in the same panel, where it is.
+            if item.submenu ~= nil then
+                self:ShowMenu(item.submenu(), nil, true)
+                return
+            end
             local action = item.action
             self:CloseMenu()
             if action ~= nil then
@@ -937,6 +968,15 @@ function View:MenuActions(row)
             self:SetMode(itemID, "limit")
         end })
     end
+    -- Where it comes from (Carry rows) and what to do with extras.
+    if row.mode ~= "limit" then
+        table.insert(actions, { "Source ▸", nil, submenu = function()
+            return self:SourceActions(itemID)
+        end })
+    end
+    table.insert(actions, { "Action ▸", nil, submenu = function()
+        return self:ActionActions(itemID)
+    end })
     -- Any of the character's lists can skip an item for this character.
     local listId = self:ListId()
     if listId ~= nil and self.state:CanIgnore(listId) then
@@ -953,6 +993,86 @@ function View:MenuActions(row)
     table.insert(actions, { "Remove", function()
         self:Remove(itemID)
     end })
+    return actions
+end
+
+-- The row's entry on the list being edited, or nil.
+function View:Entry(itemID)
+    local index = addon.ListEditing.Find(self:Entries(), itemID)
+    return index ~= nil and self:Entries()[index] or nil
+end
+
+-- "Source ▸": None, Vendor, AH, Gather and "Craft on ▸", the current one
+-- checked.
+function View:SourceActions(itemID)
+    local RowRoutes = addon.RowRoutes
+    local current, currentKey = RowRoutes.Source(self:Entry(itemID))
+    local actions = {
+        { "None", function()
+            self:Target():SetSource(itemID, nil)
+        end, current == nil },
+    }
+    local index
+    for index = 1, #RowRoutes.SOURCES do
+        local kind = RowRoutes.SOURCES[index]
+        if kind ~= "craft" then
+            table.insert(actions, { RowRoutes.SOURCE_NAMES[kind], function()
+                self:Target():SetSource(itemID, kind)
+            end, current == kind })
+        end
+    end
+    local _, _, characters = self.state:RouteCharacters()
+    if #characters > 0 then
+        table.insert(actions, { "Craft on ▸", nil, current == "craft", submenu = function()
+            return self:CharacterActions(characters, "Craft", current == "craft" and currentKey or nil,
+                function(character)
+                    self:Target():SetSource(itemID, "craft", character.key, character.name)
+                end)
+        end })
+    end
+    return actions
+end
+
+-- "Action ▸": Bank (also what no action means), "Mail to ▸", Vendor, AH,
+-- Craft and Destroy, the current one checked.
+function View:ActionActions(itemID)
+    local RowRoutes = addon.RowRoutes
+    local current, currentKey = RowRoutes.Action(self:Entry(itemID))
+    local actions = {}
+    local _, _, characters = self.state:RouteCharacters()
+    local index
+    for index = 1, #RowRoutes.ACTIONS do
+        local kind = RowRoutes.ACTIONS[index]
+        if kind == "mail" then
+            if #characters > 0 then
+                table.insert(actions, { "Mail to ▸", nil, current == "mail", submenu = function()
+                    return self:CharacterActions(characters, "Bank", current == "mail" and currentKey or nil,
+                        function(character)
+                            self:Target():SetAction(itemID, "mail", character.key, character.name)
+                        end)
+                end })
+            end
+        else
+            table.insert(actions, { RowRoutes.ACTION_NAMES[kind], function()
+                self:Target():SetAction(itemID, kind)
+            end, current == kind })
+        end
+    end
+    return actions
+end
+
+-- A character picker: this character first as "<selfLabel> (me)", then the
+-- rest by name; `checkedKey` checked.
+function View:CharacterActions(characters, selfLabel, checkedKey, choose)
+    local actions = {}
+    local index
+    for index = 1, #characters do
+        local character = characters[index]
+        local label = character.current and (selfLabel .. " (me)") or character.name
+        table.insert(actions, { label, function()
+            choose(character)
+        end, character.key == checkedKey })
+    end
     return actions
 end
 
@@ -980,8 +1100,10 @@ function View:OpenListMenu()
     self:ShowMenu(actions, self.moreButton)
 end
 
--- Opens the menu with `actions` by the cursor, or under `anchor`.
-function View:ShowMenu(actions, anchor)
+-- Opens the menu with `actions` by the cursor, or under `anchor`. An
+-- action with a `submenu` (function -> actions) opens those in its place;
+-- `inPlace` keeps the menu where it is.
+function View:ShowMenu(actions, anchor, inPlace)
     if self.menu == nil then
         self:BuildMenu()
     end
@@ -990,6 +1112,7 @@ function View:ShowMenu(actions, anchor)
         local item = self:MenuItem(index)
         item.label:SetText(actions[index][1])
         item.action = actions[index][2]
+        item.submenu = actions[index].submenu
         -- A toggle shows a check while it's on.
         item.checked = actions[index][3] == true
         if item.checked then
@@ -1001,10 +1124,15 @@ function View:ShowMenu(actions, anchor)
     end
     for index = #actions + 1, #self.menu.items do
         self.menu.items[index].action = nil
+        self.menu.items[index].submenu = nil
         self.menu.items[index]:Hide()
     end
     self.menu:SetHeight(#actions * 26 + 8)
     local menu = self.menu
+    if inPlace then
+        menu:Show()
+        return
+    end
     menu:ClearAllPoints()
     local getCursor = self.environment.GetCursorPosition
     local scale = type(self.environment.UIParent.GetEffectiveScale) == "function"

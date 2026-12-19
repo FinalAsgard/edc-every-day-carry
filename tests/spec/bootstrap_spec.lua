@@ -8,6 +8,7 @@ local MANIFEST_FILES = {
     "Core/CharacterKey.lua",
     "Core/Profiles.lua",
     "Core/Ignores.lua",
+    "Core/RowRoutes.lua",
     "Core/Persistence.lua",
     "Core/Lifecycle.lua",
     "Core/LibraryCheck.lua",

@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/ListEditing.lua", "Core/DropResolution.lua")
+local addon = test.newAddon("Core/RowRoutes.lua", "Core/ListEditing.lua", "Core/DropResolution.lua")
 local DropResolution = addon.DropResolution
 
 local function carry(itemID)

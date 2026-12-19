@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/ListEditing.lua")
+local addon = test.newAddon("Core/RowRoutes.lua", "Core/ListEditing.lua")
 local ListEditing = addon.ListEditing
 
 test.test("add puts a Carry row with a count of 1 at the end", function()
