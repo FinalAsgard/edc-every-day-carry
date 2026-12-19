@@ -1,8 +1,10 @@
 local _, addon = ...
 
 -- The New list dialog, drawn as in the canvas (board 1c): a name, a
--- category picked from the player's categories, a line saying where the
--- list goes, then Cancel and Create. Create makes the list in the library,
+-- category picked from a drop-down, a line saying where the list goes, then
+-- Cancel and Create. The drop-down lists the top-level categories; a
+-- chevron on one reveals its subcategories, a step in. "+ New category"
+-- at the bottom opens a box under the drop-down. Create makes the list in the library,
 -- linked to this character, and hands its id to `onCreated`. Enter
 -- creates; Escape cancels. Both "New list" (My lists) and "New list…" (the
 -- Lists dropdown) open it.
@@ -11,9 +13,11 @@ local Theme = addon.Theme
 local NewListDialog = {
     WIDTH = 328,
     PADDING = 18,
-    CHIP_HEIGHT = 28,
-    CHIP_GAP = 6,
+    PICKER_HEIGHT = 34,
+    MENU_ROW = 26,
+    SUB_INDENT = 16,
     MAX_NAME = 40,
+    CHOOSE = "Choose a category",
     NEW_CATEGORY = "+ New category",
     NEW_CATEGORY_HEIGHT = 50,
 }
@@ -32,7 +36,9 @@ function NewListDialog.Create(options)
             return ""
         end,
         onCreated = options.onCreated or function() end,
-        chips = {},
+        menuItems = {},
+        -- Categories opened in the drop-down, by id.
+        expanded = {},
     }, Dialog)
 end
 
@@ -99,26 +105,50 @@ function Dialog:Build()
 
     local categoryLabel = Theme.Text(frame, "Category", "regular", 11, "muted")
     categoryLabel:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -22)
-    local chips = self:CreateFrame("Frame", frame)
-    chips:SetPoint("TOPLEFT", categoryLabel, "BOTTOMLEFT", 0, -6)
-    chips:SetPoint("RIGHT", frame, "RIGHT", -pad, 0)
-    chips:SetHeight(NewListDialog.CHIP_HEIGHT)
-    self.chipArea = chips
-
-    -- "+ New category": a last chip that opens a box under the chips.
-    local newChip = self:CreateFrame("Button", chips)
-    newChip:SetHeight(NewListDialog.CHIP_HEIGHT)
-    newChip.fill = Theme.Fill(newChip, "menu")
-    newChip.edges = Theme.Border(newChip, "dash")
-    newChip.label = Theme.Text(newChip, NewListDialog.NEW_CATEGORY, "regular", 12, "muted")
-    newChip.label:SetPoint("CENTER", newChip, "CENTER", 0, 0)
-    newChip:SetScript("OnClick", function()
-        self:OpenNewCategory()
+    -- The drop-down: the picked category, with a chevron.
+    local picker = self:CreateFrame("Button", frame)
+    picker:SetHeight(NewListDialog.PICKER_HEIGHT)
+    picker:SetPoint("TOPLEFT", categoryLabel, "BOTTOMLEFT", 0, -6)
+    picker:SetPoint("RIGHT", frame, "RIGHT", -pad, 0)
+    Theme.Fill(picker, "input")
+    picker.edges = Theme.Border(picker, "iconEdge")
+    picker.label = Theme.Text(picker, "", "regular", 12, "text")
+    picker.label:SetPoint("LEFT", picker, "LEFT", 10, 0)
+    picker.label:SetPoint("RIGHT", picker, "RIGHT", -28, 0)
+    picker.label:SetJustifyH("LEFT")
+    picker.label:SetWordWrap(false)
+    picker.chevron = Theme.Texture(picker, "ARTWORK", Theme.TEXTURES.chevron, "label")
+    picker.chevron:SetSize(12, 12)
+    picker.chevron:SetPoint("RIGHT", picker, "RIGHT", -10, 0)
+    picker:SetScript("OnClick", function()
+        if self:IsCategoryMenuOpen() then
+            self:CloseCategoryMenu()
+        else
+            self:OpenCategoryMenu()
+        end
     end)
-    self.newCategoryChip = newChip
+    self.picker = picker
+
+    -- The drop-down's menu, over a catcher on the dialog that closes it.
+    local catcher = self:CreateFrame("Button", frame)
+    catcher:SetAllPoints(frame)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:SetScript("OnClick", function()
+        self:CloseCategoryMenu()
+    end)
+    catcher:Hide()
+    local menu = self:CreateFrame("Frame", catcher)
+    menu:SetPoint("TOPLEFT", picker, "BOTTOMLEFT", 0, -2)
+    menu:SetPoint("RIGHT", picker, "RIGHT", 0, 0)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:EnableMouse(true)
+    Theme.Fill(menu, "menu")
+    Theme.Border(menu, "iconEdge")
+    self.categoryMenu, self.menuCatcher = menu, catcher
+
     local categoryBox = self:CreateFrame("EditBox", frame)
     categoryBox:SetHeight(28)
-    categoryBox:SetPoint("TOPLEFT", chips, "BOTTOMLEFT", 0, -6)
+    categoryBox:SetPoint("TOPLEFT", picker, "BOTTOMLEFT", 0, -6)
     categoryBox:SetPoint("RIGHT", frame, "RIGHT", -pad, 0)
     categoryBox:SetAutoFocus(false)
     categoryBox:SetMaxLetters(addon.Library.MAX_CATEGORY)
@@ -141,7 +171,7 @@ function Dialog:Build()
     self.categoryProblem:SetPoint("TOPLEFT", categoryBox, "BOTTOMLEFT", 0, -4)
 
     self.note = Theme.Text(frame, "", "regular", 11, "label")
-    self.note:SetPoint("TOPLEFT", chips, "BOTTOMLEFT", 0, -14)
+    self.note:SetPoint("TOPLEFT", picker, "BOTTOMLEFT", 0, -14)
     self.note:SetPoint("RIGHT", frame, "RIGHT", -pad, 0)
     self.note:SetJustifyH("LEFT")
 
@@ -161,77 +191,155 @@ function Dialog:Build()
     return frame
 end
 
--- One category chip, a radio button.
-function Dialog:Chip(index)
-    local chip = self.chips[index]
-    if chip ~= nil then
-        return chip
+-- One row of the category menu: a check, its name, and (for a category
+-- with subcategories) a chevron that opens them.
+function Dialog:MenuItem(index)
+    local item = self.menuItems[index]
+    if item ~= nil then
+        return item
     end
-    chip = self:CreateFrame("Button", self.chipArea)
-    chip:SetHeight(NewListDialog.CHIP_HEIGHT)
-    chip.fill = Theme.Fill(chip, "raised")
-    chip.edges = Theme.Border(chip, "iconEdge")
-    chip.label = Theme.Text(chip, "", "regular", 12, "soft")
-    chip.label:SetPoint("CENTER", chip, "CENTER", 0, 0)
-    chip:SetScript("OnClick", function()
-        self:Select(chip.categoryId)
+    local menu = self.categoryMenu
+    item = self:CreateFrame("Button", menu)
+    item:SetHeight(NewListDialog.MENU_ROW)
+    item.fill = Theme.Fill(item, "selected")
+    item.fill:Hide()
+    item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "gold")
+    item.check:SetSize(12, 12)
+    item.label = Theme.Text(item, "", "regular", 12, "text")
+    item.label:SetJustifyH("LEFT")
+    item.label:SetWordWrap(false)
+    item:SetScript("OnEnter", function()
+        item.fill:Show()
     end)
-    self.chips[index] = chip
-    return chip
-end
-
-local function chipWidth(chip, name)
-    local width = chip.label:GetStringWidth()
-    if type(width) ~= "number" or width <= 0 then
-        width = 7 * string.len(name)
-    end
-    return math.floor(width + 24)
-end
-
--- Lays the category chips out in rows that wrap at the dialog's width.
--- Subcategories follow their category, named "Professions › Blacksmithing".
-function Dialog:LayoutChips()
-    local categories = self.state:CategoryTree()
-    local room = NewListDialog.WIDTH - 2 * NewListDialog.PADDING
-    local x, y = 0, 0
-    local index
-    for index = 1, #categories do
-        local chip = self:Chip(index)
-        chip.categoryId = categories[index].id
-        chip.label:SetText(categories[index].label)
-        local width = chipWidth(chip, categories[index].label)
-        if x > 0 and x + width > room then
-            x = 0
-            y = y + NewListDialog.CHIP_HEIGHT + NewListDialog.CHIP_GAP
+    item:SetScript("OnLeave", function()
+        item.fill:Hide()
+    end)
+    item:SetScript("OnClick", function()
+        if item.kind == "new" then
+            self:CloseCategoryMenu()
+            self:OpenNewCategory()
+        else
+            self:CloseCategoryMenu()
+            self:Select(item.categoryId)
         end
-        chip:SetWidth(width)
-        chip:ClearAllPoints()
-        chip:SetPoint("TOPLEFT", self.chipArea, "TOPLEFT", x, -y)
-        chip:Show()
-        x = x + width + NewListDialog.CHIP_GAP
+    end)
+    local toggle = self:CreateFrame("Button", item)
+    toggle:SetSize(26, NewListDialog.MENU_ROW)
+    toggle:SetPoint("RIGHT", item, "RIGHT", -2, 0)
+    toggle.icon = Theme.Texture(toggle, "ARTWORK", Theme.TEXTURES.chevronRight, "label")
+    toggle.icon:SetSize(11, 11)
+    toggle.icon:SetPoint("CENTER", toggle, "CENTER", 0, 0)
+    toggle:SetScript("OnClick", function()
+        if item.categoryId ~= nil then
+            self.expanded[item.categoryId] = not self.expanded[item.categoryId] or nil
+            self:FillCategoryMenu()
+        end
+    end)
+    item.toggle = toggle
+    self.menuItems[index] = item
+    return item
+end
+
+-- The rows the menu shows now: top-level categories, the subcategories of
+-- opened ones after them, then "+ New category".
+function Dialog:MenuEntries()
+    local tree = self.state:CategoryTree()
+    local hasSubs = {}
+    local index
+    for index = 1, #tree do
+        if tree[index].parentId ~= nil then
+            hasSubs[tree[index].parentId] = true
+        end
     end
-    for index = #categories + 1, #self.chips do
-        self.chips[index].categoryId = nil
-        self.chips[index]:Hide()
+    local entries = {}
+    for index = 1, #tree do
+        local category = tree[index]
+        if category.parentId == nil then
+            table.insert(entries, { kind = "category", id = category.id, text = category.name, depth = 0,
+                hasSubs = hasSubs[category.id] == true, open = self.expanded[category.id] == true })
+        elseif self.expanded[category.parentId] then
+            table.insert(entries, { kind = "category", id = category.id, text = category.name, depth = 1 })
+        end
     end
-    local newChip = self.newCategoryChip
-    local width = chipWidth(newChip, NewListDialog.NEW_CATEGORY)
-    if x > 0 and x + width > room then
-        x = 0
-        y = y + NewListDialog.CHIP_HEIGHT + NewListDialog.CHIP_GAP
+    table.insert(entries, { kind = "new", text = NewListDialog.NEW_CATEGORY, depth = 0 })
+    return entries
+end
+
+function Dialog:FillCategoryMenu()
+    local entries = self:MenuEntries()
+    local menu = self.categoryMenu
+    local y = 4
+    local index
+    for index = 1, #entries do
+        local entry = entries[index]
+        local item = self:MenuItem(index)
+        item.kind = entry.kind
+        item.categoryId = entry.id
+        local x = 8 + entry.depth * NewListDialog.SUB_INDENT
+        item.check:ClearAllPoints()
+        item.check:SetPoint("LEFT", item, "LEFT", x, 0)
+        if entry.kind == "category" and entry.id == self.categoryId then
+            item.check:Show()
+        else
+            item.check:Hide()
+        end
+        item.label:ClearAllPoints()
+        item.label:SetPoint("LEFT", item, "LEFT", x + 18, 0)
+        item.label:SetPoint("RIGHT", item, "RIGHT", -30, 0)
+        item.label:SetText(entry.text)
+        Theme.Font(item.label, "regular", 12, entry.kind == "new" and "muted" or "text")
+        if entry.hasSubs then
+            item.toggle.icon:SetTexture(entry.open and Theme.TEXTURES.chevron or Theme.TEXTURES.chevronRight)
+            item.toggle:Show()
+        else
+            item.toggle:Hide()
+        end
+        item:ClearAllPoints()
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 0, -y)
+        item:SetPoint("RIGHT", menu, "RIGHT", 0, 0)
+        item:Show()
+        y = y + NewListDialog.MENU_ROW
     end
-    newChip:SetWidth(width)
-    newChip:ClearAllPoints()
-    newChip:SetPoint("TOPLEFT", self.chipArea, "TOPLEFT", x, -y)
-    local height = y + NewListDialog.CHIP_HEIGHT
-    self.chipArea:SetHeight(height)
-    -- The new-category box, when open, sits between the chips and the note.
+    for index = #entries + 1, #self.menuItems do
+        self.menuItems[index].categoryId = nil
+        self.menuItems[index]:Hide()
+    end
+    menu:SetHeight(y + 4)
+end
+
+-- Opens the drop-down, with the picked subcategory's category open.
+function Dialog:OpenCategoryMenu()
+    local tree = self.state:CategoryTree()
+    local index
+    for index = 1, #tree do
+        if tree[index].id == self.categoryId and tree[index].parentId ~= nil then
+            self.expanded[tree[index].parentId] = true
+        end
+    end
+    self:FillCategoryMenu()
+    self.menuCatcher:Show()
+end
+
+function Dialog:CloseCategoryMenu()
+    if self.menuCatcher ~= nil then
+        self.menuCatcher:Hide()
+    end
+end
+
+function Dialog:IsCategoryMenuOpen()
+    return self.menuCatcher ~= nil and self.menuCatcher:IsShown() == true
+end
+
+-- Places the new-category box and the note under the drop-down, and sizes
+-- the dialog.
+function Dialog:Layout()
+    -- The new-category box, when open, sits between the drop-down and the note.
     local extra = self.categoryBox:IsShown() and NewListDialog.NEW_CATEGORY_HEIGHT or 0
     self.note:ClearAllPoints()
-    self.note:SetPoint("TOPLEFT", self.chipArea, "BOTTOMLEFT", 0, -14 - extra)
+    self.note:SetPoint("TOPLEFT", self.picker, "BOTTOMLEFT", 0, -14 - extra)
     self.note:SetPoint("RIGHT", self.frame, "RIGHT", -NewListDialog.PADDING, 0)
     -- Title, name, category and note, then the buttons.
-    self.frame:SetHeight(240 + height + extra)
+    self.frame:SetHeight(240 + NewListDialog.PICKER_HEIGHT + extra)
 end
 
 function Dialog:CategoryProblem(text)
@@ -244,7 +352,7 @@ function Dialog:OpenNewCategory()
     self.categoryBox:SetText("")
     self:CategoryProblem("")
     self.categoryBox:Show()
-    self:LayoutChips()
+    self:Layout()
     self:Select(self.categoryId)
     self.categoryBox:SetFocus()
 end
@@ -256,7 +364,7 @@ function Dialog:CloseNewCategory()
     self.categoryBox:ClearFocus()
     self.categoryBox:Hide()
     self:CategoryProblem("")
-    self:LayoutChips()
+    self:Layout()
     self:Select(self.categoryId)
 end
 
@@ -271,26 +379,26 @@ function Dialog:SubmitNewCategory()
     self.categoryBox:ClearFocus()
     self.categoryBox:Hide()
     self:CategoryProblem("")
-    self:LayoutChips()
+    self:Layout()
     self:Select(id)
     self.nameBox:SetFocus()
     return id
 end
 
--- Picks a category by id (or nil): the chosen chip lights up.
+-- Picks a category by id (or nil): the drop-down shows its name
+-- ("Professions › Blacksmithing" for a subcategory).
 function Dialog:Select(categoryId)
     self.categoryId = categoryId
+    local label
+    local tree = self.state:CategoryTree()
     local index
-    for index = 1, #self.chips do
-        local chip = self.chips[index]
-        local on = chip.categoryId ~= nil and chip.categoryId == categoryId
-        chip.fill:SetVertexColor(Theme.Color(on and "border" or "menu"))
-        local side
-        for side = 1, #chip.edges do
-            chip.edges[side]:SetVertexColor(Theme.Color(on and "label" or "iconEdge"))
+    for index = 1, #tree do
+        if tree[index].id == categoryId then
+            label = tree[index].label
         end
-        Theme.Font(chip.label, on and "semibold" or "regular", 12, on and "text" or "soft")
     end
+    self.picker.label:SetText(label or NewListDialog.CHOOSE)
+    Theme.Font(self.picker.label, "regular", 12, label ~= nil and "text" or "muted")
 end
 
 function Dialog:Problem(text)
@@ -309,7 +417,9 @@ function Dialog:Show(anchor)
     self:Problem("")
     self.categoryBox:Hide()
     self:CategoryProblem("")
-    self:LayoutChips()
+    self:CloseCategoryMenu()
+    self.expanded = {}
+    self:Layout()
     local first = self.state:Categories()[1]
     self:Select(first and first.id)
     local name = self.characterName()
@@ -324,6 +434,7 @@ end
 
 function Dialog:Hide()
     if self.frame ~= nil then
+        self:CloseCategoryMenu()
         self.nameBox:ClearFocus()
         self.frame:Hide()
     end

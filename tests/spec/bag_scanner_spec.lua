@@ -127,3 +127,46 @@ test.test("start scans now and rescans once after a burst of bag updates", funct
     timers[1]()
     test.assertEqual("1,9", table.concat(seen, ","))
 end)
+
+test.test("worn gear counts as carried, once each; ammo and bag slots don't", function()
+    local worn = { [0] = 900, [7] = 400, [16] = 6256, [20] = 4500 }
+    local scanner = BagScanner.Create(modern({ [0] = { [1] = stack(6256, 1), [2] = stack(900, 200) } }, {
+        GetInventoryItemID = function(unit, slot)
+            if unit == "player" then
+                return worn[slot]
+            end
+        end,
+    }))
+
+    local counts, slots = scanner:Scan()
+
+    test.assertEqual(2, counts[6256], "the pole in hand and the spare in the bag")
+    test.assertEqual(1, counts[400])
+    test.assertEqual(200, counts[900], "ammo is counted once, in the bags")
+    test.assertEqual(nil, counts[4500], "slot 20 is a bag on Forever")
+    local equipped = 0
+    local index
+    for index = 1, #slots do
+        if slots[index].bag == BagScanner.EQUIPPED then
+            equipped = equipped + 1
+        end
+    end
+    test.assertEqual(2, equipped)
+end)
+
+test.test("Retail's profession slots count when the client names them", function()
+    local worn = { [28] = 180136 }
+    local scanner = BagScanner.Create(modern({}, {
+        INVSLOT_FISHINGTOOL = 28,
+        GetInventoryItemID = function(_, slot)
+            return worn[slot]
+        end,
+    }))
+    test.assertEqual(1, scanner:Scan()[180136])
+end)
+
+test.test("changing equipment rescans", function()
+    local scanner = BagScanner.Create(modern({}))
+    scanner:Start()
+    test.assertTrue(scanner.frame.events.PLAYER_EQUIPMENT_CHANGED ~= nil)
+end)

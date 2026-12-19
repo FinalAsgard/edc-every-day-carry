@@ -1044,6 +1044,10 @@ function Window:ToggleView()
 end
 
 function Window:ShowPage(id)
+    local left = self.views[self.model.page]
+    if self.model.page ~= id and left ~= nil and type(left.Leave) == "function" then
+        left:Leave()
+    end
     self.model:ShowPage(id)
     local view = self.views[id]
     if self.frame ~= nil and view ~= nil and type(view.Reset) == "function" then
