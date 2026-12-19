@@ -87,6 +87,42 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 - The right-click menu on a row offers:
   - **Allow extras** (Carry rows only, off by default): there is no maximum, so the item is never flagged as over. The count displays as `N+`.
   - **Allow any rank** (Retail only, hidden on Forever): every crafting-quality rank of the item counts toward the row. This needs a spike first: likely matching by item name among items that have a crafting quality, checked against the current Retail quality system.
+  - **Source ▸** (Carry rows) and **Action ▸** (every row): see Sources and actions.
+
+## Sources and actions (PRD #85)
+
+Each list row can say where the item comes from and what to do with any extra. They're part of the row, so a shared list shares them, and Make a copy copies them (the copy can then change them). Mission profiles only choose lists and hold neither.
+
+- **Source** (Carry rows): **Vendor**, **AH**, **Gather**, **Craft** on a named character, or none. On that character the row reads "Craft". On every other character it reads "Crafted on <name>". Characters are stored by character key and shown by name.
+- **Action** (every row): **Bank**, **Mail to <character>**, **Vendor**, **AH**, **Craft**, **Destroy**. No action means Bank, and Bank can also be picked outright. "Mail to <character>" acts as Bank on that character. Destroy is a label only: EDC never deletes items.
+- **Which row decides**: the source comes from the list that set the minimum, and the action from the list that set the maximum, with the usual tie order (Universal, the character list, then the modifiers).
+- **Own bank first**: when this character's bank covers the shortfall, Still need shows "(38 in bank ✓)", whatever the source.
+- **Crafted on another character**: Still need shows "Thrall · 2 in bank, 10 on hand", from Thrall's last bank and bag snapshots. Bags are shown apart from the bank and never counted as available. A character EDC hasn't seen since this feature counts zero.
+- **Forgotten characters**: a row naming one keeps the name, dimmed "(forgotten)", and acts as no source or Bank until another is picked.
+- The **pickers** ("Craft on ▸", "Mail to ▸") list every character EDC has seen on this client, alphabetically, the current one first as "Craft (me)" or "Bank (me)".
+- **In the editor**, a row shows a dim tag after its name only when something beyond the defaults is set: "Thrall", "Vendor", "AH", "Gather", "→ Shaman", "Sell", "Craft", "Destroy". The read-only Library view shows the same tags.
+
+## Errands at the bank, merchant and mailbox (PRD #85)
+
+- While the **bank**, a **merchant** or the **mailbox** is open, the Kit check shows errand buttons at the top, their text naming the job. Two jobs get two buttons.
+  - **Bank**: "Stash 6" deposits every extra whose action is Bank; "Take 12" withdraws shortfalls from this character's bank, splitting stacks for exact counts.
+  - **Merchant**: "Sell 4" sells Vendor-action extras (no confirmation, as buyback can undo it; items worth nothing are skipped). "Buy 8 · 2g 40s" buys Vendor-sourced shortfalls this merchant sells, less what's in this character's bank. Bundles are rounded up. If money runs short it buys what fits from the top. Rows set to Craft are never bought.
+  - **Mailbox**: "Attach for Thrall" fills the send form with Mail-action extras for that character, up to 12 per letter. The player presses Send.
+  - **Auction House**: no automation, only the glow.
+- Moves go one stack at a time, waiting for the server, with progress on the button ("Stashing… 3 / 6"). A run stops cleanly when combat starts, the window closes, the cursor holds something or the bags change, and the next click finishes it. A full bank or full bags does what fits: "Bank full · 2 left".
+- **Opening by itself**: opening one of those windows with a job there opens the Kit check if it's folded, the launcher button is on and "Open when something's short" is on. It skips the 10-minute quiet period and never opens in combat. With no job there, nothing opens.
+- The setting **"Errands at the bank, merchant and mailbox"** (on) turns the one-click buttons off. The glow stays either way.
+- **Glow**: while a window is open, the red outlines of the extras it handles pulse (Bank-action at the bank, Vendor at a merchant, Mail at the mailbox, AH at the Auction House), at the launcher's pace (about 2.4 s). At the bank, the stacks being taken pulse inside the default bank frame. Craft and Destroy extras never pulse.
+- Forever: each errand is a best guess with a glow-only fallback; `/edc probe errands` lists the container, merchant and mail APIs found.
+
+## Supply (PRD #85)
+
+- On a character that is the "Craft" source for something another character needs, the Kit check header shows a **Kit | Supply** switch, styled like the Base loadout's, with a gray count badge on Supply. Other characters see the Kit check unchanged.
+- An alt's **need** for an item is their shortfall, from their last saved lists, profile, ignores and bags, minus their own bank. A character not seen since this feature counts zero.
+- **Spare** = this character's bank plus bags, minus their own kit's need for the item. **Craft** = the alts' total need minus spare.
+- A Supply row reads "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8", then "→ Druid 4 · Paladin 3", each alt's age dimmed when it's over a day old.
+- Alt needs never make the launcher glow or open the Kit check, except at the mailbox: there, with something to attach, the Kit check opens on Supply with one "Attach for <alt>" button per alt.
+- Mail in transit isn't tracked. An alt's need clears when they next log in.
 
 ## Combining the active lists
 
@@ -100,7 +136,8 @@ For each item, across the Universal list, the character list and every list the 
 ## What counts as carried
 
 - Only the **bags, the reagent bag and what the character is wearing** count, so a fishing pole in hand still counts as carried. Worn items are equipment slots 1-19, plus Retail's profession tool and gear slots, one each. The ammo slot isn't read, because that ammo is already counted in the bags. Changing equipment rescans. With a worn item and a spare in the bags, the worn one is kept and the spare is the extra. The bank never counts toward a target.
-- **Bank hint**: EDC remembers this character's bank contents from the last time the bank was open and shows them as a hint, such as "(38 in bank)". Warband bank and alts' bags are out of scope.
+- **Bank hint**: EDC remembers this character's bank contents from the last time the bank was open and shows them as a hint, such as "(38 in bank)". Warband bank is out of scope.
+- **Every character's bags and bank** are remembered (bags on change and on logout, the bank on each visit) for Sources and Supply. They never count toward another character's target.
 
 ## Item states
 
@@ -131,7 +168,8 @@ For each item, across the Universal list, the character list and every list the 
   - Only while **Custom** is picked, a **Lists** dropdown with a count badge (gray at 0, gold at 1+) sits beside the picker. It lists this character's lists under category headings, with checkboxes that edit Custom, and ends with "New list…".
   - **Still need**: missing and short Carry items, as `have / need`, with the bank hint.
   - **Leave behind**: every item over its maximum, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras have no maximum, so they never appear here.
-  - Right-clicking a Still need or Leave behind row offers "Ignore on this character", on the list that decided it.
+  - Right-clicking a Still need or Leave behind row offers "Ignore on this character", on the list that decided it, plus "Source on <list> ▸" (Still need) or "Action on <list> ▸" (Leave behind). Changes apply at once and, on a shared list, for every character using it.
+  - Still need rows show their source and Leave behind rows their action, quietly, at the right.
   - A character from before the starter kit sees a one-time note under the items introducing the Universal list, with × to dismiss it for good.
   - **Ignoring N items**: a dim line under the items (or under Squared away), shown only while something is ignored on a list that counts right now (Universal, the character's own list, and the picked profile's lists). Ignores on lists the profile leaves off are kept but not counted. Clicking it shows or hides the ignored items, each with its list's name and an × that stops ignoring it.
 - **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". In an excluded place the window doesn't open by itself and the button doesn't glow; the button still appears. Exclusions are account-wide and can be removed in settings.
@@ -184,6 +222,7 @@ There is **one window with two views**. ✎ expands the Kit check in place into 
 | Bag outlines | On |
 | −/+ corner markers | On |
 | Sound when it opens by itself | Off |
+| Errands at the bank, merchant and mailbox (one-click buttons) | On |
 | Quote when moving out (per character; the only per-character setting) | On |
 | Minimap button | Shown |
 | Button and window: position remembered (they move together), scale set by dragging the window's bottom-right corner, lock (also stops resizing) | Unlocked, 100% |
