@@ -277,3 +277,25 @@ function RowRoutes.PickerCharacters(characters, currentKey)
     end
     return others
 end
+
+-- What a Still need row says about where to get the item, from Resolve's
+-- result: "Vendor", "AH", "Gather", "Craft", "Crafted on Thrall", or nil.
+function RowRoutes.SourceLabel(routes)
+    if routes.source == "craftedOn" then
+        return "Crafted on " .. tostring(routes.sourceName)
+    end
+    if routes.source ~= nil then
+        return RowRoutes.SOURCE_NAMES[routes.source]
+    end
+    return nil
+end
+
+-- What a Leave behind row says to do with the extra, from Resolve's
+-- result: "Bank", "Mail to Thrall", "Sell", "AH", "Craft" or "Destroy".
+function RowRoutes.ActionLabel(routes)
+    if routes.action == "mail" then
+        return "Mail to " .. tostring(routes.actionName)
+    end
+    return RowRoutes.ACTION_TAGS[routes.action] or RowRoutes.ACTION_NAMES[routes.action]
+        or RowRoutes.ACTION_NAMES.bank
+end

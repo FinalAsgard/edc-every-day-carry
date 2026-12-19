@@ -169,7 +169,8 @@ local function startInterface(database, characterKey, character)
         return type(environment.time) == "function" and environment.time() or 0
     end
     local function bankHint(itemID, shortfall)
-        return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, epoch())
+        return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, epoch()),
+            addon.BankSnapshot.Covers(bank, itemID, shortfall)
     end
     addon.bankWatcher = addon.BankWatcher.Create({
         environment = environment,

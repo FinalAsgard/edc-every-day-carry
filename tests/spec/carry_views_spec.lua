@@ -5,7 +5,7 @@ local addon = test.newAddon(
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
-    "Core/RowRoutes.lua",
+    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
     "Core/ListEditing.lua",
     "Core/DropResolution.lua",
     "Core/EditableList.lua",
@@ -79,7 +79,8 @@ local function newWorld(base, loaded, universal)
     local bank = {}
     local kitCheck = addon.KitCheck.Create({ environment = environment, state = state, itemInfo = itemInfo,
         bankHint = function(itemID, shortfall)
-            return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, 4600)
+            return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, 4600),
+                addon.BankSnapshot.Covers(bank, itemID, shortfall)
         end })
     local editor = addon.BaseEditor.Create({
         environment = environment,
@@ -1034,4 +1035,26 @@ test.test("a Base kit with only Universal items isn't called empty", function()
 
     local shown = texts(world)
     test.assertContains(shown, "Every item on your Base loadout is on target.")
+end)
+
+test.test("own bank first: when the bank covers the shortfall the row shows the bank, not the source", function()
+    local covered, short = carry(100, 20), carry(200, 5)
+    covered.source, short.source = "vendor", "vendor"
+    local world = newWorld({ covered, short })
+    world.window:Show()
+    local function routeOf(name)
+        local index
+        for index = 1, #world.kitCheck.rows do
+            local row = world.kitCheck.rows[index]
+            if row:IsVisible() and row.name.text == name then
+                return row.route:IsShown() and row.route.text or ""
+            end
+        end
+    end
+    test.assertEqual("Vendor", routeOf("Morning Glory Dew"), "bank never seen: the source shows")
+
+    addon.BankSnapshot.Record(world.bank, { [100] = 38, [200] = 2 }, 1000)
+    world.state:SetCounts({})
+    test.assertEqual("", routeOf("Morning Glory Dew"), "38 in bank covers the 20")
+    test.assertEqual("Vendor", routeOf("Major Healing Potion"), "2 in bank doesn't cover 5")
 end)

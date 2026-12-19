@@ -62,3 +62,10 @@ function BankSnapshot.AgeText(bank, now)
     end
     return "Bank seen " .. age
 end
+
+-- Whether the last-seen bank holds at least `shortfall` of the item (own
+-- bank first: the Kit check then shows the bank, not the source).
+function BankSnapshot.Covers(bank, itemID, shortfall)
+    local count = BankSnapshot.Count(bank, itemID)
+    return count ~= nil and count > 0 and count >= (shortfall or 0)
+end

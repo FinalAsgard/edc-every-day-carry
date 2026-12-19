@@ -4,7 +4,7 @@ local FakeFrames = require("tests.fake_frames")
 local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
-    "Core/RowRoutes.lua",
+    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
@@ -2138,4 +2138,120 @@ test.test("the read-only Library view shows the same tags", function()
     test.assertContains(text, "Major Healing Potion=Brin Hollowmere · Sell")
     test.assertContains(text, "Morning Glory Dew=")
     test.assertEqual(nil, string.find(text, "Morning Glory Dew=B", 1, true))
+end)
+
+-- A visible Kit check row's route text ("" when hidden).
+local function routeText(world, name)
+    local row = kitRow(world, name)
+    return row.route:IsShown() and row.route.text or ""
+end
+
+-- The labels of the Kit check's open row menu, in order.
+local function rowMenuLabels(world)
+    local labels = {}
+    local index
+    for index = 1, #world.kitCheck.rowMenu.items do
+        local item = world.kitCheck.rowMenu.items[index]
+        if item:IsVisible() then
+            table.insert(labels, item.label.text .. (item.check:IsShown() and "✓" or ""))
+        end
+    end
+    return table.concat(labels, ",")
+end
+
+local function chooseRowMenu(world, label)
+    local index
+    for index = 1, #world.kitCheck.rowMenu.items do
+        local item = world.kitCheck.rowMenu.items[index]
+        if item:IsVisible() and item.label.text == label then
+            click(item)
+            return
+        end
+    end
+    error("no row menu item " .. label)
+end
+
+test.test("Kit check rows show the source on Still need and the action on Leave behind", function()
+    local world = newWorld()
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    local mine, theirs, plain = carry(100, 5), carry(200, 5), carry(300, 1)
+    addon.RowRoutes.SetSource(mine, "craft", "aria", "Aria")
+    addon.RowRoutes.SetSource(theirs, "craft", "bryn", "Brin Hollowmere")
+    local sell = { itemID = 400, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(sell, "vendor")
+    local toMe = { itemID = 500, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(toMe, "mail", "aria", "Aria")
+    local toBryn = { itemID = 600, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(toBryn, "mail", "bryn", "Brin Hollowmere")
+    local banked = { itemID = 700, mode = "limit", count = 0 }
+    makeList(world, "Healer", "cat1", { mine, theirs, plain, sell, toMe, toBryn, banked }, true)
+    world.state:SetCounts({ [400] = 2, [500] = 2, [600] = 2, [700] = 2 })
+    world.window:Show()
+
+    test.assertEqual("Craft", routeText(world, "Morning Glory Dew"), "crafted here")
+    test.assertEqual("Crafted on Brin Hollowmere", routeText(world, "Major Healing Potion"))
+    test.assertEqual("", routeText(world, "Elixir of the Mongoose"), "no source, nothing shown")
+    test.assertEqual("Sell", routeText(world, "Thing 400"))
+    test.assertEqual("Bank", routeText(world, "Thing 500"), "Mail to me acts as Bank here")
+    test.assertEqual("Mail to Brin Hollowmere", routeText(world, "Thing 600"))
+    test.assertEqual("Bank", routeText(world, "Thing 700"), "no action reads Bank")
+
+    local bryn = addon.CarryState.Create({ base = {}, library = world.library, characterKey = "bryn",
+        nameOf = function() return "" end })
+    test.assertEqual("bank", bryn:Routes(toBryn).action, "and Mail to Bryn is Bank on Bryn")
+    test.assertEqual("craft", bryn:Routes(theirs).source, "and Craft on Bryn reads Craft there")
+end)
+
+test.test("right-clicking a Still need row changes the deciding list's source at once", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    world.window:Show()
+
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    test.assertEqual("Source on Healer ▸,Ignore on this character", rowMenuLabels(world))
+    chooseRowMenu(world, "Source on Healer ▸")
+    test.assertTrue(world.kitCheck.rowCatcher:IsShown(), "the submenu opens in place")
+    test.assertEqual("None✓,Vendor,AH,Gather,Craft on ▸", rowMenuLabels(world))
+    chooseRowMenu(world, "AH")
+
+    test.assertFalse(world.kitCheck.rowCatcher:IsShown())
+    test.assertEqual("ah", world.database.lists[healer].items[1].source)
+    test.assertEqual("AH", routeText(world, "Major Healing Potion"), "the row updates at once")
+end)
+
+test.test("right-clicking a Leave behind row changes the deciding list's action, for every character using it", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3", { { itemID = 300, mode = "limit", count = 0 } })
+    world.library:Link("aria", id)
+    addon.Profiles.SetChecked(world.library:Character("aria"), "custom", id, true)
+    world.state:SetCounts({ [300] = 4 })
+    world.window:Show()
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    test.assertEqual("Action on Molten Core ▸,Ignore on this character", rowMenuLabels(world))
+    chooseRowMenu(world, "Action on Molten Core ▸")
+    test.assertEqual("Bank✓,Mail to ▸,Vendor,AH,Craft,Destroy", rowMenuLabels(world))
+    chooseRowMenu(world, "Mail to ▸")
+    test.assertEqual("Bank (me),Brin Hollowmere", rowMenuLabels(world))
+    chooseRowMenu(world, "Brin Hollowmere")
+
+    local row = world.database.lists[id].items[1]
+    test.assertEqual("bryn", row.actionCharacter, "the shared list changed")
+    test.assertEqual("Mail to Brin Hollowmere", routeText(world, "Elixir of the Mongoose"))
+end)
+
+test.test("Universal and character list rows get the submenus too", function()
+    local world = newWorld({ carry(300, 1) })
+    table.insert(world.database.universalList, carry(100, 2))
+    world.window:Show()
+
+    click(kitRow(world, "Morning Glory Dew"), "RightButton")
+    chooseRowMenu(world, "Source on Universal ▸")
+    chooseRowMenu(world, "Gather")
+    test.assertEqual("gather", world.database.universalList[1].source)
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    chooseRowMenu(world, "Source on Base ▸")
+    chooseRowMenu(world, "Vendor")
+    test.assertEqual("vendor", world.database.characters.aria.characterList[1].source)
 end)

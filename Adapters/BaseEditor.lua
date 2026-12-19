@@ -1002,78 +1002,19 @@ function View:Entry(itemID)
     return index ~= nil and self:Entries()[index] or nil
 end
 
--- "Source ▸": None, Vendor, AH, Gather and "Craft on ▸", the current one
--- checked.
+-- "Source ▸" and "Action ▸": the same choices as the Kit check's.
 function View:SourceActions(itemID)
-    local RowRoutes = addon.RowRoutes
-    local current, currentKey = RowRoutes.Source(self:Entry(itemID))
-    local actions = {
-        { "None", function()
-            self:Target():SetSource(itemID, nil)
-        end, current == nil },
-    }
-    local index
-    for index = 1, #RowRoutes.SOURCES do
-        local kind = RowRoutes.SOURCES[index]
-        if kind ~= "craft" then
-            table.insert(actions, { RowRoutes.SOURCE_NAMES[kind], function()
-                self:Target():SetSource(itemID, kind)
-            end, current == kind })
-        end
-    end
     local _, _, characters = self.state:RouteCharacters()
-    if #characters > 0 then
-        table.insert(actions, { "Craft on ▸", nil, current == "craft", submenu = function()
-            return self:CharacterActions(characters, "Craft", current == "craft" and currentKey or nil,
-                function(character)
-                    self:Target():SetSource(itemID, "craft", character.key, character.name)
-                end)
-        end })
-    end
-    return actions
+    return addon.RouteMenus.Source(self:Entry(itemID), characters, function(kind, key, name)
+        self:Target():SetSource(itemID, kind, key, name)
+    end)
 end
 
--- "Action ▸": Bank (also what no action means), "Mail to ▸", Vendor, AH,
--- Craft and Destroy, the current one checked.
 function View:ActionActions(itemID)
-    local RowRoutes = addon.RowRoutes
-    local current, currentKey = RowRoutes.Action(self:Entry(itemID))
-    local actions = {}
     local _, _, characters = self.state:RouteCharacters()
-    local index
-    for index = 1, #RowRoutes.ACTIONS do
-        local kind = RowRoutes.ACTIONS[index]
-        if kind == "mail" then
-            if #characters > 0 then
-                table.insert(actions, { "Mail to ▸", nil, current == "mail", submenu = function()
-                    return self:CharacterActions(characters, "Bank", current == "mail" and currentKey or nil,
-                        function(character)
-                            self:Target():SetAction(itemID, "mail", character.key, character.name)
-                        end)
-                end })
-            end
-        else
-            table.insert(actions, { RowRoutes.ACTION_NAMES[kind], function()
-                self:Target():SetAction(itemID, kind)
-            end, current == kind })
-        end
-    end
-    return actions
-end
-
--- A character picker: this character first as "<selfLabel> (me)", then the
--- rest by name; `checkedKey` checked.
-function View:CharacterActions(characters, selfLabel, checkedKey, choose)
-    local actions = {}
-    local index
-    for index = 1, #characters do
-        local character = characters[index]
-        local label = character.current and (selfLabel .. " (me)") or character.name
-        table.insert(actions, { label, function()
-            choose(character)
-        end, character.key == checkedKey })
-    end
-    return actions
+    return addon.RouteMenus.Action(self:Entry(itemID), characters, function(kind, key, name)
+        self:Target():SetAction(itemID, kind, key, name)
+    end)
 end
 
 function View:OpenMenu(row)

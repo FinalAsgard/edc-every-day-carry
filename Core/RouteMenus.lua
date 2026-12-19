@@ -1,0 +1,81 @@
+local _, addon = ...
+
+-- The "Source ▸" and "Action ▸" submenus, shared by the list editor and the
+-- Kit check so both offer the same choices. Each returns menu actions in
+-- the views' shape: { label, action, checked }, with `submenu` (function ->
+-- actions) on a choice that opens another level ("Craft on ▸").
+local RowRoutes = addon.RowRoutes
+
+local RouteMenus = {}
+addon.RouteMenus = RouteMenus
+
+-- A character picker: this character first as "<selfLabel> (me)", then the
+-- rest by name; `checkedKey` checked. choose(character) picks one.
+function RouteMenus.Characters(characters, selfLabel, checkedKey, choose)
+    local actions = {}
+    local index
+    for index = 1, #characters do
+        local character = characters[index]
+        local label = character.current and (selfLabel .. " (me)") or character.name
+        table.insert(actions, { label, function()
+            choose(character)
+        end, character.key == checkedKey })
+    end
+    return actions
+end
+
+-- None, Vendor, AH, Gather and "Craft on ▸", the row's current one checked.
+-- characters: RowRoutes.PickerCharacters' list. set(kind, key, name)
+-- changes the row (kind nil clears it).
+function RouteMenus.Source(entry, characters, set)
+    local current, currentKey = RowRoutes.Source(entry)
+    local actions = {
+        { "None", function()
+            set(nil)
+        end, current == nil },
+    }
+    local index
+    for index = 1, #RowRoutes.SOURCES do
+        local kind = RowRoutes.SOURCES[index]
+        if kind ~= "craft" then
+            table.insert(actions, { RowRoutes.SOURCE_NAMES[kind], function()
+                set(kind)
+            end, current == kind })
+        end
+    end
+    if #characters > 0 then
+        table.insert(actions, { "Craft on ▸", nil, current == "craft", submenu = function()
+            return RouteMenus.Characters(characters, "Craft", current == "craft" and currentKey or nil,
+                function(character)
+                    set("craft", character.key, character.name)
+                end)
+        end })
+    end
+    return actions
+end
+
+-- Bank (also what no action means), "Mail to ▸", Vendor, AH, Craft and
+-- Destroy, the row's current one checked.
+function RouteMenus.Action(entry, characters, set)
+    local current, currentKey = RowRoutes.Action(entry)
+    local actions = {}
+    local index
+    for index = 1, #RowRoutes.ACTIONS do
+        local kind = RowRoutes.ACTIONS[index]
+        if kind == "mail" then
+            if #characters > 0 then
+                table.insert(actions, { "Mail to ▸", nil, current == "mail", submenu = function()
+                    return RouteMenus.Characters(characters, "Bank", current == "mail" and currentKey or nil,
+                        function(character)
+                            set("mail", character.key, character.name)
+                        end)
+                end })
+            end
+        else
+            table.insert(actions, { RowRoutes.ACTION_NAMES[kind], function()
+                set(kind)
+            end, current == kind })
+        end
+    end
+    return actions
+end

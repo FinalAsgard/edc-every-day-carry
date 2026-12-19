@@ -32,6 +32,7 @@ local KitCheck = {
     IGNORED_LINE = 26,
     IGNORED_ROW = 28,
     IGNORE = "Ignore on this character",
+    ROW_MENU_WIDTH = 230,
     UNIVERSAL_NOTE = "New: a Universal list that every character shares, always on. It's on the Base loadout page.",
     NOTE_HEIGHT = 52,
     MOVING_OUT = "Moving out",
@@ -692,6 +693,12 @@ function View:Row(index)
     row.source:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
     row.count = Theme.Text(row, "", "regular", 13, "label")
     row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+    -- Under the count, quietly: where to get it (Still need) or what to do
+    -- with the extra (Leave behind).
+    row.route = Theme.Text(row, "", "regular", 11, "label")
+    row.route:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -10, 7)
+    row.route:SetJustifyH("RIGHT")
+    row.route:Hide()
     -- "(8 in bank)" after the source; hovering it shows the bank's age.
     local bank = self:CreateFrame("Button", row)
     bank:SetHeight(14)
@@ -764,9 +771,31 @@ function View:Section(heading, title, items, countText, y, rowIndex)
         row.name:SetText(name)
         row.source:SetText(item.source or "")
         row.count:SetText(countText(item))
-        local hint, age
+        local hint, age, covered
         if self.bankHint ~= nil and item.need ~= nil then
-            hint, age = self.bankHint(item.itemID, item.need - (item.have or 0))
+            hint, age, covered = self.bankHint(item.itemID, item.need - (item.have or 0))
+        end
+        row.section = item.need ~= nil and "need" or "leave"
+        row.entry = item.entry
+        row.listName = item.source
+        -- Own bank first: when it covers the shortfall, the bank hint says
+        -- so and the source steps aside.
+        local route
+        local routes = self.state:Routes(item.entry)
+        if row.section == "leave" then
+            route = addon.RowRoutes.ActionLabel(routes)
+        elseif not covered then
+            route = addon.RowRoutes.SourceLabel(routes)
+        end
+        row.count:ClearAllPoints()
+        if route ~= nil then
+            row.route:SetText(route)
+            row.route:Show()
+            row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
+        else
+            row.route:SetText("")
+            row.route:Hide()
+            row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
         end
         if hint ~= nil then
             row.bank.text:SetText(hint)
@@ -820,6 +849,7 @@ function View:Refresh()
         for index = rowIndex, #self.rows do
             self.rows[index].itemID = nil
             self.rows[index].sourceId = nil
+            self.rows[index].entry = nil
             self.rows[index]:Hide()
         end
         local view = math.min(y, KitCheck.MAX_HEIGHT)
@@ -896,50 +926,133 @@ function View:ItemsHeight()
     return KitCheck.CHIPS_HEIGHT + 12 + self.contentHeight + 6
 end
 
--- The row menu: "Ignore on this character", on the row's deciding list.
-function View:OpenRowMenu(row)
-    if row.itemID == nil or row.sourceId == nil or not self.state:CanIgnore(row.sourceId) then
-        return false
+-- The row menu, on the row's deciding list: "Source on <list> ▸" (Still
+-- need) or "Action on <list> ▸" (Leave behind), then "Ignore on this
+-- character". The submenus are the editor's; changes apply at once, and on
+-- a shared list for every character using it.
+function View:RowMenuActions(row)
+    local actions = {}
+    local listId, itemID = row.sourceId, row.itemID
+    local editor = self.state:EditorFor(listId)
+    if editor ~= nil and row.entry ~= nil then
+        local _, _, characters = self.state:RouteCharacters()
+        local listName = row.listName or ""
+        if row.section == "need" then
+            table.insert(actions, { "Source on " .. listName .. " ▸", nil, submenu = function()
+                return addon.RouteMenus.Source(row.entry, characters, function(kind, key, name)
+                    editor:SetSource(itemID, kind, key, name)
+                end)
+            end })
+        else
+            table.insert(actions, { "Action on " .. listName .. " ▸", nil, submenu = function()
+                return addon.RouteMenus.Action(row.entry, characters, function(kind, key, name)
+                    editor:SetAction(itemID, kind, key, name)
+                end)
+            end })
+        end
     end
-    if self.rowMenu == nil then
-        local catcher = self:CreateFrame("Button", self.environment.UIParent)
-        catcher:SetAllPoints(self.environment.UIParent)
-        catcher:SetFrameStrata("FULLSCREEN_DIALOG")
-        catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        catcher:SetScript("OnClick", function()
+    if listId ~= nil and self.state:CanIgnore(listId) then
+        table.insert(actions, { KitCheck.IGNORE, function()
+            self.state:Ignore(listId, itemID)
+        end, ignore = true })
+    end
+    return actions
+end
+
+function View:BuildRowMenu()
+    local catcher = self:CreateFrame("Button", self.environment.UIParent)
+    catcher:SetAllPoints(self.environment.UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:CloseRowMenu()
+    end)
+    catcher:Hide()
+    local menu = self:CreateFrame("Frame", catcher)
+    menu:SetSize(KitCheck.ROW_MENU_WIDTH, KitCheck.MENU_ROW + 8)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:EnableMouse(true)
+    menu:EnableKeyboard(true)
+    menu:SetScript("OnKeyDown", function(_, key)
+        if key == "ESCAPE" then
             self:CloseRowMenu()
-        end)
-        catcher:Hide()
-        local menu = self:CreateFrame("Frame", catcher)
-        menu:SetSize(200, KitCheck.MENU_ROW + 8)
-        menu:SetFrameStrata("FULLSCREEN_DIALOG")
-        menu:EnableMouse(true)
-        menu:EnableKeyboard(true)
-        menu:SetScript("OnKeyDown", function(_, key)
-            if key == "ESCAPE" then
-                self:CloseRowMenu()
-            end
-        end)
-        Theme.Fill(menu, "menu")
-        Theme.Border(menu, "iconEdge")
-        local item = self:MenuButton(menu)
+        end
+    end)
+    Theme.Fill(menu, "menu")
+    Theme.Border(menu, "iconEdge")
+    menu.items = {}
+    self.rowMenu, self.rowCatcher = menu, catcher
+end
+
+function View:RowMenuItem(index)
+    local menu = self.rowMenu
+    local item = menu.items[index]
+    if item == nil then
+        item = self:MenuButton(menu)
         item.box:Hide()
         item.label:ClearAllPoints()
         item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
-        item.label:SetText(KitCheck.IGNORE)
-        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4)
+        item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "text")
+        item.check:SetSize(12, 12)
+        item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (index - 1) * KitCheck.MENU_ROW)
         item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
         item:SetScript("OnClick", function()
-            local target = self.rowMenu.target
+            -- A submenu opens in the same panel, where it is.
+            if item.submenu ~= nil then
+                self:FillRowMenu(item.submenu())
+                return
+            end
+            local action = item.action
             self:CloseRowMenu()
-            if target ~= nil then
-                self.state:Ignore(target.listId, target.itemID)
+            if action ~= nil then
+                action()
             end
         end)
-        menu.ignore = item
-        self.rowMenu, self.rowCatcher = menu, catcher
+        menu.items[index] = item
     end
-    self.rowMenu.target = { listId = row.sourceId, itemID = row.itemID }
+    return item
+end
+
+function View:FillRowMenu(actions)
+    local menu = self.rowMenu
+    menu.ignore = nil
+    local index
+    for index = 1, #actions do
+        local item = self:RowMenuItem(index)
+        item.label:SetText(actions[index][1])
+        item.action = actions[index][2]
+        item.submenu = actions[index].submenu
+        if actions[index][3] == true then
+            item.check:Show()
+        else
+            item.check:Hide()
+        end
+        if actions[index].ignore then
+            menu.ignore = item
+        end
+        item:Show()
+    end
+    for index = #actions + 1, #menu.items do
+        menu.items[index].action = nil
+        menu.items[index].submenu = nil
+        menu.items[index]:Hide()
+    end
+    menu:SetHeight(#actions * KitCheck.MENU_ROW + 8)
+end
+
+function View:OpenRowMenu(row)
+    if row.itemID == nil then
+        return false
+    end
+    local actions = self:RowMenuActions(row)
+    if #actions == 0 then
+        return false
+    end
+    if self.rowMenu == nil then
+        self:BuildRowMenu()
+    end
+    self:FillRowMenu(actions)
     self.rowMenu:ClearAllPoints()
     self.rowMenu:SetPoint("TOPRIGHT", row, "BOTTOMRIGHT", 0, -2)
     self.rowCatcher:Show()
@@ -949,7 +1062,6 @@ end
 function View:CloseRowMenu()
     if self.rowCatcher ~= nil then
         self.rowCatcher:Hide()
-        self.rowMenu.target = nil
     end
 end
 

@@ -523,6 +523,27 @@ function State:RouteCharacters()
     return key, names, addon.RowRoutes.PickerCharacters(characters, key)
 end
 
+-- The editor (EditableList) for a list by its source id: Universal, the
+-- character list, or a linked library list. Nil for anything else.
+function State:EditorFor(listId)
+    if listId == Ignores.UNIVERSAL then
+        return self.universalList
+    end
+    if listId == Ignores.CHARACTER then
+        return self.baseList
+    end
+    if listId == nil then
+        return nil
+    end
+    return self:ListEditor(listId)
+end
+
+-- What a Kit check row's deciding entry means here (RowRoutes.Resolve).
+function State:Routes(entry)
+    local key, names = self:RouteCharacters()
+    return addon.RowRoutes.Resolve(entry, key, names)
+end
+
 -- The dim tag for a row of a list ("Thrall · Sell"), or nil on the
 -- defaults; and true when it names a forgotten character.
 function State:RouteTag(entry)
