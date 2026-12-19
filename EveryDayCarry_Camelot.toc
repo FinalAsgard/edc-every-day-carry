@@ -36,6 +36,7 @@ Core/ActiveRequirements.lua
 Core/CarryState.lua
 Core/LauncherState.lua
 Core/AutoOpenPolicy.lua
+Core/PlaceJobs.lua
 Core/Exclusions.lua
 Core/StarterKit.lua
 Core/OutlineAllocation.lua
@@ -62,6 +63,7 @@ Adapters/CharacterSettings.lua
 Adapters/ExclusionSettings.lua
 Adapters/EdcWindow.lua
 Adapters/LauncherButton.lua
+Adapters/PlaceWatcher.lua
 Adapters/BagOverlay.lua
 Adapters/TooltipHook.lua
 Adapters/BankWatcher.lua

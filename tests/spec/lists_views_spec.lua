@@ -17,6 +17,7 @@ local addon = test.newAddon(
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
     "Core/Exclusions.lua",
+    "Core/PlaceJobs.lua",
     "Core/BankSnapshot.lua",
     "Core/CharacterSnapshot.lua",
     "Adapters/Theme.lua",
@@ -2288,4 +2289,32 @@ test.test("on the Kit check a forgotten character keeps its name, dimmed, and ac
     test.assertEqual(nil, world.state:Routes(short).source, "no source")
     test.assertEqual("Bank · Gone Away (forgotten)", routeText(world, "Elixir of the Mongoose"))
     test.assertEqual("bank", world.state:Routes(extra).action, "acts as Bank")
+end)
+
+test.test("the state's jobs and pulse set use each row's resolved routes", function()
+    local world = newWorld()
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    local toMe = { itemID = 100, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(toMe, "mail", "aria", "Aria")
+    local toBryn = { itemID = 200, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(toBryn, "mail", "bryn", "Brin Hollowmere")
+    local buy = carry(300, 5)
+    addon.RowRoutes.SetSource(buy, "vendor")
+    makeList(world, "Healer", "cat1", { toMe, toBryn, buy }, true)
+    world.state:SetCounts({ [100] = 1, [200] = 1, [300] = 1 })
+
+    local atBank = world.state:PulseItems("bank")
+    test.assertTrue(atBank[100], "Mail to me pulses at the bank")
+    test.assertEqual(nil, atBank[200])
+    test.assertTrue(world.state:PulseItems("mailbox")[200])
+
+    local jobs = world.state:Jobs(function(itemID)
+        return itemID == 300 and 2 or nil
+    end)
+    test.assertEqual(1, #jobs.stillNeed)
+    test.assertEqual(4, jobs.stillNeed[1].shortfall)
+    test.assertEqual("vendor", jobs.stillNeed[1].source)
+    test.assertEqual(2, jobs.stillNeed[1].inBank)
+    test.assertTrue(addon.PlaceJobs.HasJob("bank", jobs))
+    test.assertTrue(addon.PlaceJobs.HasJob("mailbox", jobs))
 end)

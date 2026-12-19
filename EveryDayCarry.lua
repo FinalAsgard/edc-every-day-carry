@@ -312,12 +312,17 @@ local function startInterface(database, characterKey, character)
     })
     addon.window = window
     scanner:Start()
+    -- Which town window is open: the bank, a merchant, the mailbox or the
+    -- Auction House (glow, and opening by itself where there's a job).
+    local places = addon.PlaceWatcher.Create(environment)
+    addon.placeWatcher = places
     -- Outlines and corner markers on the default bags.
     addon.bagOverlay = addon.BagOverlay.Create({
         environment = environment,
         settings = settings,
         state = carry,
         scanner = scanner,
+        places = places,
         active = function()
             if addon.launcher ~= nil then
                 return addon.launcher:IsPresent()
@@ -348,6 +353,19 @@ local function startInterface(database, characterKey, character)
         addon.bagOverlay:Schedule()
     end)
     addon.launcher:Start()
+    places:OnChange(function(place)
+        if place == nil then
+            return
+        end
+        local jobs = carry:Jobs(function(itemID)
+            return addon.BankSnapshot.Count(bank, itemID)
+        end)
+        jobs.sells = function(itemID)
+            return places:Sells(itemID)
+        end
+        addon.launcher:TryPlaceOpen(addon.PlaceJobs.HasJob(place, jobs))
+    end)
+    places:Start()
     addon.addonOptions = addon.AddonOptions.Create({ environment = environment, open = openSettings })
     addon.addonOptions:Register()
 end
