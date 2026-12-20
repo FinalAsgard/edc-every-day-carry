@@ -744,7 +744,7 @@ test.test("Attach for another character waits while the letter holds someone els
     errands:Start("attach:thrall")
     api:RunTimers()
     test.assertEqual("Thrall", api.recipient)
-    test.assertEqual("Attach for Brin · send the open letter first*", labels(errands))
+    test.assertEqual("Attach for Brin · the open letter is for someone else*", labels(errands))
     test.assertFalse(errands:Start("attach:brin"), "Thrall's letter keeps only Thrall's items")
     test.assertEqual("Thrall", api.recipient)
 end)
@@ -1008,4 +1008,40 @@ test.test("outgoing errands get floors: the live total less what the run moves s
         table.insert(floors, world.runner.moves[index].floor)
     end
     test.assertEqual(4, floors[#floors], "the last move leaves the 4 the kit keeps")
+end)
+
+test.test("Attach never readdresses a letter the player started for someone else, even an empty one", function()
+    local api, errands = mailWorld({
+        { itemID = 1, extra = 2, action = "mail", recipient = "thrall", recipientName = "Thrall-Realm" },
+    })
+    api.sides.bags["0:1"] = { itemID = 1, count = 2 }
+    api.recipient = "Brin"
+    test.assertFalse(errands:Start("attach:thrall"))
+    test.assertEqual("Brin", api.recipient)
+    test.assertEqual("Attach for Thrall · the open letter is for someone else*", labels(errands))
+end)
+
+test.test("Attach leaves the address alone when the run can't start (cursor busy)", function()
+    local api, errands = mailWorld({
+        { itemID = 1, extra = 2, action = "mail", recipient = "thrall", recipientName = "Thrall-Realm" },
+    })
+    api.sides.bags["0:1"] = { itemID = 1, count = 2 }
+    api.recipient = ""
+    api.cursor = true
+    test.assertFalse(errands:Start("attach:thrall"))
+    test.assertEqual("", api.recipient)
+end)
+
+test.test("the delayed sale of a split stack stops if the kit's part left the bags meanwhile", function()
+    local api = fakeApi()
+    api.sides.bags["0:1"] = { itemID = 1, count = 20 }
+    api.selling = true
+    local runner = newRunner(api, "merchant")
+    runner:Run("sell", "merchant", "sell",
+        { { itemID = 1, bag = 0, slot = 1, count = 10, split = true, stackCount = 20, floor = 10 } }, 10)
+    table.remove(api.timers, 1)()
+    api.sides.bags["0:1"] = nil
+    api:RunTimers()
+    test.assertEqual("bags changed", runner:State().reason)
+    test.assertEqual(10, api:CountItem(1), "the split-off 10 stay")
 end)

@@ -237,8 +237,12 @@ function Runner:CheckSell(move)
             self:Finish("stopped", reason)
             return
         end
+        -- And the bags still hold what the kit keeps beside it (floor): the
+        -- player may have sold or moved the rest during the wait.
         local itemID, count = self.api:Read(pending.bag, pending.slot)
-        if itemID ~= move.itemID or count ~= move.count then
+        if itemID ~= move.itemID or count ~= move.count
+            or (move.floor ~= nil and self.api:CountItem(move.itemID) - move.count < move.floor)
+        then
             self:Finish("stopped", "bags changed")
             return
         end

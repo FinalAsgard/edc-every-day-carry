@@ -299,14 +299,17 @@ function Controller:Buttons()
     return buttons
 end
 
--- Whether the letter being written already holds items for someone other
--- than `name`: then Attach for `name` waits until it's sent or cleared, so
--- one letter never mixes two characters' items.
+-- Whether the letter being written belongs to someone other than `name`:
+-- it holds items, or the player has typed another name (a letter they
+-- started themselves). Then Attach for `name` waits until it's sent or
+-- cleared, so EDC never readdresses a letter or mixes two characters'
+-- items.
 function Controller:LetterBelongsElsewhere(name)
-    local started = self.api:FreeAttachments() < self.api:Attachments()
+    local typed = self.api:Recipient()
+    local started = self.api:FreeAttachments() < self.api:Attachments() or (typed ~= nil and typed ~= "")
     -- Both sides the same way: "Thrall-Realm" typed on Thrall's realm is
     -- "Thrall".
-    return started and ErrandPlan.Recipient(self.api:Recipient(), self.state.characterName) ~= name
+    return started and ErrandPlan.Recipient(typed, self.state.characterName) ~= name
 end
 
 -- One "Attach for <name>" per recipient with Mail extras waiting; job
@@ -323,7 +326,7 @@ function Controller:MailButtons(letters, run)
         if mine and run.status == "running" then
             label = ErrandPlan.Progress("attach", run.done, run.total)
         elseif self:LetterBelongsElsewhere(ErrandPlan.Recipient(letter.name, self.state.characterName)) then
-            label = ErrandPlan.AttachLabel(letter) .. " · send the open letter first"
+            label = ErrandPlan.AttachLabel(letter) .. " · the open letter is for someone else"
         elseif #letter.moves == 0 or (mine and run.status == "full") then
             label = ErrandPlan.Full("attach", letter.count + letter.left)
         else
@@ -349,6 +352,10 @@ function Controller:StartMail(recipient)
         local letter = letters[index]
         local name = ErrandPlan.Recipient(letter.name, self.state.characterName)
         if letter.recipient == recipient and #letter.moves > 0 and not self:LetterBelongsElsewhere(name) then
+            -- The address changes only when the run can start at once.
+            if self.api:InCombat() or self.api:CursorHasItem() then
+                return false
+            end
             self.api:SetRecipient(name)
             return self.runner:Run("attach", "mailbox", "mail", self:Floors(letter.moves), letter.count, recipient)
         end
