@@ -226,6 +226,53 @@ function Controller:CreditLetter(supply)
     return rows
 end
 
+-- The most each item's bag total may be before each incoming move
+-- (move.ceiling): the live total plus what this run has brought in before
+-- it. More means the shortfall was covered some other way.
+function Controller:Ceilings(moves)
+    local live = {}
+    local slots = self.api:Slots("bags")
+    local index
+    for index = 1, #slots do
+        live[slots[index].itemID] = (live[slots[index].itemID] or 0) + (slots[index].count or 0)
+    end
+    local moved = {}
+    for index = 1, #moves do
+        local move = moves[index]
+        move.ceiling = (live[move.itemID] or 0) + (moved[move.itemID] or 0)
+        moved[move.itemID] = (moved[move.itemID] or 0) + move.count
+    end
+    return moves
+end
+
+-- A guard for a run over `moves` (ErrandRunner): stops it with "kit
+-- changed" when the kit's minimum or maximum for any of their items
+-- changes (another Mission profile picked, a list edited).
+function Controller:KitGuard(moves)
+    local function signature()
+        local requirements = self.state.Requirements ~= nil and self.state:Requirements() or {}
+        local parts, seen = {}, {}
+        local index
+        for index = 1, #moves do
+            local itemID = moves[index].itemID
+            if not seen[itemID] then
+                seen[itemID] = true
+                local requirement = requirements[itemID]
+                table.insert(parts, itemID .. "=" .. tostring(requirement ~= nil and requirement.min or "-") .. "/"
+                    .. tostring(requirement ~= nil and requirement.max or "-"))
+            end
+        end
+        return table.concat(parts, ",")
+    end
+    local planned = signature()
+    return function()
+        if signature() ~= planned then
+            return "kit changed"
+        end
+        return nil
+    end
+end
+
 -- The least each item's bag total may fall to before each outgoing move
 -- (move.floor): the live total less what this run moves up to and
 -- including it. A drop in any stack since planning stops the run before
@@ -309,7 +356,9 @@ function Controller:LetterBelongsElsewhere(name)
     local started = self.api:FreeAttachments() < self.api:Attachments() or (typed ~= nil and typed ~= "")
     -- Both sides the same way: "Thrall-Realm" typed on Thrall's realm is
     -- "Thrall".
-    return started and ErrandPlan.Recipient(typed, self.state.characterName) ~= name
+    -- Names compare without case: "thrall" typed is Thrall.
+    return started and string.lower(ErrandPlan.Recipient(typed, self.state.characterName) or "")
+        ~= string.lower(name or "")
 end
 
 -- One "Attach for <name>" per recipient with Mail extras waiting; job
@@ -357,7 +406,8 @@ function Controller:StartMail(recipient)
                 return false
             end
             self.api:SetRecipient(name)
-            return self.runner:Run("attach", "mailbox", "mail", self:Floors(letter.moves), letter.count, recipient)
+            local moves = self:Floors(letter.moves)
+            return self.runner:Run("attach", "mailbox", "mail", moves, letter.count, recipient, self:KitGuard(moves))
         end
     end
     return false
@@ -388,8 +438,11 @@ function Controller:Start(job)
     local moves = plan[job].moves
     if Errands.OUTGOING[job] then
         moves = self:Floors(moves)
+    else
+        moves = self:Ceilings(moves)
     end
-    return self.runner:Run(job, self.places:Place(), Errands.DESTINATIONS[job], moves, plan[job].count)
+    return self.runner:Run(job, self.places:Place(), Errands.DESTINATIONS[job], moves, plan[job].count, nil,
+        self:KitGuard(moves))
 end
 
 -- `/edc probe errands`: the calls found and the last run.

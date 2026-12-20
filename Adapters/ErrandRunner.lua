@@ -75,11 +75,13 @@ end
 -- split stacks go. Returns false when a run is already going.
 -- destination "mail": each stack goes to the open letter (target: the
 -- recipient's key, kept in the state; the caller fills the name first).
-function Runner:Run(job, place, destination, moves, total, target)
+-- guard (optional): function -> a reason to stop, or nil; checked before
+-- every move (the kit changed since the plan, say).
+function Runner:Run(job, place, destination, moves, total, target, guard)
     if self:IsRunning() then
         return false
     end
-    self.moves, self.destination = moves, destination
+    self.moves, self.destination, self.guard = moves, destination, guard
     self.state = { job = job, place = place, status = "running", done = 0, total = total, index = 1,
         target = target, session = self.session ~= nil and self.session() or nil }
     self:Changed()
@@ -105,6 +107,9 @@ function Runner:StopReason()
     end
     if self.api:CursorHasItem() then
         return "cursor"
+    end
+    if self.guard ~= nil then
+        return self.guard()
     end
     return nil
 end
@@ -138,6 +143,13 @@ function Runner:Step()
         return
     end
     self.pendingSell = nil
+    -- Incoming (Take, Buy): the bags must not already hold more than the
+    -- plan expected before this move (ceiling); an earlier move or the
+    -- player may have covered the shortfall.
+    if move.ceiling ~= nil and self.api:CountItem(move.itemID) > move.ceiling then
+        self:Finish("stopped", "bags changed")
+        return
+    end
     if move.buy then
         -- A purchase: only while that merchant slot still offers the
         -- planned item at the planned price; counted in the bags once the

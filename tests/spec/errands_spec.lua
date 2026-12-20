@@ -1045,3 +1045,46 @@ test.test("the delayed sale of a split stack stops if the kit's part left the ba
     test.assertEqual("bags changed", runner:State().reason)
     test.assertEqual(10, api:CountItem(1), "the split-off 10 stay")
 end)
+
+test.test("a letter typed in lower case to the same character counts as theirs", function()
+    local api, errands = mailWorld({
+        { itemID = 1, extra = 2, action = "mail", recipient = "thrall", recipientName = "Thrall-Realm" },
+    })
+    api.sides.bags["0:1"] = { itemID = 1, count = 2 }
+    api.recipient = "thrall"
+    test.assertFalse(errands:LetterBelongsElsewhere("Thrall"))
+    test.assertEqual("Attach for Thrall*", labels(errands))
+end)
+
+test.test("an incoming move stops when the bags already hold more than the plan expected", function()
+    local api = fakeApi()
+    api.sides.bank["-1:1"] = { itemID = 1, count = 5 }
+    api.sides.bags["0:1"] = { itemID = 1, count = 3 }
+    local runner = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 5, split = false, ceiling = 0 } }, 5)
+    test.assertEqual("bags changed", runner:State().reason)
+    test.assertEqual(5, api.sides.bank["-1:1"].count, "nothing taken")
+end)
+
+test.test("a run stops when the kit changes under it (another Mission profile picked)", function()
+    local world = errandWorld({ limitRow(1, 4, "bank") })
+    world.api.sides.bags["0:1"] = { itemID = 1, count = 5 }
+    world.api.sides.bags["0:2"] = { itemID = 1, count = 5 }
+    world.state:SetCounts({ [1] = 10 })
+    world.places:Set("bank")
+    world.errands:Start("stash")
+    local requirements = world.state:Requirements()
+    local original = world.state.Requirements
+    function world.state:Requirements()
+        local changed = {}
+        local key, value
+        for key, value in pairs(requirements) do
+            changed[key] = value
+        end
+        changed[1] = { itemID = 1, min = 10, max = 10 }
+        return changed
+    end
+    world.api:RunTimers()
+    world.state.Requirements = original
+    test.assertEqual("kit changed", world.runner:State().reason)
+end)
