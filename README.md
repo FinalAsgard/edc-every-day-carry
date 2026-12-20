@@ -17,7 +17,7 @@ See [docs/design.md](docs/design.md) for the full design.
 | `/edc` | Opens or closes the EDC window. `/everydaycarry` works too, in case another add-on has taken `/edc`. |
 | `/edc settings` | Opens the window on its Settings page. |
 | `/edc help` | Lists the commands and shows the version. |
-| `/edc probe` | For testing: read-only reports on what the game client offers (`/edc probe client`, `bags`, `bank`, `rest`, `auras`, …). Not listed in help. |
+| `/edc probe` | For testing: read-only reports on what the game client offers (`/edc probe client`, `bags`, `bank`, `rest`, `auras`, `errands`, …). Not listed in help. |
 | `/edcdev resetkit` | Dev build only: shows what the starter kit set up; `/edcdev resetkit confirm` deletes the starter lists and profiles and sets the kit up again on this character. |
 
 The minimap button opens and closes the window (left-click) or opens Settings (right-click). Every setting lives on the window's Settings page; the game's AddOns options only hold a button that opens it.
@@ -101,6 +101,29 @@ The compact window compares your bags, reagent bag and worn gear (never the bank
 - **Still need**: missing and short items, as "have / need", missing first.
 - **Leave behind**: anything you carry too much of, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras never land here.
 - **Squared away** when both are empty.
+
+### Sources, actions and errands
+
+Each list row can say where an item comes from and what to do with any extra:
+
+- **Source** (Carry rows, right-click ▸ Source): Vendor, AH, Gather or **Craft** on a character. On every other character the row reads "Crafted on <name>", with that character's last-seen bank and bags: "Thrall · 2 in bank, 10 on hand".
+- **Action** (every row, right-click ▸ Action): Bank (the default), **Mail to <character>**, Vendor, AH, Craft or Destroy (a label only: EDC never deletes anything).
+- The Kit check shows each row's source on Still need and its action on Leave behind; right-click a row there to change them on the list that decided it. When your own bank covers a shortfall it says so instead.
+- **The right place glows**: with the bank, a merchant, the mailbox or the Auction House open, the red outlines of the extras that belong there pulse, and the Kit check opens by itself when there's a job there.
+- **One-click errands** at the top of the Kit check, one stack at a time with progress on the button:
+  - Bank: **Stash N** (Bank-action extras) and **Take N** (what you're short of, from this character's bank, split to exact counts).
+  - Merchant: **Sell N** (Vendor-action extras; items worth nothing are skipped) and **Buy N · cost** (Vendor-sourced shortfalls this merchant sells, less your bank, in whole bundles; short on gold it buys what fits from the top).
+  - Mailbox: **Attach for <name>** per character, up to 12 stacks a letter. You press Send.
+  - A run stops if combat starts, the window closes, the cursor holds something or your bags change; click again to finish. A full bank or full bags says "Bank full · 2 left".
+- Turn the buttons off with **Errands at the bank, merchant and mailbox** in Settings; the glow stays. Where a client lacks the calls an errand needs, there's only the glow (`/edc probe errands` shows what was found).
+
+### Supply
+
+On a character that crafts something another character needs, the Kit check gets a **Kit | Supply** switch with a gray count:
+
+- "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8", then "→ Druid 4 · Paladin 3". An alt's need comes from their last saved lists, profile, ignores and bags, less their own bank; ages over a day are dimmed. A character not seen since this feature counts zero.
+- At the mailbox with something to send, the Kit check opens on Supply, and **Attach for <alt>** fills a letter with exactly what they need from your bags, never what your own kit needs.
+- Alt needs never make the button glow or open the Kit check anywhere else. Mail in transit isn't tracked: an alt's need clears when they next log in.
 
 ## Development
 
