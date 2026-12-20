@@ -205,6 +205,7 @@ function View:Reset()
     local selected = self.state:SelectedProfile()
     self.chosen = selected ~= nil and selected.id ~= addon.Profiles.CUSTOM_ID and selected.id or nil
     self.renaming, self.adding = nil, false
+    self.revealed = nil
     if self.page ~= nil then
         self.renameBox:ClearFocus()
         self.newBox:ClearFocus()
@@ -447,9 +448,15 @@ function View:RefreshProfiles()
     -- Past PROFILE_MAX_HEIGHT the column scrolls, keeping the chosen row or
     -- the box being typed in in view.
     local view = Theme.FitScroll(self.profileScroll, y, MissionProfiles.PROFILE_MAX_HEIGHT)
-    if focusTop ~= nil then
+    -- Only when the focus moves (another profile chosen, editing starts, the
+    -- page opens): an unrelated refresh, such as a bag update, keeps the
+    -- scroll where the player left it.
+    local focus = tostring(self.adding and "new" or self.renaming and ("rename:" .. self.renaming)
+        or ("chosen:" .. tostring(self.chosen)))
+    if focusTop ~= nil and focus ~= self.revealed then
         Theme.ScrollIntoView(self.profileScroll, focusTop, focusTop + MissionProfiles.PROFILE_ROW)
     end
+    self.revealed = focus
     self.problem:ClearAllPoints()
     self.problem:SetPoint("TOPLEFT", self.profiles, "TOPLEFT", 0, -view - 6)
 end

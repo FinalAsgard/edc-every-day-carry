@@ -38,6 +38,10 @@ local KitCheck = {
     -- Kit | Supply: the switch on a character who crafts for others.
     SUPPLY_TAB_WIDTH = 78,
     SUPPLY_ROW_HEIGHT = 40,
+    -- The switch's own row under the header.
+    SUPPLY_SWITCH_ROW = 38,
+    -- The errand strip's usable width: buttons wrap onto more rows past it.
+    ERRAND_WIDTH = 348,
     -- The errand strip under the header (bank, merchant, mailbox).
     ERRAND_HEIGHT = 42,
     ERRAND_BUTTON_HEIGHT = 30,
@@ -174,7 +178,9 @@ function View:BuildProfileMenu()
     self.profileMenu, self.profileCatcher = menu, catcher
 end
 
-function View:FillProfileMenu()
+-- reveal: scroll the picked profile into view (on opening only, so a
+-- refresh while browsing keeps the scroll).
+function View:FillProfileMenu(reveal)
     local menu = self.profileMenu
     local profiles = {}
     local custom
@@ -242,7 +248,7 @@ function View:FillProfileMenu()
     -- Custom stays last; past PROFILE_MENU_MAX rows the list scrolls, with
     -- the chosen profile in view.
     local view = Theme.FitScroll(menu.scroll, y, KitCheck.PROFILE_MENU_MAX * KitCheck.MENU_ROW)
-    if pickedAt ~= nil then
+    if pickedAt ~= nil and reveal then
         Theme.ScrollIntoView(menu.scroll, pickedAt, pickedAt + KitCheck.MENU_ROW)
     end
     menu:SetHeight(view + 12)
@@ -256,7 +262,7 @@ function View:ToggleProfileMenu()
     if self.profileMenu == nil then
         self:BuildProfileMenu()
     end
-    self:FillProfileMenu()
+    self:FillProfileMenu(true)
     self.profileMenu:ClearAllPoints()
     self.profileMenu:SetPoint("TOPLEFT", self.profilePicker, "BOTTOMLEFT", 0, -4)
     self.profileCatcher:Show()
@@ -696,11 +702,9 @@ end
 function View:BuildSupplySwitch(page)
     local switch = self:CreateFrame("Frame", page)
     switch:SetSize(KitCheck.SUPPLY_TAB_WIDTH * 2 + 4, 28)
-    if self.placeButton ~= nil then
-        switch:SetPoint("RIGHT", self.placeButton, "LEFT", -6, 0)
-    else
-        switch:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, 1)
-    end
+    -- Its own row under the header, clear of the Mission picker and the
+    -- Lists chip.
+    switch:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 8)
     Theme.Fill(switch, "raised")
     Theme.Border(switch, "border")
     switch.buttons = {}
@@ -745,9 +749,11 @@ function View:RefreshSupplySwitch(rows)
     if #rows == 0 then
         switch:Hide()
         self.tab = "kit"
+        self.switchHeight = 0
         return
     end
     switch:Show()
+    self.switchHeight = KitCheck.SUPPLY_SWITCH_ROW
     switch.badge.count:SetText(tostring(#rows))
     local key, button
     for key, button in pairs(switch.buttons) do
@@ -768,6 +774,12 @@ function View:BuildSupply(page)
     supply:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 12)
     supply:SetPoint("RIGHT", page, "RIGHT", -16, 0)
     supply:SetHeight(1)
+    -- Past MAX_HEIGHT the rows scroll, like the Kit list.
+    supply.scroll = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, supply, 348, KitCheck.SUPPLY_ROW_HEIGHT)
+    supply.scroll:SetPoint("TOPLEFT", supply, "TOPLEFT", 0, 0)
+    supply.scroll:SetPoint("RIGHT", supply, "RIGHT", 0, 0)
     supply:Hide()
     self.supply = supply
 end
@@ -777,7 +789,7 @@ function View:SupplyRow(index)
     if row ~= nil then
         return row
     end
-    row = self:CreateFrame("Frame", self.supply)
+    row = self:CreateFrame("Frame", self.supply.scroll.content)
     row:SetHeight(KitCheck.SUPPLY_ROW_HEIGHT)
     row.line = Theme.Text(row, "", "semibold", 12, "text")
     row.line:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -2)
@@ -793,7 +805,7 @@ function View:SupplyRow(index)
     return row
 end
 
--- "→ Druid 4 · Paladin 3", stale ages dimmed.
+-- "→ Druid 9 · Paladin 6", stale ages dimmed.
 function KitCheck.SupplyAlts(row, now)
     local parts = {}
     local index
@@ -810,7 +822,7 @@ end
 
 -- Draws the Supply list; returns its height.
 function View:RefreshSupply(rows)
-    local top = KitCheck.CHIPS_HEIGHT + self.errandHeight + 12
+    local top = self:HeaderHeight() + 12
     self.supply:ClearAllPoints()
     self.supply:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -top)
     self.supply:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
@@ -818,9 +830,10 @@ function View:RefreshSupply(rows)
     local index
     for index = 1, #rows do
         local row = self:SupplyRow(index)
+        local content = self.supply.scroll.content
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", self.supply, "TOPLEFT", 0, -(index - 1) * KitCheck.SUPPLY_ROW_HEIGHT)
-        row:SetPoint("RIGHT", self.supply, "RIGHT", 0, 0)
+        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(index - 1) * KitCheck.SUPPLY_ROW_HEIGHT)
+        row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
         row.line:SetText(addon.SupplyPlan.Line(rows[index]))
         row.alts:SetText(KitCheck.SupplyAlts(rows[index], now))
         row.itemID = rows[index].itemID
@@ -830,9 +843,10 @@ function View:RefreshSupply(rows)
         self.supplyRows[index].itemID = nil
         self.supplyRows[index]:Hide()
     end
-    local height = #rows * KitCheck.SUPPLY_ROW_HEIGHT
-    self.supply:SetHeight(math.max(1, height))
-    return height
+    -- Only the viewport counts toward the window's height.
+    local view = Theme.FitScroll(self.supply.scroll, #rows * KitCheck.SUPPLY_ROW_HEIGHT, KitCheck.MAX_HEIGHT)
+    self.supply:SetHeight(math.max(1, view))
+    return view
 end
 
 -- The errand strip: one button per job at the open town window ("Stash
@@ -882,10 +896,16 @@ function View:ErrandButton(index)
     return button
 end
 
+-- The header, the Kit | Supply row and the errand strip: where the items
+-- start.
+function View:HeaderHeight()
+    return KitCheck.CHIPS_HEIGHT + (self.switchHeight or 0) + (self.errandHeight or 0)
+end
+
 -- Draws the errand buttons; sets errandHeight (0 with none).
 function View:RefreshErrands()
     local buttons = self.errands ~= nil and self.errands:Buttons() or {}
-    local x = 0
+    local x, line = 0, 0
     local index
     for index = 1, #buttons do
         local spec = buttons[index]
@@ -894,9 +914,17 @@ function View:RefreshErrands()
         button.label:SetText(spec.label)
         local width = button.label:GetStringWidth()
         width = math.max(96, (type(width) == "number" and width or #spec.label * 7) + 28)
+        width = math.min(width, KitCheck.ERRAND_WIDTH)
+        -- Past the strip's width the buttons wrap onto another row (one
+        -- Attach button per character can be many).
+        if x > 0 and x + width > KitCheck.ERRAND_WIDTH then
+            x, line = 0, line + 1
+        end
         button:SetWidth(width)
         button:ClearAllPoints()
-        button:SetPoint("TOPLEFT", self.errandStrip, "TOPLEFT", x, 0)
+        button:SetPoint("TOPLEFT", self.errandStrip, "TOPLEFT", x,
+            -line * (KitCheck.ERRAND_BUTTON_HEIGHT + KitCheck.ERRAND_GAP))
+        button.line = line
         button.paint(false)
         button:Show()
         x = x + width + KitCheck.ERRAND_GAP
@@ -905,15 +933,21 @@ function View:RefreshErrands()
         self.errandButtons[index].onClick = nil
         self.errandButtons[index]:Hide()
     end
+    self.errandStrip:ClearAllPoints()
+    self.errandStrip:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16,
+        -KitCheck.CHIPS_HEIGHT - (self.switchHeight or 0) - 10)
+    self.errandStrip:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
     if #buttons > 0 then
+        local extra = line * (KitCheck.ERRAND_BUTTON_HEIGHT + KitCheck.ERRAND_GAP)
+        self.errandStrip:SetHeight(KitCheck.ERRAND_BUTTON_HEIGHT + extra)
         self.errandStrip:Show()
-        self.errandHeight = KitCheck.ERRAND_HEIGHT
+        self.errandHeight = KitCheck.ERRAND_HEIGHT + extra
     else
         self.errandStrip:Hide()
         self.errandHeight = 0
     end
     -- Everything under the header moves down to make room.
-    local top = KitCheck.CHIPS_HEIGHT + self.errandHeight
+    local top = self:HeaderHeight()
     self.squared:ClearAllPoints()
     self.squared:SetPoint("TOPLEFT", self.page, "TOPLEFT", 0, -top)
     self.squared:SetPoint("RIGHT", self.page, "RIGHT", 0, 0)
@@ -1124,10 +1158,10 @@ function View:Refresh()
     local summary = self.state:Summary()
     self.summary = summary
     self:RefreshChips()
-    self:RefreshErrands()
     local supplyRows = self.state.Supply ~= nil and self.state:Supply(self.now ~= nil and self.now() or nil) or {}
     self.supplyPlan = supplyRows
     self:RefreshSupplySwitch(supplyRows)
+    self:RefreshErrands()
     local need = self.need
     if self.tab == "supply" then
         need:Hide()
@@ -1232,9 +1266,9 @@ end
 -- The header and the items (or Squared away), above the ignored line.
 function View:ItemsHeight()
     if self.summary == nil or (self.summary.allSet and self.tab ~= "supply") then
-        return KitCheck.CHIPS_HEIGHT + self.errandHeight + KitCheck.SQUARED_HEIGHT
+        return self:HeaderHeight() + KitCheck.SQUARED_HEIGHT
     end
-    return KitCheck.CHIPS_HEIGHT + self.errandHeight + 12 + self.contentHeight + 6
+    return self:HeaderHeight() + 12 + self.contentHeight + 6
 end
 
 -- The row menu, on the row's deciding list: "Source on <list> ▸" (Still

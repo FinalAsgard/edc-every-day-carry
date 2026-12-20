@@ -33,9 +33,11 @@ local Runner = {}
 Runner.__index = Runner
 
 -- options: api (ErrandRunner.Api or a fake), place (function -> the open
--- town window)
+-- town window), session (optional: function -> PlaceWatcher:Session(), so
+-- a window closed and reopened during a wait stops the run)
 function ErrandRunner.Create(options)
-    return setmetatable({ api = options.api, place = options.place, listeners = {} }, Runner)
+    return setmetatable({ api = options.api, place = options.place, session = options.session, listeners = {} },
+        Runner)
 end
 
 -- listener(state) whenever a run moves on or ends.
@@ -77,7 +79,7 @@ function Runner:Run(job, place, destination, moves, total, target)
     end
     self.moves, self.destination = moves, destination
     self.state = { job = job, place = place, status = "running", done = 0, total = total, index = 1,
-        target = target }
+        target = target, session = self.session ~= nil and self.session() or nil }
     self:Changed()
     self:Step()
     return true
@@ -94,7 +96,9 @@ function Runner:StopReason()
     if self.api:InCombat() then
         return "combat"
     end
-    if self.place() ~= self.state.place then
+    if self.place() ~= self.state.place
+        or (self.session ~= nil and self.session() ~= self.state.session)
+    then
         return "closed"
     end
     if self.api:CursorHasItem() then
@@ -133,7 +137,14 @@ function Runner:Step()
     end
     self.pendingSell = nil
     if move.buy then
-        -- A purchase: counted in the bags once the server answers.
+        -- A purchase: only while that merchant slot still offers the
+        -- planned item at the planned price; counted in the bags once the
+        -- server answers.
+        local itemID, price = self.api:MerchantItem(move.index)
+        if itemID ~= move.itemID or (move.price ~= nil and price ~= move.price) then
+            self:Finish("stopped", "merchant changed")
+            return
+        end
         self.before = self.api:CountItem(move.itemID)
         self.api:Buy(move.index, move.count)
         self:Wait()
@@ -160,7 +171,7 @@ function Runner:Step()
             self.api:Pickup(move.bag, move.slot)
         end
         self.api:Attach(attachment)
-        self.attaching = true
+        self.attaching = attachment
         self:Wait()
         return
     end
@@ -196,6 +207,9 @@ function Runner:CheckBuy(move)
     -- The server may still be answering: give it a few steps first.
     self.waits = self.waits + 1
     if self.waits >= ErrandRunner.BUY_WAITS then
+        -- Count what did arrive before calling it full.
+        local got = math.max(0, math.min(move.count, self.api:CountItem(move.itemID) - self.before))
+        self.state.done = self.state.done + got
         self:Finish("full")
         return
     end
@@ -209,6 +223,18 @@ end
 function Runner:CheckSell(move)
     local pending = self.pendingSell
     if pending.stage == "split" then
+        -- Sell only the stack just split off: the planned item and count,
+        -- with the window, cursor and combat still as they were.
+        local reason = self:StopReason()
+        if reason ~= nil then
+            self:Finish("stopped", reason)
+            return
+        end
+        local itemID, count = self.api:Read(pending.bag, pending.slot)
+        if itemID ~= move.itemID or count ~= move.count then
+            self:Finish("stopped", "bags changed")
+            return
+        end
         pending.stage = "sold"
         self.api:Use(pending.bag, pending.slot)
         self:Wait()
@@ -233,9 +259,12 @@ function Runner:Check()
         return
     end
     if self.attaching then
-        -- Still on the cursor: the letter took nothing.
-        if self.api:CursorHasItem() then
-            self.api:ClearCursor()
+        -- Still on the cursor, or the slot stayed empty: the letter took
+        -- nothing.
+        if self.api:CursorHasItem() or not self.api:Attached(self.attaching) then
+            if self.api:CursorHasItem() then
+                self.api:ClearCursor()
+            end
             self:Finish("full")
             return
         end
@@ -502,6 +531,49 @@ function Api:MerchantAvailable()
         and type(environment.BuyMerchantItem) == "function" and type(environment.GetMoney) == "function"
         and (type(environment.GetMerchantItemInfo) == "function" or (type(environment.C_MerchantFrame) == "table"
             and type(environment.C_MerchantFrame.GetItemInfo) == "function"))
+end
+
+-- What merchant slot `index` offers now: itemID and price (copper), or
+-- nil.
+function Api:MerchantItem(index)
+    local environment = self.environment
+    if type(environment.GetMerchantItemID) ~= "function" then
+        return nil
+    end
+    local ok, itemID = pcall(environment.GetMerchantItemID, index)
+    if not ok then
+        return nil
+    end
+    local price
+    local merchant = type(environment.C_MerchantFrame) == "table" and environment.C_MerchantFrame or nil
+    if merchant ~= nil and type(merchant.GetItemInfo) == "function" then
+        local got, info = pcall(merchant.GetItemInfo, index)
+        price = got and type(info) == "table" and info.price or nil
+    elseif type(environment.GetMerchantItemInfo) == "function" then
+        local got, _, _, itemPrice = pcall(environment.GetMerchantItemInfo, index)
+        price = got and itemPrice or nil
+    end
+    return itemID, price
+end
+
+-- Whether attachment slot `index` of the letter holds something.
+function Api:Attached(index)
+    local getItem = self.environment.GetSendMailItem
+    if type(getItem) ~= "function" then
+        return true
+    end
+    local ok, name = pcall(getItem, index)
+    return ok and name ~= nil
+end
+
+-- The name in the letter's To box, or "".
+function Api:Recipient()
+    local box = self.environment.SendMailNameEditBox
+    if type(box) == "table" and type(box.GetText) == "function" then
+        local ok, text = pcall(box.GetText, box)
+        return ok and type(text) == "string" and text or ""
+    end
+    return ""
 end
 
 -- Picks up a whole stack.

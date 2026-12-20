@@ -2397,3 +2397,23 @@ test.test("an open Ignoring block scrolls past its cap; only the viewport counts
     test.assertEqual(20 * KitCheck.IGNORED_ROW, scroll.contentHeight)
     test.assertEqual(KitCheck.IGNORED_LINE + KitCheck.IGNORED_MAX * KitCheck.IGNORED_ROW + 4, world.kitCheck.ignoredHeight)
 end)
+
+test.test("an unrelated refresh keeps the profile column's scroll; choosing a profile reveals it (#79)", function()
+    local world = newWorld()
+    local ids = {}
+    local index
+    for index = 1, 30 do
+        ids[index] = world.state:CreateProfile(string.format("Trip %02d", index))
+    end
+    world.window:Show()
+    world.window:ShowPage("profiles")
+    world.profiles:Choose(ids[1])
+    local column = world.profiles.profileScroll
+    column.offset = 200
+    world.state:SetCounts({ [100] = 1 })
+    test.assertEqual(200, column.offset, "a bag update doesn't jump back to the chosen profile")
+    world.profiles:Choose(ids[30])
+    local top = 29 * (addon.MissionProfiles.PROFILE_ROW + 2)
+    test.assertTrue(column.offset <= top and top + addon.MissionProfiles.PROFILE_ROW <= column.offset + column.viewHeight,
+        "Trip 30 scrolled into view")
+end)

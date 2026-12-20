@@ -121,9 +121,9 @@ Each list row can say where an item comes from and what to do with any extra:
 
 On a character that crafts something another character needs, the Kit check gets a **Kit | Supply** switch with a gray count:
 
-- "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8", then "→ Druid 4 · Paladin 3". An alt's need comes from their last saved lists, profile, ignores and bags, less their own bank; ages over a day are dimmed. A character not seen since this feature counts zero.
+- "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8", then "→ Druid 9 · Paladin 6". An alt's need comes from their last saved lists, profile, ignores and bags, less their own bank; ages over a day are dimmed. A character not seen since this feature counts zero.
 - At the mailbox with something to send, the Kit check opens on Supply, and **Attach for <alt>** fills a letter with exactly what they need from your bags, never what your own kit needs.
-- Alt needs never make the button glow or open the Kit check anywhere else. Mail in transit isn't tracked: an alt's need clears when they next log in.
+- Alt needs never make the button glow or open the Kit check anywhere else. Mail in transit isn't tracked: an alt's need updates once they've taken the items from the mailbox and EDC has seen their bags (on any bag change or logout), and clears when what they hold covers it.
 
 ## Development
 

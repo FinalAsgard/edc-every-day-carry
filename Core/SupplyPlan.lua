@@ -24,11 +24,12 @@ addon.SupplyPlan = SupplyPlan
 --   requirementsFor function(key, record) -> that character's requirements
 --                   by itemID (Requirement.Build)
 --   ownNeed         function(itemID) -> this character's own minimum
---   ownStock        function(itemID) -> this character's bank, bags
+--   ownStock        function(itemID) -> this character's bank, bags (not
+--                   worn) and worn count
 --   nameOf          function(itemID) -> item name (for sorting and text)
 --   now             the time, for ages
 -- Returns rows by item name: { itemID, name, need, bank, bags, have,
--- ownNeed, spare, craft, alts = { { key, name, need, seenAt, stale }, ... } }.
+-- ownNeed, reserve (own need less what's worn), spare, craft, alts = { { key, name, need, seenAt, stale }, ... } }.
 function SupplyPlan.Build(options)
     local byItem, rows = {}, {}
     local characters = options.characters or {}
@@ -73,11 +74,15 @@ function SupplyPlan.Build(options)
     for index = 1, #rows do
         local row = rows[index]
         row.name = nameOf(row.itemID) or ("Item " .. row.itemID)
-        row.bank, row.bags = options.ownStock(row.itemID)
-        row.bank, row.bags = row.bank or 0, row.bags or 0
+        local worn
+        row.bank, row.bags, worn = options.ownStock(row.itemID)
+        row.bank, row.bags, worn = row.bank or 0, row.bags or 0, worn or 0
         row.have = row.bank + row.bags
         row.ownNeed = options.ownNeed(row.itemID) or 0
-        row.spare = math.max(0, row.have - row.ownNeed)
+        -- What worn gear already covers of your own need stays on; the bags
+        -- keep the rest of it.
+        row.reserve = math.max(0, row.ownNeed - worn)
+        row.spare = math.max(0, row.have - row.reserve)
         row.craft = math.max(0, row.need - row.spare)
         table.sort(row.alts, function(a, b)
             return a.name < b.name
@@ -97,12 +102,15 @@ end
 -- bags less the own need, shared out to the alts by name up to each one's
 -- need. Returns { { recipient, name, items = { { itemID, count } } } } by
 -- name, alts with nothing to send left out.
-function SupplyPlan.Sends(rows)
+-- reserved (optional): itemID -> bag items already promised elsewhere
+-- (Mail extras), kept out of the sends.
+function SupplyPlan.Sends(rows, reserved)
     local byAlt, order = {}, {}
     local index
     for index = 1, #(rows or {}) do
         local row = rows[index]
-        local left = math.max(0, (row.bags or 0) - (row.ownNeed or 0))
+        local held = (row.reserve or row.ownNeed or 0) + ((reserved or {})[row.itemID] or 0)
+        local left = math.max(0, (row.bags or 0) - held)
         local altIndex
         for altIndex = 1, #row.alts do
             if left <= 0 then

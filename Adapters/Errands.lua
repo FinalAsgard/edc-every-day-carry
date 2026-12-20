@@ -103,7 +103,15 @@ function Controller:Plan()
     end
     if place == "mailbox" then
         -- Supply sends to alts go in the same letters as Mail extras.
-        local sends = self.state.Supply ~= nil and addon.SupplyPlan.Sends(self.state:Supply()) or {}
+        -- Both draw on the same bags: Mail extras are kept out of the Supply
+        -- sends, so together they never dip into this character's own kit.
+        local promised = {}
+        for index = 1, #extras do
+            if extras[index].action == "mail" then
+                promised[extras[index].itemID] = (promised[extras[index].itemID] or 0) + (extras[index].extra or 0)
+            end
+        end
+        local sends = self.state.Supply ~= nil and addon.SupplyPlan.Sends(self.state:Supply(), promised) or {}
         for index = 1, #sends do
             local send = sends[index]
             local item
@@ -183,6 +191,14 @@ function Controller:Buttons()
     return buttons
 end
 
+-- Whether the letter being written already holds items for someone other
+-- than `name`: then Attach for `name` waits until it's sent or cleared, so
+-- one letter never mixes two characters' items.
+function Controller:LetterBelongsElsewhere(name)
+    local started = self.api:FreeAttachments() < self.api:Attachments()
+    return started and self.api:Recipient() ~= name
+end
+
 -- One "Attach for <name>" per recipient with Mail extras waiting; job
 -- "attach:<key>".
 function Controller:MailButtons(letters, run)
@@ -196,6 +212,8 @@ function Controller:MailButtons(letters, run)
         local mine = run ~= nil and run.job == "attach" and run.target == letter.recipient
         if mine and run.status == "running" then
             label = ErrandPlan.Progress("attach", run.done, run.total)
+        elseif self:LetterBelongsElsewhere(ErrandPlan.Recipient(letter.name, self.state.characterName)) then
+            label = ErrandPlan.AttachLabel(letter) .. " · send the open letter first"
         elseif #letter.moves == 0 or (mine and run.status == "full") then
             label = ErrandPlan.Full("attach", letter.count + letter.left)
         else
@@ -219,8 +237,9 @@ function Controller:StartMail(recipient)
     local index
     for index = 1, #letters do
         local letter = letters[index]
-        if letter.recipient == recipient and #letter.moves > 0 then
-            self.api:SetRecipient(ErrandPlan.Recipient(letter.name, self.state.characterName))
+        local name = ErrandPlan.Recipient(letter.name, self.state.characterName)
+        if letter.recipient == recipient and #letter.moves > 0 and not self:LetterBelongsElsewhere(name) then
+            self.api:SetRecipient(name)
             return self.runner:Run("attach", "mailbox", "mail", letter.moves, letter.count, recipient)
         end
     end

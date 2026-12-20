@@ -120,9 +120,9 @@ Each list row can say where the item comes from and what to do with any extra. T
 - On a character that is the "Craft" source for something another character needs, the Kit check header shows a **Kit | Supply** switch, styled like the Base loadout's, with a gray count badge on Supply. Other characters see the Kit check unchanged.
 - An alt's **need** for an item is their shortfall, from their last saved lists, profile, ignores and bags, minus their own bank. A character not seen since this feature counts zero.
 - **Spare** = this character's bank plus bags, minus their own kit's need for the item. **Craft** = the alts' total need minus spare.
-- A Supply row reads "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8", then "→ Druid 4 · Paladin 3", each alt's age dimmed when it's over a day old.
+- A Supply row reads "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8", then "→ Druid 9 · Paladin 6", each alt's age dimmed when it's over a day old.
 - Alt needs never make the launcher glow or open the Kit check, except at the mailbox: there, with something to attach, the Kit check opens on Supply with one "Attach for <alt>" button per alt.
-- Mail in transit isn't tracked. An alt's need clears when they next log in.
+- Mail in transit isn't tracked. An alt's need updates once they've taken the items and EDC has recorded their bags (on a bag change or logout); it clears when what they hold covers it.
 
 ## Combining the active lists
 

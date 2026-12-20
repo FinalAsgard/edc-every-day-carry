@@ -238,7 +238,7 @@ function Dialog:MenuItem(index)
     toggle:SetScript("OnClick", function()
         if item.categoryId ~= nil then
             self.expanded[item.categoryId] = not self.expanded[item.categoryId] or nil
-            self:FillCategoryMenu()
+            self:FillCategoryMenu(false, item.categoryId)
         end
     end)
     item.toggle = toggle
@@ -271,8 +271,11 @@ function Dialog:MenuEntries()
     return entries
 end
 
-function Dialog:FillCategoryMenu()
+-- reveal: scroll the picked category into view (on opening). toggled: the
+-- category just opened or closed, kept in view.
+function Dialog:FillCategoryMenu(reveal, toggled)
     local entries = self:MenuEntries()
+    local toggledAt
     local menu = self.categoryMenu
     local content = menu.scroll.content
     local y = 0
@@ -286,6 +289,9 @@ function Dialog:FillCategoryMenu()
         local x = 8 + entry.depth * NewListDialog.SUB_INDENT
         item.check:ClearAllPoints()
         item.check:SetPoint("LEFT", item, "LEFT", x, 0)
+        if toggled ~= nil and entry.id == toggled then
+            toggledAt = y
+        end
         if entry.kind == "category" and entry.id == self.categoryId then
             pickedAt = y
             item.check:Show()
@@ -315,8 +321,12 @@ function Dialog:FillCategoryMenu()
     end
     -- Past MENU_MAX_ROWS the menu scrolls, with the picked category in view.
     local view = Theme.FitScroll(menu.scroll, y, NewListDialog.MENU_MAX_ROWS * NewListDialog.MENU_ROW)
-    if pickedAt ~= nil then
+    -- On opening only: expanding or collapsing a category keeps the scroll,
+    -- with the toggled category still in view.
+    if reveal and pickedAt ~= nil then
         Theme.ScrollIntoView(menu.scroll, pickedAt, pickedAt + NewListDialog.MENU_ROW)
+    elseif toggledAt ~= nil then
+        Theme.ScrollIntoView(menu.scroll, toggledAt, toggledAt + NewListDialog.MENU_ROW)
     end
     menu:SetHeight(view + 8)
 end
@@ -330,7 +340,7 @@ function Dialog:OpenCategoryMenu()
             self.expanded[tree[index].parentId] = true
         end
     end
-    self:FillCategoryMenu()
+    self:FillCategoryMenu(true)
     self.menuCatcher:Show()
 end
 

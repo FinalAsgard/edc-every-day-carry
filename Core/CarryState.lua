@@ -63,9 +63,12 @@ function State:Changed()
     end
 end
 
--- New bag counts. An unlocked ignore whose item is now carried ends.
-function State:SetCounts(counts)
+-- New bag counts (bags, reagent bag and worn gear together), and the worn
+-- part alone (optional: for Supply, which mails from the bags only). An
+-- unlocked ignore whose item is now carried ends.
+function State:SetCounts(counts, worn)
     self.counts = counts or {}
+    self.worn = worn or {}
     local record = self:Character()
     if record ~= nil then
         Ignores.OnCarriedCounts(record, self.counts)
@@ -610,7 +613,8 @@ function State:Supply(now)
         end,
         ownStock = function(itemID)
             local bank = record ~= nil and addon.BankSnapshot.Count(record.bank, itemID) or 0
-            return bank or 0, self.counts[itemID] or 0
+            local worn = (self.worn or {})[itemID] or 0
+            return bank or 0, math.max(0, (self.counts[itemID] or 0) - worn), worn
         end,
         nameOf = self.nameOf,
         now = now,

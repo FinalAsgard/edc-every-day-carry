@@ -40,7 +40,9 @@ local function stacksByItem(slots, skip)
         local slot = slots[index]
         if type(slot.itemID) == "number" and (slot.count or 0) > 0 and not (skip ~= nil and skip(slot)) then
             byItem[slot.itemID] = byItem[slot.itemID] or {}
-            table.insert(byItem[slot.itemID], slot)
+            -- A copy: planning spends it down, so each stack is used once.
+            table.insert(byItem[slot.itemID], { bag = slot.bag, slot = slot.slot, itemID = slot.itemID,
+                count = slot.count })
         end
     end
     return byItem
@@ -128,7 +130,20 @@ local function plan(items, byItem, ascending)
             local moves, moved = pick(item.itemID, stacks, item.count, ascending)
             local moveIndex
             for moveIndex = 1, #moves do
-                table.insert(result.moves, moves[moveIndex])
+                local move = moves[moveIndex]
+                table.insert(result.moves, move)
+                -- Spend what this move takes, so a later item (or letter)
+                -- never plans the same stack again.
+                local stackIndex
+                for stackIndex = #stacks, 1, -1 do
+                    local stack = stacks[stackIndex]
+                    if stack.bag == move.bag and stack.slot == move.slot then
+                        stack.count = stack.count - move.count
+                        if stack.count <= 0 then
+                            table.remove(stacks, stackIndex)
+                        end
+                    end
+                end
             end
             result.count = result.count + moved
         end
@@ -216,7 +231,8 @@ function ErrandPlan.Merchant(options)
                 local items = affordable * bundle
                 while items > 0 do
                     local count = math.min(items, perCall)
-                    table.insert(buy.moves, { itemID = short.itemID, buy = true, index = good.index, count = count })
+                    table.insert(buy.moves, { itemID = short.itemID, buy = true, index = good.index, count = count,
+                        price = good.price })
                     items = items - count
                 end
             end
@@ -251,7 +267,19 @@ function ErrandPlan.Mail(options)
                 byRecipient[extra.recipient] = group
                 table.insert(order, group)
             end
-            table.insert(group.items, { itemID = extra.itemID, count = extra.extra })
+            -- One request per item: the same item twice for one recipient
+            -- (a Mail extra and a Supply send) is added up.
+            local merged = false
+            local itemIndex
+            for itemIndex = 1, #group.items do
+                if group.items[itemIndex].itemID == extra.itemID then
+                    group.items[itemIndex].count = group.items[itemIndex].count + (extra.extra or 0)
+                    merged = true
+                end
+            end
+            if not merged then
+                table.insert(group.items, { itemID = extra.itemID, count = extra.extra })
+            end
         end
     end
     table.sort(order, function(a, b)

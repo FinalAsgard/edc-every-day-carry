@@ -106,7 +106,7 @@ if addon.Identity.isDev then
         if addon.carry ~= nil then
             -- The kit's starting ignores end at once for what's already in
             -- the bags (no bag event comes to do it).
-            addon.carry:SetCounts(addon.carry.counts)
+            addon.carry:SetCounts(addon.carry.counts, addon.carry.worn)
         end
         print(addon.Identity.chatPrefix .. " Starter kit set up again: deleted " .. #preview.lists .. " list(s) and "
             .. preview.profiles .. " profile(s). Other characters get it at their next login.")
@@ -149,9 +149,17 @@ local function startInterface(database, characterKey, character)
         addon.CharacterSnapshot.Record(character.bags, counts, type(environment.time) == "function"
             and environment.time() or 0)
     end
-    scanner:OnChange(function(counts)
+    scanner:OnChange(function(counts, slots)
         recordBags(counts)
-        carry:SetCounts(counts)
+        -- The worn part, apart: Supply mails from the bags only.
+        local worn = {}
+        local index
+        for index = 1, #(slots or {}) do
+            if slots[index].bag == addon.BagScanner.EQUIPPED then
+                worn[slots[index].itemID] = (worn[slots[index].itemID] or 0) + slots[index].count
+            end
+        end
+        carry:SetCounts(counts, worn)
     end)
     if type(environment.CreateFrame) == "function" then
         local logout = environment.CreateFrame("Frame")
@@ -212,6 +220,9 @@ local function startInterface(database, characterKey, character)
         api = errandApi,
         place = function()
             return places:Place()
+        end,
+        session = function()
+            return places:Session()
         end,
     })
     addon.errands = addon.Errands.Create({
@@ -393,7 +404,15 @@ local function startInterface(database, characterKey, character)
             return places:Sells(itemID)
         end
         if place == "mailbox" then
-            jobs.supplySends = addon.SupplyPlan.Sends(carry:Supply())
+            local promised = {}
+            local index
+            for index = 1, #jobs.leaveBehind do
+                local item = jobs.leaveBehind[index]
+                if item.action == "mail" then
+                    promised[item.itemID] = (promised[item.itemID] or 0) + (item.extra or 0)
+                end
+            end
+            jobs.supplySends = addon.SupplyPlan.Sends(carry:Supply(), promised)
         end
         local opened = addon.launcher:TryPlaceOpen(addon.PlaceJobs.HasJob(place, jobs))
         -- At the mailbox with something for an alt, it opens on Supply.

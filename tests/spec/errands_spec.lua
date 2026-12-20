@@ -167,6 +167,23 @@ local function fakeApi(options)
             end
         end)
     end
+    function api:MerchantItem(index)
+        local id, good
+        for id, good in pairs(self.goods) do
+            if good.index == index then
+                return id, good.price
+            end
+        end
+    end
+    function api:Attachments()
+        return self.attachmentSlots
+    end
+    function api:Attached(index)
+        return self.letter[index] ~= nil
+    end
+    function api:Recipient()
+        return self.recipient or ""
+    end
     function api:MailAvailable()
         return self.mail
     end
@@ -704,4 +721,86 @@ test.test("Supply sends get an Attach button per alt, with exact counts split of
     test.assertEqual("done", runner:State().status)
     test.assertEqual(4, api.letter[1].count, "exactly what the druid needs")
     test.assertEqual(16, api.sides.bags["0:1"].count, "the rest stays, own kit included")
+end)
+
+test.test("Attach for another character waits while the letter holds someone else's items", function()
+    local api, errands = mailWorld({
+        { itemID = 1, extra = 2, action = "mail", recipient = "thrall", recipientName = "Thrall-Realm" },
+        { itemID = 2, extra = 3, action = "mail", recipient = "brin", recipientName = "Brin-Realm" },
+    })
+    api.sides.bags["0:1"] = { itemID = 1, count = 2 }
+    api.sides.bags["0:2"] = { itemID = 2, count = 3 }
+    errands:Start("attach:thrall")
+    api:RunTimers()
+    test.assertEqual("Thrall", api.recipient)
+    test.assertEqual("Attach for Brin · send the open letter first*", labels(errands))
+    test.assertFalse(errands:Start("attach:brin"), "Thrall's letter keeps only Thrall's items")
+    test.assertEqual("Thrall", api.recipient)
+end)
+
+test.test("Mail extras and Supply for one alt share the bags, never taking the own kit's part", function()
+    local api, errands, runner = mailWorld(
+        { { itemID = 5, extra = 15, action = "mail", recipient = "druid", recipientName = "Druid-Realm" } },
+        { { itemID = 5, bags = 20, ownNeed = 5, reserve = 5,
+            alts = { { key = "druid", name = "Druid-Realm", need = 4 } } } })
+    api.sides.bags["0:1"] = { itemID = 5, count = 20 }
+    errands:Start("attach:druid")
+    api:RunTimers()
+    test.assertEqual("done", runner:State().status)
+    test.assertEqual(5, api.sides.bags["0:1"].count, "15 attached; the 5 for the own kit stay")
+end)
+
+test.test("a buy stops when the merchant slot no longer offers the planned item and price", function()
+    local api = fakeApi()
+    api.goods[2] = { index = 1, price = 50, bundle = 1 }
+    local runner = newRunner(api, "merchant")
+    runner:Run("buy", "merchant", "bags", { { itemID = 2, buy = true, index = 1, count = 4, price = 40 } }, 4)
+    test.assertEqual("stopped", runner:State().status)
+    test.assertEqual("merchant changed", runner:State().reason)
+end)
+
+test.test("a window closed and opened again mid-run stops it", function()
+    local api = fakeApi()
+    api.sides.bags["0:1"] = { itemID = 1, count = 5 }
+    api.sides.bags["0:2"] = { itemID = 1, count = 3 }
+    local session = 1
+    local runner = addon.ErrandRunner.Create({ api = api, place = function()
+        return "bank"
+    end, session = function()
+        return session
+    end })
+    runner:Run("stash", "bank", "bank", {
+        { itemID = 1, bag = 0, slot = 1, count = 5, split = false },
+        { itemID = 1, bag = 0, slot = 2, count = 3, split = false },
+    }, 8)
+    session = 3
+    api:RunTimers()
+    test.assertEqual("closed", runner:State().reason)
+end)
+
+test.test("many errand buttons wrap onto more rows, and the strip grows to fit", function()
+    local environment = FakeFrames.install({
+        C_Item = { GetItemInfo = function() end, RequestLoadItemDataByID = function() end },
+    })
+    local buttons = {}
+    local index
+    for index = 1, 6 do
+        table.insert(buttons, { job = "attach:" .. index, label = "Attach for Character" .. index,
+            primary = index == 1, onClick = function() end })
+    end
+    local errands = { OnChange = function() end, Buttons = function()
+        return buttons
+    end }
+    local state = addon.CarryState.Create({ base = { carry(1, 1) } })
+    local view = addon.KitCheck.Create({ environment = environment, state = state,
+        itemInfo = addon.ItemInfo.Create(environment), errands = errands })
+    view:Build(environment.CreateFrame("Frame"))
+    local KitCheck = addon.KitCheck
+    local lines = 0
+    for index = 1, 6 do
+        lines = math.max(lines, view.errandButtons[index].line)
+    end
+    test.assertTrue(lines >= 2, "six buttons don't fit on one row")
+    test.assertEqual(KitCheck.ERRAND_HEIGHT + lines * (KitCheck.ERRAND_BUTTON_HEIGHT + KitCheck.ERRAND_GAP),
+        view.errandHeight)
 end)

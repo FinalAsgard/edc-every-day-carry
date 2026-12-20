@@ -171,3 +171,43 @@ test.test("send amounts come from the bags, keep your own kit's need, and go to 
     test.assertEqual("Druid 1×10 · Paladin 1×2", table.concat(text, " · "),
         "12 spare in the bags (14 − 2 own); the bank can't be mailed; nothing of item 2 to send")
 end)
+
+test.test("worn gear isn't bag stock: it covers your own need, and only the bags are mailed", function()
+    local rows = SupplyPlan.Build({
+        currentKey = "me",
+        characters = { alt("druid", "Druid", { carry(1, 1, "craft", "me") }, {}, nil, 10 * DAY) },
+        requirementsFor = requirementsFor,
+        ownNeed = function()
+            return 1
+        end,
+        ownStock = function()
+            return 0, 1, 1
+        end,
+        now = 10 * DAY,
+    })
+    test.assertEqual(1, rows[1].bags, "the worn one isn't counted as bags")
+    test.assertEqual(0, rows[1].reserve, "the worn one covers your own need")
+    test.assertEqual(1, SupplyPlan.Sends(rows)[1].items[1].count)
+    local none = SupplyPlan.Sends({ { itemID = 1, bags = 0, reserve = 0,
+        alts = { { key = "druid", name = "Druid", need = 1 } } } })
+    test.assertEqual(0, #none, "nothing in the bags: nothing to send, so no mailbox job")
+    local promised = SupplyPlan.Sends(rows, { [1] = 1 })
+    test.assertEqual(0, #promised, "a Mail extra already promises it")
+end)
+
+test.test("the Kit | Supply switch has its own row, and a long Supply list scrolls", function()
+    local state, database = supplyWorld({})
+    local list = database.characters.druid.characterList
+    local index
+    for index = 2, 30 do
+        table.insert(list, carry(index, 1, "craft", "aria"))
+    end
+    local view = kitCheck(state)
+    test.assertEqual(addon.KitCheck.SUPPLY_SWITCH_ROW, view.switchHeight)
+    test.assertEqual(addon.KitCheck.CHIPS_HEIGHT + addon.KitCheck.SUPPLY_SWITCH_ROW, view:HeaderHeight())
+    local supply = view.supplySwitch.buttons.supply
+    supply.scripts.OnClick(supply, "LeftButton")
+    test.assertEqual(addon.KitCheck.MAX_HEIGHT, view.supply.scroll.viewHeight)
+    test.assertEqual(30 * addon.KitCheck.SUPPLY_ROW_HEIGHT, view.supply.scroll.contentHeight)
+    test.assertEqual(addon.KitCheck.MAX_HEIGHT, view.contentHeight, "only the viewport counts")
+end)

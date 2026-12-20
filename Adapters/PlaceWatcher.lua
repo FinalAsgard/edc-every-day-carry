@@ -38,7 +38,13 @@ local Watcher = {}
 Watcher.__index = Watcher
 
 function PlaceWatcher.Create(environment)
-    return setmetatable({ environment = environment, listeners = {}, registered = {} }, Watcher)
+    return setmetatable({ environment = environment, listeners = {}, registered = {}, session = 0 }, Watcher)
+end
+
+-- Counts window openings: an errand started in one opening stops if the
+-- window closed and opened again meanwhile, even at the same place.
+function Watcher:Session()
+    return self.session
 end
 
 -- The open place ("bank", "merchant", "mailbox", "auction") or nil.
@@ -56,8 +62,10 @@ end
 function Watcher:Set(place, open)
     local previous = self.place
     if open then
+        self.session = self.session + 1
         self.place = place
     elseif self.place == place then
+        self.session = self.session + 1
         self.place = nil
     end
     if self.place ~= previous then
