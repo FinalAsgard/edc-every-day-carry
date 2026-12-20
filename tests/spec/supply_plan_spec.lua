@@ -1,0 +1,152 @@
+local test = require("tests.test_helper")
+local FakeFrames = require("tests.fake_frames")
+
+local addon = test.newAddon(
+    "Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/RouteMenus.lua", "Core/Persistence.lua",
+    "Core/SettingsModel.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
+    "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
+    "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/SupplyPlan.lua",
+    "Adapters/Theme.lua", "Adapters/ItemInfo.lua", "Adapters/ItemTooltip.lua", "Adapters/KitCheck.lua"
+)
+local SupplyPlan = addon.SupplyPlan
+local DAY = 86400
+
+local function carry(itemID, count, source, sourceKey)
+    return { itemID = itemID, mode = "carry", count = count, allowExtras = false, anyRank = false,
+        source = source, sourceCharacter = sourceKey }
+end
+
+-- A saved character with bags (and optionally bank) seen at `seenAt`.
+local function alt(key, name, list, bags, bank, seenAt)
+    local record = addon.Persistence.NewCharacter(name)
+    record.characterList = list
+    if seenAt ~= nil then
+        record.bags = { seenAt = seenAt, counts = bags or {} }
+    end
+    if bank ~= nil then
+        record.bank = { seenAt = seenAt, counts = bank }
+    end
+    return { key = key, name = name, record = record }
+end
+
+local function requirementsFor(_, record)
+    return addon.Requirement.Build({ { name = record.displayName, entries = record.characterList } })
+end
+
+local function build(characters, own)
+    own = own or {}
+    return SupplyPlan.Build({
+        currentKey = "me",
+        characters = characters,
+        requirementsFor = requirementsFor,
+        ownNeed = function(itemID)
+            return own.need and own.need[itemID] or 0
+        end,
+        ownStock = function(itemID)
+            return own.bank and own.bank[itemID] or 0, own.bags and own.bags[itemID] or 0
+        end,
+        nameOf = function(itemID)
+            return itemID == 1 and "Root Tea" or ("Item " .. itemID)
+        end,
+        now = 10 * DAY,
+    })
+end
+
+test.test("an alt's need is their shortfall less their own bank; spare less your own kit decides Craft", function()
+    local rows = build({
+        alt("druid", "Druid", { carry(1, 10, "craft", "me") }, { [1] = 2 }, { [1] = 4 }, 10 * DAY - 60),
+        alt("paladin", "Paladin", { carry(1, 3, "craft", "me") }, {}, nil, 8 * DAY),
+        alt("rogue", "Rogue", { carry(1, 5, "craft", "someoneelse") }, {}, nil, 10 * DAY),
+        alt("mage", "Mage", { carry(1, 5) }, {}, nil, 10 * DAY),
+    }, { need = { [1] = 2 }, bank = { [1] = 3 }, bags = { [1] = 2 } })
+    test.assertEqual(1, #rows)
+    local row = rows[1]
+    test.assertEqual(7, row.need, "Druid 10 − 2 bags − 4 bank = 4, Paladin 3; other crafters' and unsourced rows don't count")
+    test.assertEqual(5, row.have)
+    test.assertEqual(3, row.spare, "3 bank + 2 bags − 2 your own kit needs")
+    test.assertEqual(4, row.craft)
+    test.assertEqual("Root Tea: alts need 7 · you have 5 (3 bank, 2 bags) · Craft 4", SupplyPlan.Line(row))
+    test.assertEqual("Druid 4", SupplyPlan.AltText(row.alts[1], 10 * DAY))
+    test.assertTrue(row.alts[2].stale, "seen two days ago")
+    test.assertEqual("Paladin 3 (Seen 2 days ago)", SupplyPlan.AltText(row.alts[2], 10 * DAY))
+end)
+
+test.test("alts never seen count zero, and so does the character playing", function()
+    local rows = build({
+        alt("druid", "Druid", { carry(1, 10, "craft", "me") }, nil, nil, nil),
+        alt("me", "Me", { carry(1, 10, "craft", "me") }, {}, nil, 10 * DAY),
+    })
+    test.assertEqual(0, #rows, "an empty plan")
+end)
+
+test.test("with enough spare there's nothing to craft, and the line leaves Craft out", function()
+    local rows = build({ alt("druid", "Druid", { carry(1, 4, "craft", "me") }, {}, nil, 10 * DAY) },
+        { bank = { [1] = 20 } })
+    test.assertEqual(0, rows[1].craft)
+    test.assertEqual("Root Tea: alts need 4 · you have 20 (20 bank, 0 bags)", SupplyPlan.Line(rows[1]))
+end)
+
+-- A database with the crafter (aria, playing) and a druid alt.
+local function supplyWorld(druidBags)
+    local database = addon.Persistence.NewDatabase()
+    database.characters.aria = addon.Persistence.NewCharacter("Aria")
+    database.characters.druid = addon.Persistence.NewCharacter("Druid")
+    database.characters.druid.characterList = { carry(1, 6, "craft", "aria") }
+    if druidBags ~= nil then
+        database.characters.druid.bags = { seenAt = 100, counts = druidBags }
+    end
+    database.characters.aria.bank = { seenAt = 100, counts = { [1] = 1 } }
+    local library = addon.Library.Create(database)
+    local state = addon.CarryState.Create({ base = database.characters.aria.characterList, library = library,
+        characterKey = "aria", characterName = "Aria", nameOf = function(itemID)
+            return itemID == 1 and "Root Tea" or ("Item " .. itemID)
+        end })
+    return state, database
+end
+
+test.test("CarryState:Supply reads the alts' saved lists and bags", function()
+    local state = supplyWorld({ [1] = 2 })
+    state:SetCounts({ [1] = 1 })
+    local rows = state:Supply(200)
+    test.assertEqual(1, #rows)
+    test.assertEqual(4, rows[1].need)
+    test.assertEqual(2, rows[1].craft, "1 bank + 1 bags spare")
+    test.assertEqual(0, #(supplyWorld(nil):Supply(200)), "a druid never seen")
+end)
+
+local function kitCheck(state)
+    local environment = FakeFrames.install({
+        C_Item = {
+            GetItemInfo = function(itemID)
+                return "Thing " .. itemID, nil, 1, 1, 1, "", "", 20, "", "icon"
+            end,
+            RequestLoadItemDataByID = function() end,
+        },
+    })
+    local view = addon.KitCheck.Create({ environment = environment, state = state,
+        itemInfo = addon.ItemInfo.Create(environment), now = function()
+            return 200
+        end })
+    view:Build(environment.CreateFrame("Frame"))
+    return view
+end
+
+test.test("the Kit | Supply switch shows only with a plan, with a gray count badge", function()
+    local state = supplyWorld({})
+    local view = kitCheck(state)
+    test.assertTrue(view.supplySwitch:IsShown())
+    test.assertEqual("1", view.supplySwitch.badge.count.text)
+    test.assertEqual(table.concat({ addon.Theme.Color("label") }, ","),
+        table.concat(view.supplySwitch.badge.count.color or {}, ","), "gray, never red")
+
+    local supply = view.supplySwitch.buttons.supply
+    supply.scripts.OnClick(supply, "LeftButton")
+    test.assertTrue(view.supply:IsShown())
+    test.assertFalse(view.need:IsShown())
+    test.assertEqual("Root Tea: alts need 6 · you have 1 (1 bank, 0 bags) · Craft 5", view.supplyRows[1].line.text)
+    test.assertEqual("→ Druid 6", view.supplyRows[1].alts.text)
+
+    local other = kitCheck((supplyWorld(nil)))
+    test.assertFalse(other.supplySwitch:IsShown(), "no plan: the Kit check is unchanged")
+    test.assertEqual("kit", other.tab)
+end)

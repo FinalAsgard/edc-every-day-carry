@@ -1,7 +1,7 @@
 local test = require("tests.test_helper")
 
 local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/RouteMenus.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
-    "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
+    "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua", "Core/SupplyPlan.lua",
     "Core/TooltipLine.lua")
 
 local function newState(base)

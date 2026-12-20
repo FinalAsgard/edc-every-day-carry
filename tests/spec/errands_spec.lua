@@ -12,6 +12,7 @@ local addon = test.newAddon(
     "Core/CarrySummary.lua",
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
+    "Core/SupplyPlan.lua",
     "Core/BankSnapshot.lua",
     "Core/CharacterSnapshot.lua",
     "Core/PlaceJobs.lua",

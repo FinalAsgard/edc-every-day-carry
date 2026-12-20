@@ -32,6 +32,9 @@ local KitCheck = {
     IGNORED_LINE = 26,
     IGNORED_ROW = 28,
     IGNORE = "Ignore on this character",
+    -- Kit | Supply: the switch on a character who crafts for others.
+    SUPPLY_TAB_WIDTH = 78,
+    SUPPLY_ROW_HEIGHT = 40,
     -- The errand strip under the header (bank, merchant, mailbox).
     ERRAND_HEIGHT = 42,
     ERRAND_BUTTON_HEIGHT = 30,
@@ -75,6 +78,10 @@ function KitCheck.Create(options)
         -- Errands (optional): the one-click buttons for the open town
         -- window.
         errands = options.errands,
+        -- now(): the time, for Supply ages (optional).
+        now = options.now,
+        tab = "kit",
+        supplyRows = {},
         errandButtons = {},
         errandHeight = 0,
         rows = {},
@@ -650,8 +657,10 @@ function View:Build(parent)
     self.page = page
     self:BuildChips(page)
     self:BuildErrands(page)
+    self:BuildSupplySwitch(page)
     self:BuildSquaredAway(page)
     self:BuildNeed(page)
+    self:BuildSupply(page)
     self:BuildIgnored(page)
     self:BuildNote(page)
     if self.onMovingOut ~= nil then
@@ -659,6 +668,152 @@ function View:Build(parent)
     end
     self:Refresh()
     return page
+end
+
+-- Kit | Supply: a segmented switch at the right of the header, styled
+-- like the Base loadout's, with a gray count badge on Supply (never red:
+-- alt needs aren't this character's problem). Shown only when the Supply
+-- plan isn't empty.
+function View:BuildSupplySwitch(page)
+    local switch = self:CreateFrame("Frame", page)
+    switch:SetSize(KitCheck.SUPPLY_TAB_WIDTH * 2 + 4, 28)
+    if self.placeButton ~= nil then
+        switch:SetPoint("RIGHT", self.placeButton, "LEFT", -6, 0)
+    else
+        switch:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, 1)
+    end
+    Theme.Fill(switch, "raised")
+    Theme.Border(switch, "border")
+    switch.buttons = {}
+    local keys = { "kit", "supply" }
+    local index
+    for index = 1, #keys do
+        local key = keys[index]
+        local button = self:CreateFrame("Button", switch)
+        button:SetSize(KitCheck.SUPPLY_TAB_WIDTH, 24)
+        button:SetPoint("LEFT", switch, "LEFT", 2 + (index - 1) * KitCheck.SUPPLY_TAB_WIDTH, 0)
+        button.fill = Theme.Fill(button, "primary")
+        button.label = Theme.Text(button, key == "kit" and "Kit" or "Supply", "semibold", 12, "label")
+        button.label:SetPoint("LEFT", button, "LEFT", 10, 0)
+        button.key = key
+        button:SetScript("OnClick", function()
+            self:SelectTab(key)
+        end)
+        switch.buttons[key] = button
+    end
+    local badge = self:CreateFrame("Frame", switch.buttons.supply)
+    badge:SetSize(20, 18)
+    badge:SetPoint("RIGHT", switch.buttons.supply, "RIGHT", -6, 0)
+    badge.fill = Theme.Fill(badge, "surface")
+    badge.count = Theme.Text(badge, "0", "semibold", 11, "label")
+    badge.count:SetPoint("CENTER", badge, "CENTER", 0, 0)
+    switch.badge = badge
+    switch:Hide()
+    self.supplySwitch = switch
+end
+
+-- Shows "kit" or "supply".
+function View:SelectTab(tab)
+    if self.tab == tab then
+        return
+    end
+    self.tab = tab
+    self:Refresh()
+end
+
+function View:RefreshSupplySwitch(rows)
+    local switch = self.supplySwitch
+    if #rows == 0 then
+        switch:Hide()
+        self.tab = "kit"
+        return
+    end
+    switch:Show()
+    switch.badge.count:SetText(tostring(#rows))
+    local key, button
+    for key, button in pairs(switch.buttons) do
+        if key == self.tab then
+            button.fill:Show()
+            button.label:SetTextColor(Theme.Color("onPrimary"))
+        else
+            button.fill:Hide()
+            button.label:SetTextColor(Theme.Color("label"))
+        end
+    end
+end
+
+-- The Supply list: per item, what the alts need, what you have and what to
+-- craft, then each alt's part.
+function View:BuildSupply(page)
+    local supply = self:CreateFrame("Frame", page)
+    supply:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 12)
+    supply:SetPoint("RIGHT", page, "RIGHT", -16, 0)
+    supply:SetHeight(1)
+    supply:Hide()
+    self.supply = supply
+end
+
+function View:SupplyRow(index)
+    local row = self.supplyRows[index]
+    if row ~= nil then
+        return row
+    end
+    row = self:CreateFrame("Frame", self.supply)
+    row:SetHeight(KitCheck.SUPPLY_ROW_HEIGHT)
+    row.line = Theme.Text(row, "", "semibold", 12, "text")
+    row.line:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -2)
+    row.line:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+    row.line:SetJustifyH("LEFT")
+    row.line:SetWordWrap(false)
+    row.alts = Theme.Text(row, "", "regular", 11, "muted")
+    row.alts:SetPoint("TOPLEFT", row.line, "BOTTOMLEFT", 12, -4)
+    row.alts:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+    row.alts:SetJustifyH("LEFT")
+    row.alts:SetWordWrap(false)
+    self.supplyRows[index] = row
+    return row
+end
+
+-- "→ Druid 4 · Paladin 3", stale ages dimmed.
+function KitCheck.SupplyAlts(row, now)
+    local parts = {}
+    local index
+    for index = 1, #row.alts do
+        local alt = row.alts[index]
+        local text = addon.SupplyPlan.AltText(alt, now)
+        if alt.stale then
+            text = Theme.ColorCode("faint") .. text .. "|r"
+        end
+        table.insert(parts, text)
+    end
+    return "→ " .. table.concat(parts, " · ")
+end
+
+-- Draws the Supply list; returns its height.
+function View:RefreshSupply(rows)
+    local top = KitCheck.CHIPS_HEIGHT + self.errandHeight + 12
+    self.supply:ClearAllPoints()
+    self.supply:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -top)
+    self.supply:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
+    local now = self.now ~= nil and self.now() or nil
+    local index
+    for index = 1, #rows do
+        local row = self:SupplyRow(index)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", self.supply, "TOPLEFT", 0, -(index - 1) * KitCheck.SUPPLY_ROW_HEIGHT)
+        row:SetPoint("RIGHT", self.supply, "RIGHT", 0, 0)
+        row.line:SetText(addon.SupplyPlan.Line(rows[index]))
+        row.alts:SetText(KitCheck.SupplyAlts(rows[index], now))
+        row.itemID = rows[index].itemID
+        row:Show()
+    end
+    for index = #rows + 1, #self.supplyRows do
+        self.supplyRows[index].itemID = nil
+        self.supplyRows[index]:Hide()
+    end
+    local height = #rows * KitCheck.SUPPLY_ROW_HEIGHT
+    self.supply:SetHeight(math.max(1, height))
+    return height
 end
 
 -- The errand strip: one button per job at the open town window ("Stash
@@ -951,8 +1106,17 @@ function View:Refresh()
     self.summary = summary
     self:RefreshChips()
     self:RefreshErrands()
+    local supplyRows = self.state.Supply ~= nil and self.state:Supply(self.now ~= nil and self.now() or nil) or {}
+    self.supplyPlan = supplyRows
+    self:RefreshSupplySwitch(supplyRows)
     local need = self.need
-    if summary.allSet then
+    if self.tab == "supply" then
+        need:Hide()
+        self.squared:Hide()
+        self.supply:Show()
+        self.contentHeight = self:RefreshSupply(supplyRows)
+    elseif summary.allSet then
+        self.supply:Hide()
         need:Hide()
         self.squared:Show()
         if #summary.activeLists > 0 then
@@ -964,6 +1128,7 @@ function View:Refresh()
         end
         self.contentHeight = 0
     else
+        self.supply:Hide()
         self.squared:Hide()
         need:Show()
         local y, rowIndex = self:Section(need.needHeading, "STILL NEED", summary.stillNeed, function(item)
@@ -1047,7 +1212,7 @@ end
 
 -- The header and the items (or Squared away), above the ignored line.
 function View:ItemsHeight()
-    if self.summary == nil or self.summary.allSet then
+    if self.summary == nil or (self.summary.allSet and self.tab ~= "supply") then
         return KitCheck.CHIPS_HEIGHT + self.errandHeight + KitCheck.SQUARED_HEIGHT
     end
     return KitCheck.CHIPS_HEIGHT + self.errandHeight + 12 + self.contentHeight + 6

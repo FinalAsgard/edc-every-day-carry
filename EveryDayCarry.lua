@@ -303,6 +303,9 @@ local function startInterface(database, characterKey, character)
                 bankHint = bankHint,
                 onMovingOut = movingOut,
                 errands = addon.errands,
+                now = function()
+                    return client:GetTime()
+                end,
             }),
             base = addon.BaseEditor.Create({
                 environment = environment,

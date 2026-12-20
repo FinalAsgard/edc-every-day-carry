@@ -578,6 +578,45 @@ function State:Jobs(bankCount)
     return jobs
 end
 
+-- Supply (SupplyPlan): what this character crafts that the other saved
+-- characters need, from their last saved lists, profiles, ignores, bags
+-- and banks. Empty without a library.
+function State:Supply(now)
+    if self.library == nil or self.characterKey == nil then
+        return {}
+    end
+    local characters = self.library:Characters()
+    local index
+    for index = 1, #characters do
+        characters[index].record = self.library:Character(characters[index].key)
+    end
+    local own = self:Requirements()
+    local record = self:Character()
+    return addon.SupplyPlan.Build({
+        currentKey = self.characterKey,
+        characters = characters,
+        requirementsFor = function(key, altRecord)
+            return (ActiveRequirements.Build({
+                universal = self.universal,
+                character = altRecord.characterList or {},
+                characterName = altRecord.displayName,
+                library = self.library,
+                characterKey = key,
+                record = altRecord,
+            }))
+        end,
+        ownNeed = function(itemID)
+            return own[itemID] ~= nil and own[itemID].min or 0
+        end,
+        ownStock = function(itemID)
+            local bank = record ~= nil and addon.BankSnapshot.Count(record.bank, itemID) or 0
+            return bank or 0, self.counts[itemID] or 0
+        end,
+        nameOf = self.nameOf,
+        now = now,
+    })
+end
+
 -- The items whose extras pulse at `place` (PlaceJobs.PulseItems).
 function State:PulseItems(place)
     return addon.PlaceJobs.PulseItems(place, self:Requirements(), function(entry)
