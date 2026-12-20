@@ -211,7 +211,7 @@ function Controller:CreditLetter(supply)
             local altIndex
             for altIndex = 1, #row.alts do
                 local alt = row.alts[altIndex]
-                if (held[row.itemID] or 0) > 0 and ErrandPlan.Recipient(alt.name, self.state.characterName) == to then
+                if (held[row.itemID] or 0) > 0 and self:SameName(alt.name, to) then
                     local credit = math.min(alt.need or 0, held[row.itemID])
                     held[row.itemID] = held[row.itemID] - credit
                     alt = { key = alt.key, name = alt.name, need = (alt.need or 0) - credit, stale = alt.stale,
@@ -356,9 +356,14 @@ function Controller:LetterBelongsElsewhere(name)
     local started = self.api:FreeAttachments() < self.api:Attachments() or (typed ~= nil and typed ~= "")
     -- Both sides the same way: "Thrall-Realm" typed on Thrall's realm is
     -- "Thrall".
-    -- Names compare without case: "thrall" typed is Thrall.
-    return started and string.lower(ErrandPlan.Recipient(typed, self.state.characterName) or "")
-        ~= string.lower(name or "")
+    return started and not self:SameName(typed, name)
+end
+
+-- Whether two recipient names are the same character: realm normalized
+-- (ErrandPlan.Recipient) and without case ("thrall" typed is Thrall).
+function Controller:SameName(a, b)
+    local current = self.state.characterName
+    return string.lower(ErrandPlan.Recipient(a, current) or "") == string.lower(ErrandPlan.Recipient(b, current) or "")
 end
 
 -- One "Attach for <name>" per recipient with Mail extras waiting; job

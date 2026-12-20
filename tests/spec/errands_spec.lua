@@ -1088,3 +1088,13 @@ test.test("a run stops when the kit changes under it (another Mission profile pi
     world.state.Requirements = original
     test.assertEqual("kit changed", world.runner:State().reason)
 end)
+
+test.test("an open letter typed in lower case still counts toward that alt's Supply need", function()
+    local api, errands = mailWorld({},
+        { { itemID = 5, bags = 12, reserve = 2, alts = { { key = "thrall", name = "Thrall-Realm", need = 10 } } } })
+    api.sides.bags["0:1"] = { itemID = 5, count = 12 }
+    api.letter[1] = { itemID = 5, count = 5 }
+    api.recipient = "thrall"
+    local letters = errands:Plan()
+    test.assertEqual(5, letters[1].count, "5 attached, 5 still owed, not 10 more")
+end)
