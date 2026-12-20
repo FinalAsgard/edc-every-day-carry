@@ -675,6 +675,7 @@ function View:BuildNeed(page)
     need.scroll, need.list = scroll, list
     need.needHeading = Theme.Text(list, "", "semibold", 12, "label")
     need.leaveHeading = Theme.Text(list, "", "semibold", 12, "label")
+    need.groupHeadings = {}
     self.need = need
 end
 
@@ -1075,6 +1076,7 @@ end
 
 KitCheck.SECTION_HEADING = 20
 KitCheck.SECTION_GAP = 14
+KitCheck.GROUP_HEADING = 18
 KitCheck.MAX_HEIGHT = 8 * (KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP)
 
 -- The quiet label under a row's count: the source on Still need ("Vendor",
@@ -1105,12 +1107,25 @@ function View:RouteLabel(section, item, covered)
     return RowRoutes.SourceLabel(routes), false
 end
 
--- Lays out one section from y (going down). Returns the next y and row index.
-function View:Section(heading, title, items, countText, y, rowIndex)
+-- A place group's heading inside a section ("Vendor · 3"), from the pool.
+function View:PlaceHeading(index)
+    local headings = self.need.groupHeadings
+    if headings[index] == nil then
+        headings[index] = Theme.Text(self.need.list, "", "semibold", 11, "muted")
+    end
+    return headings[index]
+end
+
+-- Lays out one section from y (going down), its rows grouped by place
+-- (RowRoutes.NeedGroup / LeaveGroup) under small headings. A row's quiet
+-- route label steps aside when its group heading already says it. Returns
+-- the next y, row index and group heading index.
+function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
     local list = self.need.list
+    local RowRoutes = addon.RowRoutes
     if #items == 0 then
         heading:Hide()
-        return y, rowIndex
+        return y, rowIndex, groupIndex
     end
     if y > 0 then
         y = y + KitCheck.SECTION_GAP
@@ -1120,57 +1135,87 @@ function View:Section(heading, title, items, countText, y, rowIndex)
     heading:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
     heading:Show()
     y = y + KitCheck.SECTION_HEADING
+    local section = items[1].need ~= nil and "need" or "leave"
+    local prepared = {}
     local index
     for index = 1, #items do
         local item = items[index]
-        local row = self:Row(rowIndex)
-        local name, icon = self.itemInfo:Get(item.itemID)
-        row.itemID = item.itemID
-        row.sourceId = item.sourceId
-        row.icon:SetTexture(icon)
-        row.name:SetText(name)
-        row.source:SetText(item.source or "")
-        row.count:SetText(countText(item))
-        local hint, age, covered
+        local entry = { item = item }
         if self.bankHint ~= nil and item.need ~= nil then
-            hint, age, covered = self.bankHint(item.itemID, item.need - (item.have or 0))
+            entry.hint, entry.age, entry.covered = self.bankHint(item.itemID, item.need - (item.have or 0))
         end
-        row.section = item.need ~= nil and "need" or "leave"
-        row.entry = item.entry
-        row.listName = item.source
-        -- Own bank first: when it covers the shortfall, the bank hint says
-        -- so and the source steps aside.
-        local route, forgotten = self:RouteLabel(row.section, item, covered)
-        row.routeForgotten = forgotten
-        row.count:ClearAllPoints()
-        if route ~= nil then
-            row.route:SetText(route)
-            row.route:SetTextColor(Theme.Color(row.routeForgotten and "faint" or "label"))
-            row.route:Show()
-            row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
-        else
-            row.route:SetText("")
-            row.route:Hide()
-            row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
-        end
-        if hint ~= nil then
-            row.bank.text:SetText(hint)
-            row.bank.age = age
-            local width = row.bank.text:GetStringWidth()
-            row.bank:SetWidth(math.max(20, tonumber(width) or (#hint * 6)))
-            row.bank:Show()
-        else
-            row.bank.age = nil
-            row.bank:Hide()
-        end
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
-        row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
-        row:Show()
-        y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
-        rowIndex = rowIndex + 1
+        table.insert(prepared, entry)
     end
-    return y, rowIndex
+    local groups = RowRoutes.Groups(prepared, function(entry)
+        local routes = self.state:Routes(entry.item.entry)
+        if section == "need" then
+            return RowRoutes.NeedGroup(routes, entry.covered)
+        end
+        return RowRoutes.LeaveGroup(routes)
+    end)
+    local groupNumber
+    for groupNumber = 1, #groups do
+        local group = groups[groupNumber]
+        local label = self:PlaceHeading(groupIndex)
+        label:SetText(group.label .. " · " .. #group.items)
+        label:ClearAllPoints()
+        label:SetPoint("TOPLEFT", list, "TOPLEFT", 2, -y)
+        label:Show()
+        groupIndex = groupIndex + 1
+        y = y + KitCheck.GROUP_HEADING
+        for index = 1, #group.items do
+            local entry = group.items[index]
+            local item = entry.item
+            local row = self:Row(rowIndex)
+            local name, icon = self.itemInfo:Get(item.itemID)
+            row.itemID = item.itemID
+            row.sourceId = item.sourceId
+            row.icon:SetTexture(icon)
+            row.name:SetText(name)
+            row.source:SetText(item.source or "")
+            row.count:SetText(countText(item))
+            local hint, age, covered = entry.hint, entry.age, entry.covered
+            row.section = section
+            row.entry = item.entry
+            row.listName = item.source
+            row.group = group.label
+            -- Own bank first: when it covers the shortfall, the bank hint says
+            -- so and the source steps aside.
+            local route, forgotten = self:RouteLabel(row.section, item, covered)
+            if route == group.label then
+                route = nil
+            end
+            row.routeForgotten = forgotten
+            row.count:ClearAllPoints()
+            if route ~= nil then
+                row.route:SetText(route)
+                row.route:SetTextColor(Theme.Color(row.routeForgotten and "faint" or "label"))
+                row.route:Show()
+                row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
+            else
+                row.route:SetText("")
+                row.route:Hide()
+                row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+            end
+            if hint ~= nil then
+                row.bank.text:SetText(hint)
+                row.bank.age = age
+                local width = row.bank.text:GetStringWidth()
+                row.bank:SetWidth(math.max(20, tonumber(width) or (#hint * 6)))
+                row.bank:Show()
+            else
+                row.bank.age = nil
+                row.bank:Hide()
+            end
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+            row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
+            row:Show()
+            y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
+            rowIndex = rowIndex + 1
+        end
+    end
+    return y, rowIndex, groupIndex
 end
 
 function View:Refresh()
@@ -1206,13 +1251,17 @@ function View:Refresh()
         self.supply:Hide()
         self.squared:Hide()
         need:Show()
-        local y, rowIndex = self:Section(need.needHeading, "STILL NEED", summary.stillNeed, function(item)
-            return KitCheck.CountText(item.have, item.need)
-        end, 0, 1)
-        y, rowIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", summary.leaveBehind, function(item)
+        local y, rowIndex, groupIndex = self:Section(need.needHeading, "STILL NEED", summary.stillNeed,
+            function(item)
+                return KitCheck.CountText(item.have, item.need)
+            end, 0, 1, 1)
+        y, rowIndex, groupIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", summary.leaveBehind, function(item)
             return KitCheck.LeaveText(item.extra, item.mode, item.max)
-        end, y, rowIndex)
+        end, y, rowIndex, groupIndex)
         local index
+        for index = groupIndex, #need.groupHeadings do
+            need.groupHeadings[index]:Hide()
+        end
         for index = rowIndex, #self.rows do
             self.rows[index].itemID = nil
             self.rows[index].sourceId = nil

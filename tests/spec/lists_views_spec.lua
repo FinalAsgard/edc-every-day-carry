@@ -2166,9 +2166,11 @@ test.test("the read-only Library view shows the same tags", function()
 end)
 
 -- A visible Kit check row's route text ("" when hidden).
+-- What a Kit check row says about its place: its quiet route label, or
+-- the group heading it sits under when that already says it.
 local function routeText(world, name)
     local row = kitRow(world, name)
-    return row.route:IsShown() and row.route.text or ""
+    return row.route:IsShown() and row.route.text or row.group
 end
 
 -- The labels of the Kit check's open row menu, in order.
@@ -2215,7 +2217,7 @@ test.test("Kit check rows show the source on Still need and the action on Leave 
 
     test.assertEqual("Craft", routeText(world, "Morning Glory Dew"), "crafted here")
     test.assertEqual("Brin Hollowmere · 0 in bank, 0 on hand", routeText(world, "Major Healing Potion"), "never seen: zero")
-    test.assertEqual("", routeText(world, "Elixir of the Mongoose"), "no source, nothing shown")
+    test.assertEqual("No source", routeText(world, "Elixir of the Mongoose"), "no source: the No source group")
     test.assertEqual("Sell", routeText(world, "Thing 400"))
     test.assertEqual("Bank", routeText(world, "Thing 500"), "Mail to me acts as Bank here")
     test.assertEqual("Mail to Brin Hollowmere", routeText(world, "Thing 600"))
@@ -2225,6 +2227,35 @@ test.test("Kit check rows show the source on Still need and the action on Leave 
         nameOf = function() return "" end })
     test.assertEqual("bank", bryn:Routes(toBryn).action, "and Mail to Bryn is Bank on Bryn")
     test.assertEqual("craft", bryn:Routes(theirs).source, "and Craft on Bryn reads Craft there")
+end)
+
+test.test("Still need and Leave behind group their rows under place headings", function()
+    local world = newWorld()
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    local vendor, theirs, plain = carry(100, 5), carry(200, 5), carry(300, 1)
+    addon.RowRoutes.SetSource(vendor, "vendor")
+    addon.RowRoutes.SetSource(theirs, "craft", "bryn", "Brin Hollowmere")
+    local sell = { itemID = 400, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(sell, "vendor")
+    local toBryn = { itemID = 600, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(toBryn, "mail", "bryn", "Brin Hollowmere")
+    local banked = { itemID = 700, mode = "limit", count = 0 }
+    makeList(world, "Healer", "cat1", { vendor, theirs, plain, sell, toBryn, banked }, true)
+    world.state:SetCounts({ [400] = 2, [600] = 2, [700] = 2 })
+    world.window:Show()
+
+    local headings = {}
+    local index
+    for index = 1, #world.kitCheck.need.groupHeadings do
+        local heading = world.kitCheck.need.groupHeadings[index]
+        if heading:IsShown() then
+            table.insert(headings, heading.text)
+        end
+    end
+    test.assertEqual("Vendor · 1,Crafted on Brin Hollowmere · 1,No source · 1,Bank · 1,Mail to Brin Hollowmere · 1,Sell · 1",
+        table.concat(headings, ","))
+    test.assertFalse(kitRow(world, "Thing 400").route:IsShown(), "the Sell heading already says it")
+    test.assertTrue(kitRow(world, "Major Healing Potion").route:IsShown(), "the crafter's stock still shows")
 end)
 
 test.test("right-clicking a Still need row changes the deciding list's source at once", function()

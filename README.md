@@ -109,6 +109,7 @@ Each list row can say where an item comes from and what to do with any extra:
 - **Source** (Carry rows, right-click › Set Source Location): Vendor, AH, Gather or **Craft** on a character. On every other character the row reads "Crafted on <name>", with that character's last-seen bank and bags: "Thrall · 2 in bank, 10 on hand".
 - **Disposition** (every row, right-click › Set Disposition): Bank (the default), **Mail to <character>**, Vendor, AH, Craft or Destroy (a label only: EDC never deletes anything).
 - In the editor a row tags what it sets: "Source: Craft on Thrall · Disposition: Mail to Brin".
+- The Kit check groups Still need by where to get each item (Bank, Vendor, AH, Craft, Crafted on <name>, Gather) and Leave behind by disposition (Bank, Mail to <name>, Sell, …).
 - The Kit check shows each row's source on Still need and its disposition on Leave behind; right-click a row there to change them on the list that decided it. When your own bank covers a shortfall it says so instead.
 - **The right place glows**: with the bank, a merchant, the mailbox or the Auction House open, the red outlines of the extras that belong there pulse, and the Kit check opens by itself when there's a job there.
 - **One-click errands** at the top of the Kit check, one stack at a time with progress on the button:

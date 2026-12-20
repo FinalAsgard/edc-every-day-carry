@@ -284,6 +284,64 @@ function RowRoutes.PickerCharacters(characters, currentKey)
     return others
 end
 
+-- The place group a Kit check row sits under, from Resolve's result:
+-- key, label and rank (groups go by rank, then label). Still need groups by
+-- where to get it: "Bank" when this character's own bank covers it
+-- (`covered`), then Vendor, AH, Craft, "Crafted on <name>", Gather and
+-- "No source". Leave behind groups by disposition: Bank, "Mail to <name>",
+-- Sell, AH, Craft, Destroy.
+function RowRoutes.NeedGroup(routes, covered)
+    if covered then
+        return "bank", "Bank", 1
+    end
+    if routes.source == "craftedOn" then
+        return "craftedOn:" .. tostring(routes.sourceCharacter), "Crafted on " .. tostring(routes.sourceName), 5
+    end
+    local ranks = { vendor = 2, ah = 3, craft = 4, gather = 6 }
+    if routes.source ~= nil and ranks[routes.source] ~= nil then
+        return routes.source, RowRoutes.SOURCE_NAMES[routes.source], ranks[routes.source]
+    end
+    return "none", "No source", 9
+end
+
+function RowRoutes.LeaveGroup(routes)
+    if routes.action == "mail" then
+        return "mail:" .. tostring(routes.actionCharacter), "Mail to " .. tostring(routes.actionName), 2
+    end
+    local ranks = { vendor = 3, ah = 4, craft = 5, destroy = 6 }
+    if ranks[routes.action] ~= nil then
+        return routes.action, RowRoutes.ACTION_TAGS[routes.action], ranks[routes.action]
+    end
+    return "bank", RowRoutes.ACTION_NAMES.bank, 1
+end
+
+-- `items` split into place groups: { { key, label, items }, ... } by rank,
+-- then label; items keep their order. groupOf(item) -> key, label, rank.
+function RowRoutes.Groups(items, groupOf)
+    local byKey, groups = {}, {}
+    local index
+    for index = 1, #(items or {}) do
+        local key, label, rank = groupOf(items[index])
+        local group = byKey[key]
+        if group == nil then
+            group = { key = key, label = label, rank = rank or 9, items = {} }
+            byKey[key] = group
+            table.insert(groups, group)
+        end
+        table.insert(group.items, items[index])
+    end
+    table.sort(groups, function(a, b)
+        if a.rank ~= b.rank then
+            return a.rank < b.rank
+        end
+        if a.label ~= b.label then
+            return a.label < b.label
+        end
+        return a.key < b.key
+    end)
+    return groups
+end
+
 -- What a Still need row says about where to get the item, from Resolve's
 -- result: "Vendor", "AH", "Gather", "Craft", "Crafted on Thrall", or nil.
 function RowRoutes.SourceLabel(routes)

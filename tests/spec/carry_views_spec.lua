@@ -1049,7 +1049,7 @@ test.test("own bank first: when the bank covers the shortfall the row shows the 
         for index = 1, #world.kitCheck.rows do
             local row = world.kitCheck.rows[index]
             if row:IsVisible() and row.name.text == name then
-                return row.route:IsShown() and row.route.text or ""
+                return row.route:IsShown() and row.route.text or row.group
             end
         end
     end
@@ -1057,6 +1057,6 @@ test.test("own bank first: when the bank covers the shortfall the row shows the 
 
     addon.BankSnapshot.Record(world.bank, { [100] = 38, [200] = 2 }, 1000)
     world.state:SetCounts({})
-    test.assertEqual("", routeOf("Morning Glory Dew"), "38 in bank covers the 20")
+    test.assertEqual("Bank", routeOf("Morning Glory Dew"), "38 in bank covers the 20: the Bank group")
     test.assertEqual("Vendor", routeOf("Major Healing Potion"), "2 in bank doesn't cover 5")
 end)
