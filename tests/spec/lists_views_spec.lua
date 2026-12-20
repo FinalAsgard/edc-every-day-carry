@@ -2134,8 +2134,12 @@ test.test("a shared list shares its sources and actions with every character usi
         universal = world.database.universalList, library = world.library, characterKey = "bryn",
         nameOf = function() return "" end })
     local shared = world.database.lists[id].items[1]
-    test.assertEqual("Craft", world.state:RouteTag(shared))
-    test.assertEqual("Aria", bryn:RouteTag(shared), "Bryn sees who crafts it")
+    local function tag(state)
+        local key, names = state:RouteCharacters()
+        return addon.RowRoutes.Tag(shared, key, names)
+    end
+    test.assertEqual("Craft", tag(world.state))
+    test.assertEqual("Aria", tag(bryn), "Bryn sees who crafts it")
 end)
 
 test.test("the read-only Library view shows the same tags", function()

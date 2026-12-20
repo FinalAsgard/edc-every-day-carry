@@ -628,13 +628,6 @@ function State:PulseItems(place)
     end)
 end
 
--- The dim tag for a row of a list ("Thrall · Sell"), or nil on the
--- defaults; and true when it names a forgotten character.
-function State:RouteTag(entry)
-    local key, names = self:RouteCharacters()
-    return addon.RowRoutes.Tag(entry, key, names)
-end
-
 function State:ForgetCharacter(key)
     if self.library == nil then
         return nil, "no library"
