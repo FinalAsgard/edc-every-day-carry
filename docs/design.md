@@ -107,7 +107,8 @@ Each list row can say where the item comes from and what to do with any extra. T
 - While the **bank**, a **merchant** or the **mailbox** is open, the Kit check shows errand buttons at the top, their text naming the job. Two jobs get two buttons.
   - **Bank**: "Stash 6" deposits every extra whose action is Bank; "Take 12" withdraws shortfalls from this character's bank, splitting stacks for exact counts.
   - **Merchant**: "Sell 4" sells Vendor-action extras (no confirmation, as buyback can undo it; items worth nothing are skipped). "Buy 8 · 2g 40s" buys Vendor-sourced shortfalls this merchant sells, less what's in this character's bank. Bundles are rounded up. If money runs short it buys what fits from the top. Rows set to Craft are never bought.
-  - **Mailbox**: "Attach for Thrall" fills the send form with Mail-action extras for that character, up to 12 per letter. The player presses Send.
+  - **Mailbox**: "Attach for Thrall" fills the send form with Mail-disposition extras for that character, up to 12 per letter. The player presses Send. On Forever the letter is addressed to the full "First Last" name, saved when that character logs in (until then, the first name).
+- **Character names**: buttons, tags and labels use the first name, or the full name when two saved characters share a first name.
   - **Auction House**: no automation, only the glow.
 - Moves go one stack at a time, waiting for the server, with progress on the button ("Stashing… 3 / 6"). A run stops cleanly when combat starts, the window closes, the cursor holds something or the bags change, and the next click finishes it. A full bank or full bags does what fits: "Bank full · 2 left".
 - **Opening by itself**: opening one of those windows with a job there opens the Kit check if it's folded, the launcher button is on and "Open when something's short" is on. It skips the 10-minute quiet period and never opens in combat. With no job there, nothing opens.
