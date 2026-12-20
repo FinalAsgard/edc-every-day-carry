@@ -178,6 +178,17 @@ local function fakeApi(options)
     function api:Attachments()
         return self.attachmentSlots
     end
+    function api:LetterItems()
+        local items = {}
+        local index
+        for index = 1, self.attachmentSlots do
+            local held = self.letter[index]
+            if held ~= nil then
+                items[held.itemID] = (items[held.itemID] or 0) + held.count
+            end
+        end
+        return items
+    end
     function api:Attached(index)
         return self.letter[index] ~= nil
     end
@@ -830,4 +841,68 @@ test.test("a letter typed to Name-Realm on that realm counts as the same recipie
     test.assertFalse(errands:LetterBelongsElsewhere("Thrall"))
     api.recipient = "Brin-Realm"
     test.assertTrue(errands:LetterBelongsElsewhere("Thrall"), "a different character still waits")
+end)
+
+test.test("an extra worked out from counts the bags have since left behind waits for the next scan", function()
+    local world = errandWorld({ limitRow(1, 4, "vendor") })
+    world.api.sides.bags["0:1"] = { itemID = 1, count = 10 }
+    world.api.prices[1] = 30
+    world.api.money = 0
+    world.state:SetCounts({ [1] = 10 })
+    world.places:Set("merchant")
+    test.assertEqual("Sell 6*", buttonLabels(world))
+    world.api.sides.bags["0:1"].count = 8
+    test.assertFalse(world.errands:Start("sell"), "the saved 10 aren't in the bags any more")
+    world.state:SetCounts({ [1] = 8 })
+    world.api.selling = true
+    world.errands:Start("sell")
+    world.api:RunTimers()
+    test.assertEqual(4, world.api:CountItem(1), "the 4 the kit keeps stay")
+end)
+
+test.test("a split stops when its stack no longer holds what was planned", function()
+    local api = fakeApi()
+    api.sides.bags["0:1"] = { itemID = 1, count = 8 }
+    local runner = newRunner(api, "bank")
+    runner:Run("stash", "bank", "bank", { { itemID = 1, bag = 0, slot = 1, count = 6, split = true, stackCount = 10 } }, 6)
+    test.assertEqual("bags changed", runner:State().reason)
+end)
+
+test.test("Buy spends only on a click that saw the quote: a changed quote redraws first", function()
+    local world = errandWorld({ vendorRow(2, 6, "vendor") })
+    world.api.goods[2] = { index = 1, price = 1000, bundle = 1, maxStack = 20 }
+    world.api.money = 3000
+    world.places:Set("merchant")
+    test.assertEqual("Buy 3 · 30s · 3 left*", buttonLabels(world))
+    world.api.money = 100000
+    test.assertFalse(world.errands:Start("buy"), "more money since: no spending on the old quote")
+    test.assertEqual(0, world.api:CountItem(2))
+    world.errands:Buttons()
+    test.assertTrue(world.errands:Start("buy") ~= false, "the redrawn quote can be clicked")
+end)
+
+test.test("Attach again for the same alt adds only what the open letter doesn't hold yet", function()
+    local api, errands = mailWorld({
+        { itemID = 5, extra = 6, action = "mail", recipient = "druid", recipientName = "Druid-Realm" },
+    })
+    api.sides.bags["0:1"] = { itemID = 5, count = 10 }
+    api.letter[1] = { itemID = 5, count = 4 }
+    api.recipient = "Druid"
+    local letters = errands:Plan()
+    test.assertEqual(2, letters[1].count, "4 already in the letter, 2 still owed")
+end)
+
+test.test("an attachment slow to show is waited for before calling the letter full", function()
+    local api = fakeApi()
+    api.sides.bags["0:1"] = { itemID = 1, count = 2 }
+    local shows = 0
+    local attached = api.Attached
+    function api:Attached(index)
+        shows = shows + 1
+        return shows > 2 and attached(self, index)
+    end
+    local runner = newRunner(api, "mailbox")
+    runner:Run("attach", "mailbox", "mail", { { itemID = 1, bag = 0, slot = 1, count = 2, split = false } }, 2)
+    api:RunTimers()
+    test.assertEqual("done", runner:State().status)
 end)

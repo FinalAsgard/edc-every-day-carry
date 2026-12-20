@@ -92,11 +92,18 @@ function Controller:Plan(first)
     end
     local jobs = self.state:Jobs(self.bankCount)
     local extras, shortfalls = {}, {}
+    local bagSlots = self.api:Slots("bags")
+    local settled = self:Settled(bagSlots)
     local index
     for index = 1, #jobs.leaveBehind do
         local item = jobs.leaveBehind[index]
-        table.insert(extras, { itemID = item.itemID, extra = item.extra, action = item.action,
-            recipient = item.recipient, recipientName = item.recipientName })
+        -- Only once the saved counts match the bags: an extra worked out
+        -- from counts the bags have since left behind could take part of
+        -- what the kit keeps.
+        if settled(item.itemID) then
+            table.insert(extras, { itemID = item.itemID, extra = item.extra, action = item.action,
+                recipient = item.recipient, recipientName = item.recipientName })
+        end
     end
     for index = 1, #jobs.stillNeed do
         local item = jobs.stillNeed[index]
@@ -118,13 +125,16 @@ function Controller:Plan(first)
             local send = sends[index]
             local item
             for item = 1, #send.items do
-                table.insert(extras, { itemID = send.items[item].itemID, extra = send.items[item].count,
-                    action = "mail", recipient = send.recipient, recipientName = send.name })
+                if settled(send.items[item].itemID) then
+                    table.insert(extras, { itemID = send.items[item].itemID, extra = send.items[item].count,
+                        action = "mail", recipient = send.recipient, recipientName = send.name })
+                end
             end
         end
+        self:CreditLetter(extras)
         return ErrandPlan.Mail({
             extras = extras,
-            bagSlots = self.api:Slots("bags"),
+            bagSlots = bagSlots,
             attachments = self.api:FreeAttachments(),
             first = first,
         })
@@ -133,7 +143,7 @@ function Controller:Plan(first)
         return ErrandPlan.Merchant({
             extras = extras,
             shortfalls = shortfalls,
-            bagSlots = self.api:Slots("bags"),
+            bagSlots = bagSlots,
             sellPrice = function(itemID)
                 return self.api:SellPrice(itemID)
             end,
@@ -144,9 +154,53 @@ function Controller:Plan(first)
     return ErrandPlan.Bank({
         extras = extras,
         shortfalls = shortfalls,
-        bagSlots = self.api:Slots("bags"),
+        bagSlots = bagSlots,
         bankSlots = self.api:Slots("bank"),
     })
+end
+
+-- Whether an item's saved count (CarryState, debounced) matches the bags
+-- now: returns function(itemID) -> boolean. Counts without a scan yet
+-- count as settled.
+function Controller:Settled(bagSlots)
+    local counts = self.state.counts
+    if counts == nil then
+        return function()
+            return true
+        end
+    end
+    local live = {}
+    local index
+    for index = 1, #(bagSlots or {}) do
+        local slot = bagSlots[index]
+        live[slot.itemID] = (live[slot.itemID] or 0) + (slot.count or 0)
+    end
+    local worn = self.state.worn or {}
+    return function(itemID)
+        return (live[itemID] or 0) + (worn[itemID] or 0) == (counts[itemID] or 0)
+    end
+end
+
+-- The letter being written already holds items for its recipient (an
+-- earlier Attach): those count toward that recipient's extras, so another
+-- Attach adds only what's still owed.
+function Controller:CreditLetter(extras)
+    if self.api.LetterItems == nil or self.api:FreeAttachments() >= self.api:Attachments() then
+        return
+    end
+    local held = self.api:LetterItems()
+    local to = ErrandPlan.Recipient(self.api:Recipient(), self.state.characterName)
+    local index
+    for index = 1, #extras do
+        local extra = extras[index]
+        if extra.action == "mail" and (held[extra.itemID] or 0) > 0
+            and ErrandPlan.Recipient(extra.recipientName, self.state.characterName) == to
+        then
+            local credit = math.min(extra.extra or 0, held[extra.itemID])
+            extra.extra = (extra.extra or 0) - credit
+            held[extra.itemID] = held[extra.itemID] - credit
+        end
+    end
 end
 
 -- The buttons to draw, in order: { job, label, primary, onClick }. The
@@ -176,6 +230,7 @@ function Controller:Buttons()
                 label = ErrandPlan.Full(job, plan[job].count)
             elseif job == "buy" then
                 label = ErrandPlan.BuyLabel(plan[job])
+                self.quote = label
             else
                 label = ErrandPlan.Label(job, plan[job].count)
             end
@@ -265,6 +320,12 @@ function Controller:Start(job)
     end
     local plan = self:Plan()
     if plan == nil or plan[job] == nil or plan[job].count == 0 then
+        return false
+    end
+    if job == "buy" and ErrandPlan.BuyLabel(plan[job]) ~= self.quote then
+        -- The money or the offer changed since the button was drawn: show
+        -- the new quote, and spend only on a click that saw it.
+        self.runner:Changed()
         return false
     end
     return self.runner:Run(job, self.places:Place(), Errands.DESTINATIONS[job], plan[job].moves, plan[job].count)

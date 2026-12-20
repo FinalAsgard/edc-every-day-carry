@@ -77,7 +77,7 @@ local function pick(itemID, stacks, wanted, ascending)
             local stack = stacks[index]
             local count = math.min(stack.count, remaining)
             table.insert(moves, { itemID = itemID, bag = stack.bag, slot = stack.slot, count = count,
-                split = count < stack.count })
+                split = count < stack.count, stackCount = stack.count })
             remaining = remaining - count
             moved = moved + count
         end
@@ -90,7 +90,7 @@ local function pick(itemID, stacks, wanted, ascending)
         local stack = stacks[index]
         if stack.count <= remaining then
             table.insert(moves, { itemID = itemID, bag = stack.bag, slot = stack.slot, count = stack.count,
-                split = false })
+                split = false, stackCount = stack.count })
             remaining = remaining - stack.count
             moved = moved + stack.count
         end
@@ -112,7 +112,8 @@ local function pick(itemID, stacks, wanted, ascending)
             end
         end
         if best ~= nil then
-            table.insert(moves, { itemID = itemID, bag = best.bag, slot = best.slot, count = remaining, split = true })
+            table.insert(moves, { itemID = itemID, bag = best.bag, slot = best.slot, count = remaining, split = true,
+                stackCount = best.count })
             moved = moved + remaining
         end
     end

@@ -26,6 +26,8 @@ local ErrandRunner = {
     -- Steps a purchase may take to show in the bags before it counts as
     -- refused (bags full, or the money ran out).
     BUY_WAITS = 5,
+    -- Steps to wait for an accepted attachment to show in the letter.
+    ATTACH_WAITS = 5,
 }
 addon.ErrandRunner = ErrandRunner
 
@@ -150,9 +152,12 @@ function Runner:Step()
         self:Wait()
         return
     end
+    -- The stack must be exactly what was planned: a split off a stack that
+    -- has since shrunk could take what the kit keeps.
     local itemID, count = self.api:Read(move.bag, move.slot)
     if itemID ~= move.itemID or count == nil or (move.split and count <= move.count)
         or (not move.split and count ~= move.count)
+        or (move.stackCount ~= nil and count ~= move.stackCount)
     then
         self:Finish("stopped", "bags changed")
         return
@@ -247,6 +252,18 @@ function Runner:CheckSell(move)
     self:Advance(move)
 end
 
+-- The window closed (or closed and opened again) during the wait: stops
+-- the run without touching the cursor, which may now hold the player's own
+-- pick. Returns true when it stopped.
+function Runner:Closed()
+    local state = self.state
+    if self.place() ~= state.place or (self.session ~= nil and self.session() ~= state.session) then
+        self:Finish("stopped", "closed")
+        return true
+    end
+    return false
+end
+
 -- After a move: wait while the slot is locked, then see whether it moved.
 function Runner:Check()
     local state = self.state
@@ -259,13 +276,25 @@ function Runner:Check()
         return
     end
     if self.attaching then
-        -- Still on the cursor, or the slot stayed empty: the letter took
-        -- nothing.
-        if self.api:CursorHasItem() or not self.api:Attached(self.attaching) then
-            if self.api:CursorHasItem() then
-                self.api:ClearCursor()
+        if self.api:CursorHasItem() then
+            -- Still on the cursor: the letter refused it.
+            if self:Closed() then
+                return
             end
+            self.api:ClearCursor()
             self:Finish("full")
+            return
+        end
+        if not self.api:Attached(self.attaching) then
+            -- Not in the letter yet: give the client a few steps first.
+            self.waits = self.waits + 1
+            if self.waits >= ErrandRunner.ATTACH_WAITS then
+                self:Finish("full")
+                return
+            end
+            self.api:After(ErrandRunner.STEP_SECONDS, function()
+                self:Check()
+            end)
             return
         end
         self:Advance(move)
@@ -295,6 +324,9 @@ function Runner:Check()
     if left > self.before - move.count then
         -- Nothing went: the other side has no room.
         if self.api:CursorHasItem() then
+            if self:Closed() then
+                return
+            end
             self.api:ClearCursor()
         end
         self:Finish("full")
@@ -564,6 +596,23 @@ function Api:Attached(index)
     end
     local ok, name = pcall(getItem, index)
     return ok and name ~= nil
+end
+
+-- What the letter being written holds: itemID -> count.
+function Api:LetterItems()
+    local items = {}
+    local getItem = self.environment.GetSendMailItem
+    if type(getItem) ~= "function" then
+        return items
+    end
+    local index
+    for index = 1, self:Attachments() do
+        local ok, name, itemID, _, count = pcall(getItem, index)
+        if ok and name ~= nil and type(itemID) == "number" then
+            items[itemID] = (items[itemID] or 0) + (tonumber(count) or 1)
+        end
+    end
+    return items
 end
 
 -- The name in the letter's To box, or "".
