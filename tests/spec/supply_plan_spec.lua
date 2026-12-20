@@ -150,3 +150,24 @@ test.test("the Kit | Supply switch shows only with a plan, with a gray count bad
     test.assertFalse(other.supplySwitch:IsShown(), "no plan: the Kit check is unchanged")
     test.assertEqual("kit", other.tab)
 end)
+
+test.test("send amounts come from the bags, keep your own kit's need, and go to alts by name", function()
+    local rows = build({
+        alt("druid", "Druid", { carry(1, 10, "craft", "me") }, {}, nil, 10 * DAY),
+        alt("paladin", "Paladin", { carry(1, 3, "craft", "me") }, {}, nil, 10 * DAY),
+        alt("bard", "Bard", { carry(2, 2, "craft", "me") }, {}, nil, 10 * DAY),
+    }, { need = { [1] = 2 }, bank = { [1] = 50 }, bags = { [1] = 14 } })
+    local sends = SupplyPlan.Sends(rows)
+    local text = {}
+    local index
+    for index = 1, #sends do
+        local items = {}
+        local item
+        for item = 1, #sends[index].items do
+            table.insert(items, sends[index].items[item].itemID .. "×" .. sends[index].items[item].count)
+        end
+        table.insert(text, sends[index].name .. " " .. table.concat(items, ","))
+    end
+    test.assertEqual("Druid 1×10 · Paladin 1×2", table.concat(text, " · "),
+        "12 spare in the bags (14 − 2 own); the bank can't be mailed; nothing of item 2 to send")
+end)

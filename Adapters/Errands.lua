@@ -102,6 +102,16 @@ function Controller:Plan()
             inBank = item.inBank })
     end
     if place == "mailbox" then
+        -- Supply sends to alts go in the same letters as Mail extras.
+        local sends = self.state.Supply ~= nil and addon.SupplyPlan.Sends(self.state:Supply()) or {}
+        for index = 1, #sends do
+            local send = sends[index]
+            local item
+            for item = 1, #send.items do
+                table.insert(extras, { itemID = send.items[item].itemID, extra = send.items[item].count,
+                    action = "mail", recipient = send.recipient, recipientName = send.name })
+            end
+        end
         return ErrandPlan.Mail({
             extras = extras,
             bagSlots = self.api:Slots("bags"),

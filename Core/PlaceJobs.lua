@@ -61,6 +61,9 @@ function PlaceJobs.HasJob(place, jobs)
             return true
         end
     end
+    if place == "mailbox" and #(jobs.supplySends or {}) > 0 then
+        return true
+    end
     local short = jobs.stillNeed or {}
     for index = 1, #short do
         local item = short[index]
@@ -75,6 +78,15 @@ function PlaceJobs.HasJob(place, jobs)
         end
     end
     return false
+end
+
+-- The Kit check tab an auto-open at `place` shows: "supply" at the
+-- mailbox with something to send an alt, else "kit".
+function PlaceJobs.OpenTab(place, jobs)
+    if place == "mailbox" and #((jobs or {}).supplySends or {}) > 0 then
+        return "supply"
+    end
+    return "kit"
 end
 
 -- Whether opening a place's window opens the Kit check by itself. facts:

@@ -28,7 +28,7 @@ addon.SupplyPlan = SupplyPlan
 --   nameOf          function(itemID) -> item name (for sorting and text)
 --   now             the time, for ages
 -- Returns rows by item name: { itemID, name, need, bank, bags, have,
--- spare, craft, alts = { { key, name, need, seenAt, stale }, ... } }.
+-- ownNeed, spare, craft, alts = { { key, name, need, seenAt, stale }, ... } }.
 function SupplyPlan.Build(options)
     local byItem, rows = {}, {}
     local characters = options.characters or {}
@@ -76,7 +76,8 @@ function SupplyPlan.Build(options)
         row.bank, row.bags = options.ownStock(row.itemID)
         row.bank, row.bags = row.bank or 0, row.bags or 0
         row.have = row.bank + row.bags
-        row.spare = math.max(0, row.have - (options.ownNeed(row.itemID) or 0))
+        row.ownNeed = options.ownNeed(row.itemID) or 0
+        row.spare = math.max(0, row.have - row.ownNeed)
         row.craft = math.max(0, row.need - row.spare)
         table.sort(row.alts, function(a, b)
             return a.name < b.name
@@ -89,6 +90,42 @@ function SupplyPlan.Build(options)
         return a.itemID < b.itemID
     end)
     return rows
+end
+
+-- What to mail each alt now, from the bags only (the mailbox can't reach
+-- the bank) and never what this character's own kit needs: per item, the
+-- bags less the own need, shared out to the alts by name up to each one's
+-- need. Returns { { recipient, name, items = { { itemID, count } } } } by
+-- name, alts with nothing to send left out.
+function SupplyPlan.Sends(rows)
+    local byAlt, order = {}, {}
+    local index
+    for index = 1, #(rows or {}) do
+        local row = rows[index]
+        local left = math.max(0, (row.bags or 0) - (row.ownNeed or 0))
+        local altIndex
+        for altIndex = 1, #row.alts do
+            if left <= 0 then
+                break
+            end
+            local alt = row.alts[altIndex]
+            local count = math.min(left, alt.need)
+            if count > 0 then
+                local send = byAlt[alt.key]
+                if send == nil then
+                    send = { recipient = alt.key, name = alt.name, items = {} }
+                    byAlt[alt.key] = send
+                    table.insert(order, send)
+                end
+                table.insert(send.items, { itemID = row.itemID, count = count })
+                left = left - count
+            end
+        end
+    end
+    table.sort(order, function(a, b)
+        return a.name < b.name
+    end)
+    return order
 end
 
 -- "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8"

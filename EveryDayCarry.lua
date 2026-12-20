@@ -392,7 +392,14 @@ local function startInterface(database, characterKey, character)
         jobs.sells = function(itemID)
             return places:Sells(itemID)
         end
-        addon.launcher:TryPlaceOpen(addon.PlaceJobs.HasJob(place, jobs))
+        if place == "mailbox" then
+            jobs.supplySends = addon.SupplyPlan.Sends(carry:Supply())
+        end
+        local opened = addon.launcher:TryPlaceOpen(addon.PlaceJobs.HasJob(place, jobs))
+        -- At the mailbox with something for an alt, it opens on Supply.
+        if opened and window.views.compact ~= nil then
+            window.views.compact:SelectTab(addon.PlaceJobs.OpenTab(place, jobs))
+        end
     end)
     places:Start()
     addon.addonOptions = addon.AddonOptions.Create({ environment = environment, open = openSettings })

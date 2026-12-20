@@ -84,3 +84,15 @@ test.test("it opens only folded, enabled, with a job and out of combat", functio
     end
     test.assertFalse(PlaceJobs.ShouldOpen({ enabled = true, folded = true, job = true, inCombat = true }))
 end)
+
+test.test("the mailbox has a job with Supply sends, and an auto-open there shows Supply", function()
+    local PlaceJobs = addon.PlaceJobs
+    local sends = { { recipient = "druid", name = "Druid", items = { { itemID = 1, count = 4 } } } }
+    test.assertTrue(PlaceJobs.HasJob("mailbox", { leaveBehind = {}, stillNeed = {}, supplySends = sends }))
+    test.assertFalse(PlaceJobs.HasJob("mailbox", { leaveBehind = {}, stillNeed = {}, supplySends = {} }),
+        "no sends and no Mail extras: the mailbox opens nothing")
+    test.assertFalse(PlaceJobs.HasJob("bank", { leaveBehind = {}, stillNeed = {}, supplySends = sends }))
+    test.assertEqual("supply", PlaceJobs.OpenTab("mailbox", { supplySends = sends }))
+    test.assertEqual("kit", PlaceJobs.OpenTab("mailbox", { supplySends = {} }))
+    test.assertEqual("kit", PlaceJobs.OpenTab("bank", { supplySends = sends }))
+end)

@@ -620,11 +620,14 @@ test.test("recipient names: Forever as they are, Retail without our own realm", 
 end)
 
 -- A controller at the mailbox over stub jobs.
-local function mailWorld(leaveBehind)
+local function mailWorld(leaveBehind, supply)
     local api = fakeApi()
     local state = { characterName = "Aria-Realm", listeners = {} }
     function state:Jobs()
         return { leaveBehind = leaveBehind, stillNeed = {} }
+    end
+    function state:Supply()
+        return supply or {}
     end
     function state:OnChange(listener)
         table.insert(self.listeners, listener)
@@ -688,4 +691,17 @@ test.test("a full letter says so, and mail buttons need the mail calls", functio
 
     api.mail = false
     test.assertEqual("", labels(errands), "glow only")
+end)
+
+test.test("Supply sends get an Attach button per alt, with exact counts split off", function()
+    local api, errands, runner = mailWorld({}, {
+        { itemID = 5, bags = 20, ownNeed = 5, alts = { { key = "druid", name = "Druid-Realm", need = 4 } } },
+    })
+    api.sides.bags["0:1"] = { itemID = 5, count = 20 }
+    test.assertEqual("Attach for Druid*", labels(errands))
+    errands:Start("attach:druid")
+    api:RunTimers()
+    test.assertEqual("done", runner:State().status)
+    test.assertEqual(4, api.letter[1].count, "exactly what the druid needs")
+    test.assertEqual(16, api.sides.bags["0:1"].count, "the rest stays, own kit included")
 end)
