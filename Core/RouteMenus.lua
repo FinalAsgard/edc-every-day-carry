@@ -6,20 +6,32 @@ local _, addon = ...
 -- actions) on a choice that opens another level ("Craft on ▸").
 local RowRoutes = addon.RowRoutes
 
-local RouteMenus = {}
+local RouteMenus = {
+    -- Characters per page of a picker: past it "More ▸" opens the next page,
+    -- so a long roster never runs off the screen.
+    PAGE = 12,
+}
 addon.RouteMenus = RouteMenus
 
 -- A character picker: this character first as "<selfLabel> (me)", then the
--- rest by name; `checkedKey` checked. choose(character) picks one.
-function RouteMenus.Characters(characters, selfLabel, checkedKey, choose)
+-- rest by name; `checkedKey` checked. choose(character) picks one. first:
+-- where the page starts (default 1).
+function RouteMenus.Characters(characters, selfLabel, checkedKey, choose, first)
     local actions = {}
+    first = first or 1
+    local last = math.min(#characters, first + RouteMenus.PAGE - 1)
     local index
-    for index = 1, #characters do
+    for index = first, last do
         local character = characters[index]
         local label = character.current and (selfLabel .. " (me)") or character.name
         table.insert(actions, { label, function()
             choose(character)
         end, character.key == checkedKey })
+    end
+    if last < #characters then
+        table.insert(actions, { "More ▸", nil, false, submenu = function()
+            return RouteMenus.Characters(characters, selfLabel, checkedKey, choose, last + 1)
+        end })
     end
     return actions
 end

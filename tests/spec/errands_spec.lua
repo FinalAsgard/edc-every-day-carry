@@ -881,15 +881,18 @@ test.test("Buy spends only on a click that saw the quote: a changed quote redraw
     test.assertTrue(world.errands:Start("buy") ~= false, "the redrawn quote can be clicked")
 end)
 
-test.test("Attach again for the same alt adds only what the open letter doesn't hold yet", function()
-    local api, errands = mailWorld({
-        { itemID = 5, extra = 6, action = "mail", recipient = "druid", recipientName = "Druid-Realm" },
-    })
-    api.sides.bags["0:1"] = { itemID = 5, count = 10 }
-    api.letter[1] = { itemID = 5, count = 4 }
+test.test("Attach again for the same alt: the open letter counts toward its Supply need, not toward Mail extras", function()
+    local api, errands = mailWorld(
+        { { itemID = 6, extra = 6, action = "mail", recipient = "druid", recipientName = "Druid-Realm" } },
+        { { itemID = 5, bags = 7, reserve = 2, alts = { { key = "druid", name = "Druid-Realm", need = 10 } } } })
+    api.sides.bags["0:1"] = { itemID = 5, count = 7 }
+    api.sides.bags["0:2"] = { itemID = 6, count = 10 }
+    api.letter[1] = { itemID = 5, count = 5 }
+    api.letter[2] = { itemID = 6, count = 4 }
     api.recipient = "Druid"
     local letters = errands:Plan()
-    test.assertEqual(2, letters[1].count, "4 already in the letter, 2 still owed")
+    test.assertEqual(5 + 6, letters[1].count,
+        "the 5 still owed of the 10 (5 already attached) and all 6 Mail extras the bags still hold")
 end)
 
 test.test("an attachment slow to show is waited for before calling the letter full", function()
@@ -924,4 +927,85 @@ test.test("after Buy ends as full, freeing room lets the next click finish it", 
     world.api:RunTimers()
     test.assertEqual("done", world.runner:State().status)
     test.assertEqual(6, world.api:CountItem(2))
+end)
+
+test.test("an outgoing move stops when another stack of the item shrank since planning", function()
+    local world = errandWorld({ limitRow(1, 4, "vendor") })
+    world.api.sides.bags["0:1"] = { itemID = 1, count = 5 }
+    world.api.sides.bags["0:2"] = { itemID = 1, count = 5 }
+    world.api.prices[1] = 30
+    world.state:SetCounts({ [1] = 10 })
+    world.places:Set("merchant")
+    world.api.selling = true
+    world.errands:Start("sell")
+    world.api.sides.bags["0:2"].count = 2
+    world.api:RunTimers()
+    test.assertEqual("bags changed", world.runner:State().reason)
+    test.assertEqual(2, world.api.sides.bags["0:2"].count, "nothing more is taken from what the kit keeps")
+end)
+
+test.test("Take waits for the next scan when the bags already hold what was short", function()
+    local world = errandWorld({ carry(1, 5) })
+    world.api.sides.bank["-1:1"] = { itemID = 1, count = 5 }
+    world.errands.bankCount = function()
+        return 5
+    end
+    world.state:SetCounts({})
+    world.api.sides.bags["0:1"] = { itemID = 1, count = 5 }
+    world.places:Set("bank")
+    test.assertFalse(world.errands:Start("take"), "the bags hold the 5 the saved counts lack")
+end)
+
+test.test("after Buy ends as full, the button shows what the next click spends", function()
+    local world = errandWorld({ vendorRow(2, 6, "vendor") })
+    world.api.goods[2] = { index = 1, price = 10, bundle = 1, maxStack = 3 }
+    world.api.money = 100000
+    world.api.sizes.bags = { [0] = 1 }
+    world.places:Set("merchant")
+    world.errands:Start("buy")
+    world.api:RunTimers()
+    world.state:SetCounts({ [2] = 3 })
+    test.assertContains(buttonLabels(world), "Buy 3 · 30c")
+end)
+
+test.test("character pickers show a page at a time, with More ▸ for the rest", function()
+    local characters = {}
+    local index
+    for index = 1, 30 do
+        table.insert(characters, { key = "c" .. index, name = string.format("Char %02d", index), current = index == 1 })
+    end
+    local page = addon.RouteMenus.Characters(characters, "Bank", nil, function() end)
+    test.assertEqual(addon.RouteMenus.PAGE + 1, #page)
+    test.assertEqual("Bank (me)", page[1][1])
+    test.assertEqual("More ▸", page[#page][1])
+    local second = page[#page].submenu()
+    test.assertEqual("Char 13", second[1][1])
+    local third = second[#second].submenu()
+    test.assertEqual("Char 30", third[#third][1], "the last page ends with the last character")
+end)
+
+test.test("a move whose own stack is unchanged still stops when the bags fall below its floor", function()
+    local api = fakeApi()
+    api.sides.bags["0:1"] = { itemID = 1, count = 5 }
+    api.sides.bags["0:2"] = { itemID = 1, count = 3 }
+    local runner = newRunner(api, "bank")
+    runner:Run("stash", "bank", "bank",
+        { { itemID = 1, bag = 0, slot = 1, count = 2, split = true, stackCount = 5, floor = 8 } }, 2)
+    test.assertEqual("bags changed", runner:State().reason, "8 planned to stay; only 6 would")
+    test.assertEqual(5, api.sides.bags["0:1"].count)
+end)
+
+test.test("outgoing errands get floors: the live total less what the run moves so far", function()
+    local world = errandWorld({ limitRow(1, 4, "bank") })
+    world.api.sides.bags["0:1"] = { itemID = 1, count = 5 }
+    world.api.sides.bags["0:2"] = { itemID = 1, count = 5 }
+    world.state:SetCounts({ [1] = 10 })
+    world.places:Set("bank")
+    world.errands:Start("stash")
+    local floors = {}
+    local index
+    for index = 1, #world.runner.moves do
+        table.insert(floors, world.runner.moves[index].floor)
+    end
+    test.assertEqual(4, floors[#floors], "the last move leaves the 4 the kit keeps")
 end)

@@ -152,12 +152,14 @@ function Runner:Step()
         self:Wait()
         return
     end
-    -- The stack must be exactly what was planned: a split off a stack that
-    -- has since shrunk could take what the kit keeps.
+    -- The stack must be exactly what was planned, and the bags must still
+    -- hold the rest of what the kit keeps (floor): a move after any stack
+    -- shrank could take part of it.
     local itemID, count = self.api:Read(move.bag, move.slot)
     if itemID ~= move.itemID or count == nil or (move.split and count <= move.count)
         or (not move.split and count ~= move.count)
         or (move.stackCount ~= nil and count ~= move.stackCount)
+        or (move.floor ~= nil and self.api:CountItem(move.itemID) - move.count < move.floor)
     then
         self:Finish("stopped", "bags changed")
         return

@@ -797,12 +797,14 @@ function View:SupplyRow(index)
     row.line:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -2)
     row.line:SetPoint("RIGHT", row, "RIGHT", 0, 0)
     row.line:SetJustifyH("LEFT")
-    row.line:SetWordWrap(false)
+    -- Long names and many alts wrap (the Craft count comes last and must
+    -- stay readable); the row grows to fit.
+    row.line:SetWordWrap(true)
     row.alts = Theme.Text(row, "", "regular", 11, "muted")
     row.alts:SetPoint("TOPLEFT", row.line, "BOTTOMLEFT", 12, -4)
     row.alts:SetPoint("RIGHT", row, "RIGHT", 0, 0)
     row.alts:SetJustifyH("LEFT")
-    row.alts:SetWordWrap(false)
+    row.alts:SetWordWrap(true)
     self.supplyRows[index] = row
     return row
 end
@@ -829,24 +831,32 @@ function View:RefreshSupply(rows)
     self.supply:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -top)
     self.supply:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
     local now = self.now ~= nil and self.now() or nil
+    local y = 0
     local index
     for index = 1, #rows do
         local row = self:SupplyRow(index)
         local content = self.supply.scroll.content
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(index - 1) * KitCheck.SUPPLY_ROW_HEIGHT)
+        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
         row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
         row.line:SetText(addon.SupplyPlan.Line(rows[index]))
         row.alts:SetText(KitCheck.SupplyAlts(rows[index], now))
+        local lineHeight, altsHeight = row.line:GetStringHeight(), row.alts:GetStringHeight()
+        local height = KitCheck.SUPPLY_ROW_HEIGHT
+        if type(lineHeight) == "number" and type(altsHeight) == "number" then
+            height = math.max(height, lineHeight + altsHeight + 14)
+        end
+        row:SetHeight(height)
         row.itemID = rows[index].itemID
         row:Show()
+        y = y + height
     end
     for index = #rows + 1, #self.supplyRows do
         self.supplyRows[index].itemID = nil
         self.supplyRows[index]:Hide()
     end
     -- Only the viewport counts toward the window's height.
-    local view = Theme.FitScroll(self.supply.scroll, #rows * KitCheck.SUPPLY_ROW_HEIGHT, KitCheck.MAX_HEIGHT)
+    local view = Theme.FitScroll(self.supply.scroll, y, KitCheck.MAX_HEIGHT)
     self.supply:SetHeight(math.max(1, view))
     return view
 end

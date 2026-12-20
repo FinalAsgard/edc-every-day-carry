@@ -14,6 +14,8 @@ local ErrandPlan = addon.ErrandPlan
 
 local Errands = {
     SETTING = "errands",
+    -- Jobs that take items out of the bags (each move gets a floor).
+    OUTGOING = { stash = true, sell = true, attach = true },
     -- Where each job's stacks go.
     DESTINATIONS = { stash = "bank", take = "bags", sell = "sell", buy = "bags", attach = "mail" },
     -- The jobs at each place, in button order (the mailbox has one
@@ -107,8 +109,11 @@ function Controller:Plan(first)
     end
     for index = 1, #jobs.stillNeed do
         local item = jobs.stillNeed[index]
-        table.insert(shortfalls, { itemID = item.itemID, shortfall = item.shortfall, source = item.source,
-            inBank = item.inBank })
+        -- Likewise a shortfall: the bags may already hold what it lacks.
+        if settled(item.itemID) then
+            table.insert(shortfalls, { itemID = item.itemID, shortfall = item.shortfall, source = item.source,
+                inBank = item.inBank })
+        end
     end
     if place == "mailbox" then
         -- Supply sends to alts go in the same letters as Mail extras.
@@ -120,7 +125,8 @@ function Controller:Plan(first)
                 promised[extras[index].itemID] = (promised[extras[index].itemID] or 0) + (extras[index].extra or 0)
             end
         end
-        local sends = self.state.Supply ~= nil and addon.SupplyPlan.Sends(self.state:Supply(), promised) or {}
+        local supply = self.state.Supply ~= nil and self.state:Supply() or {}
+        local sends = addon.SupplyPlan.Sends(self:CreditLetter(supply), promised)
         for index = 1, #sends do
             local send = sends[index]
             local item
@@ -131,7 +137,6 @@ function Controller:Plan(first)
                 end
             end
         end
-        self:CreditLetter(extras)
         return ErrandPlan.Mail({
             extras = extras,
             bagSlots = bagSlots,
@@ -182,25 +187,63 @@ function Controller:Settled(bagSlots)
 end
 
 -- The letter being written already holds items for its recipient (an
--- earlier Attach): those count toward that recipient's extras, so another
--- Attach adds only what's still owed.
-function Controller:CreditLetter(extras)
+-- earlier Attach): those count toward that alt's Supply need before the
+-- spare bag stock is shared out, so another Attach adds only what's still
+-- owed. Mail extras need no credit: they come from the bags, which the
+-- attached items have left. Returns Supply rows (copies where credited).
+function Controller:CreditLetter(supply)
     if self.api.LetterItems == nil or self.api:FreeAttachments() >= self.api:Attachments() then
-        return
+        return supply
     end
     local held = self.api:LetterItems()
     local to = ErrandPlan.Recipient(self.api:Recipient(), self.state.characterName)
+    local rows = {}
     local index
-    for index = 1, #extras do
-        local extra = extras[index]
-        if extra.action == "mail" and (held[extra.itemID] or 0) > 0
-            and ErrandPlan.Recipient(extra.recipientName, self.state.characterName) == to
-        then
-            local credit = math.min(extra.extra or 0, held[extra.itemID])
-            extra.extra = (extra.extra or 0) - credit
-            held[extra.itemID] = held[extra.itemID] - credit
+    for index = 1, #supply do
+        local row = supply[index]
+        if (held[row.itemID] or 0) > 0 then
+            local copy = {}
+            local key, value
+            for key, value in pairs(row) do
+                copy[key] = value
+            end
+            copy.alts = {}
+            local altIndex
+            for altIndex = 1, #row.alts do
+                local alt = row.alts[altIndex]
+                if (held[row.itemID] or 0) > 0 and ErrandPlan.Recipient(alt.name, self.state.characterName) == to then
+                    local credit = math.min(alt.need or 0, held[row.itemID])
+                    held[row.itemID] = held[row.itemID] - credit
+                    alt = { key = alt.key, name = alt.name, need = (alt.need or 0) - credit, stale = alt.stale,
+                        seenAt = alt.seenAt }
+                end
+                table.insert(copy.alts, alt)
+            end
+            row = copy
         end
+        table.insert(rows, row)
     end
+    return rows
+end
+
+-- The least each item's bag total may fall to before each outgoing move
+-- (move.floor): the live total less what this run moves up to and
+-- including it. A drop in any stack since planning stops the run before
+-- it takes what the kit keeps.
+function Controller:Floors(moves)
+    local live = {}
+    local slots = self.api:Slots("bags")
+    local index
+    for index = 1, #slots do
+        live[slots[index].itemID] = (live[slots[index].itemID] or 0) + (slots[index].count or 0)
+    end
+    local moved = {}
+    for index = 1, #moves do
+        local move = moves[index]
+        moved[move.itemID] = (moved[move.itemID] or 0) + move.count
+        move.floor = (live[move.itemID] or 0) - moved[move.itemID]
+    end
+    return moves
 end
 
 -- The buttons to draw, in order: { job, label, primary, onClick }. The
@@ -232,6 +275,10 @@ function Controller:Buttons()
             end
             if run ~= nil and run.job == job and run.status == "full" then
                 label = ErrandPlan.Full(job, plan[job].count)
+                if job == "buy" then
+                    -- The click spends: show what.
+                    label = label .. " · " .. self.quote
+                end
             elseif job == "buy" then
                 label = self.quote
             else
@@ -303,7 +350,7 @@ function Controller:StartMail(recipient)
         local name = ErrandPlan.Recipient(letter.name, self.state.characterName)
         if letter.recipient == recipient and #letter.moves > 0 and not self:LetterBelongsElsewhere(name) then
             self.api:SetRecipient(name)
-            return self.runner:Run("attach", "mailbox", "mail", letter.moves, letter.count, recipient)
+            return self.runner:Run("attach", "mailbox", "mail", self:Floors(letter.moves), letter.count, recipient)
         end
     end
     return false
@@ -331,7 +378,11 @@ function Controller:Start(job)
         self.runner:Changed()
         return false
     end
-    return self.runner:Run(job, self.places:Place(), Errands.DESTINATIONS[job], plan[job].moves, plan[job].count)
+    local moves = plan[job].moves
+    if Errands.OUTGOING[job] then
+        moves = self:Floors(moves)
+    end
+    return self.runner:Run(job, self.places:Place(), Errands.DESTINATIONS[job], moves, plan[job].count)
 end
 
 -- `/edc probe errands`: the calls found and the last run.
