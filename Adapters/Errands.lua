@@ -226,11 +226,14 @@ function Controller:Buttons()
         if run ~= nil and run.job == job and run.status == "running" then
             label = ErrandPlan.Progress(job, run.done, run.total)
         elseif plan[job].count > 0 then
+            if job == "buy" then
+                -- What a click on this button may spend (Start checks it).
+                self.quote = ErrandPlan.BuyLabel(plan[job])
+            end
             if run ~= nil and run.job == job and run.status == "full" then
                 label = ErrandPlan.Full(job, plan[job].count)
             elseif job == "buy" then
-                label = ErrandPlan.BuyLabel(plan[job])
-                self.quote = label
+                label = self.quote
             else
                 label = ErrandPlan.Label(job, plan[job].count)
             end

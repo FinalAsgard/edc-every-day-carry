@@ -906,3 +906,22 @@ test.test("an attachment slow to show is waited for before calling the letter fu
     api:RunTimers()
     test.assertEqual("done", runner:State().status)
 end)
+
+test.test("after Buy ends as full, freeing room lets the next click finish it", function()
+    local world = errandWorld({ vendorRow(2, 6, "vendor") })
+    world.api.goods[2] = { index = 1, price = 10, bundle = 1, maxStack = 3 }
+    world.api.money = 100000
+    world.api.sizes.bags = { [0] = 1 }
+    world.places:Set("merchant")
+    world.errands:Start("buy")
+    world.api:RunTimers()
+    test.assertEqual("full", world.runner:State().status)
+    test.assertEqual(3, world.api:CountItem(2), "one stack fit")
+    world.state:SetCounts({ [2] = 3 })
+    world.api.sizes.bags = { [0] = 16 }
+    world.errands:Buttons()
+    world.errands:Start("buy")
+    world.api:RunTimers()
+    test.assertEqual("done", world.runner:State().status)
+    test.assertEqual(6, world.api:CountItem(2))
+end)
