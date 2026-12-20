@@ -15,6 +15,8 @@ local NewListDialog = {
     PADDING = 18,
     PICKER_HEIGHT = 34,
     MENU_ROW = 26,
+    -- The category menu scrolls past this many rows (#79).
+    MENU_MAX_ROWS = 9,
     SUB_INDENT = 16,
     MAX_NAME = 40,
     CHOOSE = "Choose a category",
@@ -144,6 +146,11 @@ function Dialog:Build()
     menu:EnableMouse(true)
     Theme.Fill(menu, "menu")
     Theme.Border(menu, "iconEdge")
+    menu.scroll = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, menu, NewListDialog.WIDTH - NewListDialog.PADDING * 2, NewListDialog.MENU_ROW)
+    menu.scroll:SetPoint("TOPLEFT", menu, "TOPLEFT", 0, -4)
+    menu.scroll:SetPoint("RIGHT", menu, "RIGHT", 0, 0)
     self.categoryMenu, self.menuCatcher = menu, catcher
 
     local categoryBox = self:CreateFrame("EditBox", frame)
@@ -198,8 +205,7 @@ function Dialog:MenuItem(index)
     if item ~= nil then
         return item
     end
-    local menu = self.categoryMenu
-    item = self:CreateFrame("Button", menu)
+    item = self:CreateFrame("Button", self.categoryMenu.scroll.content)
     item:SetHeight(NewListDialog.MENU_ROW)
     item.fill = Theme.Fill(item, "selected")
     item.fill:Hide()
@@ -268,7 +274,9 @@ end
 function Dialog:FillCategoryMenu()
     local entries = self:MenuEntries()
     local menu = self.categoryMenu
-    local y = 4
+    local content = menu.scroll.content
+    local y = 0
+    local pickedAt
     local index
     for index = 1, #entries do
         local entry = entries[index]
@@ -279,6 +287,7 @@ function Dialog:FillCategoryMenu()
         item.check:ClearAllPoints()
         item.check:SetPoint("LEFT", item, "LEFT", x, 0)
         if entry.kind == "category" and entry.id == self.categoryId then
+            pickedAt = y
             item.check:Show()
         else
             item.check:Hide()
@@ -295,8 +304,8 @@ function Dialog:FillCategoryMenu()
             item.toggle:Hide()
         end
         item:ClearAllPoints()
-        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 0, -y)
-        item:SetPoint("RIGHT", menu, "RIGHT", 0, 0)
+        item:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        item:SetPoint("RIGHT", content, "RIGHT", 0, 0)
         item:Show()
         y = y + NewListDialog.MENU_ROW
     end
@@ -304,7 +313,12 @@ function Dialog:FillCategoryMenu()
         self.menuItems[index].categoryId = nil
         self.menuItems[index]:Hide()
     end
-    menu:SetHeight(y + 4)
+    -- Past MENU_MAX_ROWS the menu scrolls, with the picked category in view.
+    local view = Theme.FitScroll(menu.scroll, y, NewListDialog.MENU_MAX_ROWS * NewListDialog.MENU_ROW)
+    if pickedAt ~= nil then
+        Theme.ScrollIntoView(menu.scroll, pickedAt, pickedAt + NewListDialog.MENU_ROW)
+    end
+    menu:SetHeight(view + 8)
 end
 
 -- Opens the drop-down, with the picked subcategory's category open.

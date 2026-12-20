@@ -1750,6 +1750,23 @@ test.test("leaving My lists closes an open list menu", function()
     test.assertFalse(world.lists.listMenu:IsShown(), "closing the window closes it too")
 end)
 
+test.test("leaving My lists without a click closes the editor's ⋯ menu too (#84)", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1")
+    world.window:EditList(id)
+    local editor = world.lists.editor
+    click(editor.moreButton)
+    test.assertTrue(editor.menuCatcher:IsShown())
+    world.window:ShowPage("settings")
+    test.assertFalse(editor.menuCatcher:IsShown(), "another page, as /edc settings opens")
+
+    world.window:EditList(id)
+    click(editor.moreButton)
+    test.assertTrue(editor.menuCatcher:IsShown())
+    world.lists.page.scripts.OnHide(world.lists.page)
+    test.assertFalse(editor.menuCatcher:IsShown(), "closing the window")
+end)
+
 test.test("the editor's ⋯ menu renames the list", function()
     local world = newWorld()
     local id = makeList(world, "Healer", "cat1")
@@ -2318,4 +2335,65 @@ test.test("the state's jobs and pulse set use each row's resolved routes", funct
     test.assertEqual(2, jobs.stillNeed[1].inBank)
     test.assertTrue(addon.PlaceJobs.HasJob("bank", jobs))
     test.assertTrue(addon.PlaceJobs.HasJob("mailbox", jobs))
+end)
+
+test.test("long lists scroll inside bounded heights, keeping Custom last and the chosen row in view (#79)", function()
+    local world = newWorld()
+    local KitCheck, MissionProfiles, NewListDialog = addon.KitCheck, addon.MissionProfiles, addon.NewListDialog
+    local ids = {}
+    local index
+    for index = 1, 30 do
+        ids[index] = world.state:CreateProfile(string.format("Trip %02d", index))
+    end
+    world.state:SelectProfile(ids[25])
+    world.window:Show()
+
+    -- The Kit check profile dropdown.
+    click(world.kitCheck.profilePicker)
+    local menu = world.kitCheck.profileMenu
+    test.assertEqual(KitCheck.PROFILE_MENU_MAX * KitCheck.MENU_ROW, menu.scroll.viewHeight)
+    test.assertEqual(KitCheck.PROFILE_MENU_MAX * KitCheck.MENU_ROW + 12, menu:GetHeight())
+    test.assertEqual(31 * KitCheck.MENU_ROW, menu.scroll.contentHeight)
+    test.assertEqual("Custom", menu.items[31].label.text, "Custom stays last")
+    local pickedAt = 24 * KitCheck.MENU_ROW
+    test.assertTrue(menu.scroll.offset <= pickedAt
+        and pickedAt + KitCheck.MENU_ROW <= menu.scroll.offset + menu.scroll.viewHeight, "Trip 25 in view")
+    world.kitCheck:CloseProfileMenu()
+
+    -- The Mission profiles column, and the New profile box in view.
+    world.window:ShowPage("profiles")
+    local column = world.profiles.profileScroll
+    test.assertEqual(MissionProfiles.PROFILE_MAX_HEIGHT, column.viewHeight)
+    test.assertTrue(column.contentHeight > column.viewHeight)
+    world.profiles:StartNew()
+    test.assertEqual(column.contentHeight - column.viewHeight, column.offset, "scrolled to the box being typed in")
+    world.profiles:CancelNew()
+
+    -- The New list category menu.
+    for index = 1, 20 do
+        world.state:AddCategory(string.format("Shelf %02d", index))
+    end
+    world.dialog:Show(world.window.frame)
+    openCategories(world)
+    local categories = world.dialog.categoryMenu
+    test.assertEqual(NewListDialog.MENU_MAX_ROWS * NewListDialog.MENU_ROW, categories.scroll.viewHeight)
+    test.assertEqual(NewListDialog.MENU_MAX_ROWS * NewListDialog.MENU_ROW + 8, categories:GetHeight())
+    test.assertTrue(categories.scroll.contentHeight > categories.scroll.viewHeight)
+    world.dialog:CloseCategoryMenu()
+end)
+
+test.test("an open Ignoring block scrolls past its cap; only the viewport counts toward the height (#79)", function()
+    local world = newWorld()
+    local KitCheck = addon.KitCheck
+    local index
+    for index = 1, 20 do
+        table.insert(world.database.universalList, carry(1000 + index, 1))
+        world.state:Ignore("universal", 1000 + index)
+    end
+    world.window:Show()
+    click(world.kitCheck.ignored.toggle)
+    local scroll = world.kitCheck.ignored.scroll
+    test.assertEqual(KitCheck.IGNORED_MAX * KitCheck.IGNORED_ROW, scroll.viewHeight)
+    test.assertEqual(20 * KitCheck.IGNORED_ROW, scroll.contentHeight)
+    test.assertEqual(KitCheck.IGNORED_LINE + KitCheck.IGNORED_MAX * KitCheck.IGNORED_ROW + 4, world.kitCheck.ignoredHeight)
 end)

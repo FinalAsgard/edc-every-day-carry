@@ -32,6 +32,9 @@ local KitCheck = {
     IGNORED_LINE = 26,
     IGNORED_ROW = 28,
     IGNORE = "Ignore on this character",
+    -- Long lists scroll past these heights (#79).
+    PROFILE_MENU_MAX = 10,
+    IGNORED_MAX = 6,
     -- Kit | Supply: the switch on a character who crafts for others.
     SUPPLY_TAB_WIDTH = 78,
     SUPPLY_ROW_HEIGHT = 40,
@@ -163,6 +166,11 @@ function View:BuildProfileMenu()
     Theme.Fill(menu, "menu")
     Theme.Border(menu, "iconEdge")
     menu.items = {}
+    menu.scroll = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, menu, KitCheck.MENU_WIDTH - 12, KitCheck.MENU_ROW)
+    menu.scroll:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -6)
+    menu.scroll:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
     self.profileMenu, self.profileCatcher = menu, catcher
 end
 
@@ -182,13 +190,15 @@ function View:FillProfileMenu()
     if custom ~= nil then
         table.insert(profiles, custom)
     end
-    local y = 6
+    local content = menu.scroll.content
+    local y = 0
+    local pickedAt
     local index
     for index = 1, #profiles do
         local profile = profiles[index]
         local item = menu.items[index]
         if item == nil then
-            item = self:MenuButton(menu)
+            item = self:MenuButton(content)
             item.box:Hide()
             item.label:ClearAllPoints()
             item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
@@ -216,9 +226,12 @@ function View:FillProfileMenu()
             item.fill:Hide()
             Theme.Font(item.label, "regular", 12, "soft")
         end
+        if item.picked then
+            pickedAt = y
+        end
         item:ClearAllPoints()
-        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
-        item:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
+        item:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        item:SetPoint("RIGHT", content, "RIGHT", 0, 0)
         item:Show()
         y = y + KitCheck.MENU_ROW
     end
@@ -226,7 +239,13 @@ function View:FillProfileMenu()
         menu.items[index].profileId = nil
         menu.items[index]:Hide()
     end
-    menu:SetHeight(y + 6)
+    -- Custom stays last; past PROFILE_MENU_MAX rows the list scrolls, with
+    -- the chosen profile in view.
+    local view = Theme.FitScroll(menu.scroll, y, KitCheck.PROFILE_MENU_MAX * KitCheck.MENU_ROW)
+    if pickedAt ~= nil then
+        Theme.ScrollIntoView(menu.scroll, pickedAt, pickedAt + KitCheck.MENU_ROW)
+    end
+    menu:SetHeight(view + 12)
 end
 
 function View:ToggleProfileMenu()
@@ -1384,6 +1403,11 @@ function View:BuildIgnored(page)
     end)
     block.toggle = toggle
     block.rows = {}
+    block.scroll = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, block, 348, KitCheck.IGNORED_ROW)
+    block.scroll:SetPoint("TOPLEFT", block, "TOPLEFT", 0, -KitCheck.IGNORED_LINE)
+    block.scroll:SetPoint("RIGHT", block, "RIGHT", 0, 0)
     block:Hide()
     self.ignored = block
 end
@@ -1394,7 +1418,7 @@ function View:IgnoredRow(index)
     if row ~= nil then
         return row
     end
-    row = self:CreateFrame("Frame", block)
+    row = self:CreateFrame("Frame", block.scroll.content)
     row:SetHeight(KitCheck.IGNORED_ROW)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(20, 20)
@@ -1448,7 +1472,8 @@ function View:RefreshIgnored()
     block:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -self:ItemsHeight())
     block:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
     block.toggle.label:SetText("Ignoring " .. #ignored .. (#ignored == 1 and " item" or " items"))
-    local y = KitCheck.IGNORED_LINE
+    local y = 0
+    local content = block.scroll.content
     local index
     for index = 1, #ignored do
         local row = self:IgnoredRow(index)
@@ -1460,8 +1485,8 @@ function View:RefreshIgnored()
             row.name:SetText(name)
             row.list:SetText("· " .. ignore.listName)
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", block, "TOPLEFT", 0, -y)
-            row:SetPoint("RIGHT", block, "RIGHT", 0, 0)
+            row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+            row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
             row:Show()
             y = y + KitCheck.IGNORED_ROW
         else
@@ -1473,7 +1498,16 @@ function View:RefreshIgnored()
         block.rows[index].listId = nil
         block.rows[index]:Hide()
     end
-    block:SetHeight(y)
+    -- Past IGNORED_MAX rows the items scroll; only what shows counts
+    -- toward the window's height.
+    local view = 0
+    if self.ignoredOpen then
+        block.scroll:Show()
+        view = Theme.FitScroll(block.scroll, y, KitCheck.IGNORED_MAX * KitCheck.IGNORED_ROW)
+    else
+        block.scroll:Hide()
+    end
+    block:SetHeight(KitCheck.IGNORED_LINE + view)
     block:Show()
-    self.ignoredHeight = y + 4
+    self.ignoredHeight = KitCheck.IGNORED_LINE + view + 4
 end
