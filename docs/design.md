@@ -87,20 +87,20 @@ These copy the conventions of `asgards-guild-fellowship` (`FinalAsgard/asgards-g
 - The right-click menu on a row offers:
   - **Allow extras** (Carry rows only, off by default): there is no maximum, so the item is never flagged as over. The count displays as `N+`.
   - **Allow any rank** (Retail only, hidden on Forever): every crafting-quality rank of the item counts toward the row. This needs a spike first: likely matching by item name among items that have a crafting quality, checked against the current Retail quality system.
-  - **Source ▸** (Carry rows) and **Action ▸** (every row): see Sources and actions.
+  - **Set Source Location ›** (Carry rows) and **Set Disposition ›** (every row): see Sources and dispositions.
 
-## Sources and actions (PRD #85)
+## Sources and dispositions (PRD #85)
 
 Each list row can say where the item comes from and what to do with any extra. They're part of the row, so a shared list shares them, and Make a copy copies them (the copy can then change them). Mission profiles only choose lists and hold neither.
 
 - **Source** (Carry rows): **Vendor**, **AH**, **Gather**, **Craft** on a named character, or none. On that character the row reads "Craft". On every other character it reads "Crafted on <name>". Characters are stored by character key and shown by name.
-- **Action** (every row): **Bank**, **Mail to <character>**, **Vendor**, **AH**, **Craft**, **Destroy**. No action means Bank, and Bank can also be picked outright. "Mail to <character>" acts as Bank on that character. Destroy is a label only: EDC never deletes items.
-- **Which row decides**: the source comes from the list that set the minimum, and the action from the list that set the maximum, with the usual tie order (Universal, the character list, then the modifiers).
+- **Disposition** (every row; `action` in saved data): how its extras are disposed of: **Bank**, **Mail to <character>**, **Vendor**, **AH**, **Craft**, **Destroy**. No disposition means Bank, and Bank can also be picked outright. "Mail to <character>" acts as Bank on that character. Destroy is a label only: EDC never deletes items.
+- **Which row decides**: the source comes from the list that set the minimum, and the disposition from the list that set the maximum, with the usual tie order (Universal, the character list, then the modifiers).
 - **Own bank first**: when this character's bank covers the shortfall, Still need shows "(38 in bank ✓)", whatever the source.
 - **Crafted on another character**: Still need shows "Thrall · 2 in bank, 10 on hand", from Thrall's last bank and bag snapshots. Bags are shown apart from the bank and never counted as available. A character EDC hasn't seen since this feature counts zero.
 - **Forgotten characters**: a row naming one keeps the name, dimmed "(forgotten)", and acts as no source or Bank until another is picked.
-- The **pickers** ("Craft on ▸", "Mail to ▸") list every character EDC has seen on this client, alphabetically, the current one first as "Craft (me)" or "Bank (me)".
-- **In the editor**, a row shows a dim tag after its name only when something beyond the defaults is set: "Thrall", "Vendor", "AH", "Gather", "→ Shaman", "Sell", "Craft", "Destroy". The read-only Library view shows the same tags.
+- The **pickers** ("Craft on ›", "Mail to ›") list every character EDC has seen on this client, alphabetically, the current one first as "Craft (me)" or "Bank (me)".
+- **In the editor**, a row shows a dim tag after its name only when something beyond the defaults is set: "Source: Craft on Thrall", "Source: Craft" (on this character), "Source: Vendor", "Disposition: Mail to Shaman", "Disposition: Sell", joined by " · ". A long tag is cut off before the name's room. The read-only Library view shows the same tags.
 
 ## Errands at the bank, merchant and mailbox (PRD #85)
 
@@ -168,8 +168,8 @@ For each item, across the Universal list, the character list and every list the 
   - Only while **Custom** is picked, a **Lists** dropdown with a count badge (gray at 0, gold at 1+) sits beside the picker. It lists this character's lists under category headings, with checkboxes that edit Custom, and ends with "New list…".
   - **Still need**: missing and short Carry items, as `have / need`, with the bank hint.
   - **Leave behind**: every item over its maximum, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras have no maximum, so they never appear here.
-  - Right-clicking a Still need or Leave behind row offers "Ignore on this character", on the list that decided it, plus "Source on <list> ▸" (Still need) or "Action on <list> ▸" (Leave behind). Changes apply at once and, on a shared list, for every character using it.
-  - Still need rows show their source and Leave behind rows their action, quietly, at the right.
+  - Right-clicking a Still need or Leave behind row offers "Ignore on this character", on the list that decided it, plus "Set Source Location ›" (Still need) or "Set Disposition ›" (Leave behind). Changes apply at once and, on a shared list, for every character using it.
+  - Still need rows show their source and Leave behind rows their disposition, quietly, at the right.
   - A character from before the starter kit sees a one-time note under the items introducing the Universal list, with × to dismiss it for good.
   - **Ignoring N items**: a dim line under the items (or under Squared away), shown only while something is ignored on a list that counts right now (Universal, the character's own list, and the picked profile's lists). Ignores on lists the profile leaves off are kept but not counted. Clicking it shows or hides the ignored items, each with its list's name and an × that stops ignoring it.
 - **"Don't auto-open here"** offers both "Exclude *subzone*" and "Exclude all of *zone*". In an excluded place the window doesn't open by itself and the button doesn't glow; the button still appears. Exclusions are account-wide and can be removed in settings.

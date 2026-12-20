@@ -1,7 +1,7 @@
 local _, addon = ...
 
 -- A list row's source (where the item comes from) and leave-behind action
--- (what to do with any extra). Both live on the row, so a shared list shares
+-- (what to do with any extra: shown to the player as its "Disposition"). Both live on the row, so a shared list shares
 -- them and Make a copy copies them (the fields are flat, so a shallow copy
 -- is a full one):
 --
@@ -26,6 +26,12 @@ local RowRoutes = {
     -- for what happens to an extra).
     ACTION_TAGS = { vendor = "Sell", ah = "AH", craft = "Craft", destroy = "Destroy" },
     FORGOTTEN = "(forgotten)",
+    -- What the editor tags and row menus call the two: where an item comes
+    -- from, and how its extras are disposed of (the "action" in saved data).
+    SOURCE_TAG = "Source: ",
+    DISPOSITION_TAG = "Disposition: ",
+    SOURCE_MENU = "Set Source Location",
+    DISPOSITION_MENU = "Set Disposition",
     DEFAULT_ACTION = "bank",
 }
 addon.RowRoutes = RowRoutes
@@ -211,10 +217,10 @@ function RowRoutes.Resolve(entry, currentKey, names)
 end
 
 -- The dim tag shown after a row's name in the editor and the Library view,
--- or nil when the row is on the defaults (no source, Bank). Craft on this
--- character reads "Craft", on another their name; Mail reads "→ <name>";
--- a forgotten character adds "(forgotten)". Returns the text, and true when
--- it names a forgotten character.
+-- or nil when the row is on the defaults (no source, Bank): "Source: Craft
+-- on Thrall · Disposition: Mail to Brin". Craft on this character reads
+-- "Source: Craft"; a forgotten character adds "(forgotten)". Returns the
+-- text, and true when it names a forgotten character.
 function RowRoutes.Tag(entry, currentKey, names)
     local parts = {}
     local forgotten = false
@@ -223,26 +229,26 @@ function RowRoutes.Tag(entry, currentKey, names)
         local name, gone = characterLabel(sourceKey, sourceKept, names)
         if gone then
             forgotten = true
-            table.insert(parts, name .. " " .. RowRoutes.FORGOTTEN)
+            table.insert(parts, RowRoutes.SOURCE_TAG .. "Craft on " .. name .. " " .. RowRoutes.FORGOTTEN)
         elseif sourceKey == currentKey then
-            table.insert(parts, RowRoutes.SOURCE_NAMES.craft)
+            table.insert(parts, RowRoutes.SOURCE_TAG .. RowRoutes.SOURCE_NAMES.craft)
         else
-            table.insert(parts, name)
+            table.insert(parts, RowRoutes.SOURCE_TAG .. "Craft on " .. name)
         end
     elseif source ~= nil then
-        table.insert(parts, RowRoutes.SOURCE_NAMES[source])
+        table.insert(parts, RowRoutes.SOURCE_TAG .. RowRoutes.SOURCE_NAMES[source])
     end
     local action, actionKey, actionKept = RowRoutes.Action(entry)
     if action == "mail" then
         local name, gone = characterLabel(actionKey, actionKept, names)
         if gone then
             forgotten = true
-            table.insert(parts, "→ " .. name .. " " .. RowRoutes.FORGOTTEN)
+            table.insert(parts, RowRoutes.DISPOSITION_TAG .. "Mail to " .. name .. " " .. RowRoutes.FORGOTTEN)
         else
-            table.insert(parts, "→ " .. name)
+            table.insert(parts, RowRoutes.DISPOSITION_TAG .. "Mail to " .. name)
         end
     elseif RowRoutes.ACTION_TAGS[action] ~= nil then
-        table.insert(parts, RowRoutes.ACTION_TAGS[action])
+        table.insert(parts, RowRoutes.DISPOSITION_TAG .. RowRoutes.ACTION_TAGS[action])
     end
     if #parts == 0 then
         return nil
@@ -250,7 +256,7 @@ function RowRoutes.Tag(entry, currentKey, names)
     return table.concat(parts, " · "), forgotten
 end
 
--- The characters a picker lists ("Craft on ▸", "Mail to ▸"): this one
+-- The characters a picker lists ("Craft on ›", "Mail to ›"): this one
 -- first, then every other one alphabetically by name. `characters` is
 -- { { key, name }, ... }. Returns { { key, name, current }, ... }.
 function RowRoutes.PickerCharacters(characters, currentKey)

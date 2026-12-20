@@ -1293,8 +1293,8 @@ function View:ItemsHeight()
     return self:HeaderHeight() + 12 + self.contentHeight + 6
 end
 
--- The row menu, on the row's deciding list: "Source on <list> ▸" (Still
--- need) or "Action on <list> ▸" (Leave behind), then "Ignore on this
+-- The row menu, on the row's deciding list: "Set Source Location ›"
+-- (Still need) or "Set Disposition ›" (Leave behind), then "Ignore on this
 -- character". The submenus are the editor's; changes apply at once, and on
 -- a shared list for every character using it.
 function View:RowMenuActions(row)
@@ -1303,15 +1303,14 @@ function View:RowMenuActions(row)
     local editor = self.state:EditorFor(listId)
     if editor ~= nil and row.entry ~= nil then
         local _, _, characters = self.state:RouteCharacters()
-        local listName = row.listName or ""
         if row.section == "need" then
-            table.insert(actions, { "Source on " .. listName .. " ▸", nil, submenu = function()
+            table.insert(actions, { addon.RowRoutes.SOURCE_MENU .. " ›", nil, submenu = function()
                 return addon.RouteMenus.Source(row.entry, characters, function(kind, key, name)
                     editor:SetSource(itemID, kind, key, name)
                 end)
             end })
         else
-            table.insert(actions, { "Action on " .. listName .. " ▸", nil, submenu = function()
+            table.insert(actions, { addon.RowRoutes.DISPOSITION_MENU .. " ›", nil, submenu = function()
                 return addon.RouteMenus.Action(row.entry, characters, function(kind, key, name)
                     editor:SetAction(itemID, kind, key, name)
                 end)

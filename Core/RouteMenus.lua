@@ -1,13 +1,13 @@
 local _, addon = ...
 
--- The "Source ▸" and "Action ▸" submenus, shared by the list editor and the
+-- The "Source ›" and "Action ›" submenus, shared by the list editor and the
 -- Kit check so both offer the same choices. Each returns menu actions in
 -- the views' shape: { label, action, checked }, with `submenu` (function ->
--- actions) on a choice that opens another level ("Craft on ▸").
+-- actions) on a choice that opens another level ("Craft on ›").
 local RowRoutes = addon.RowRoutes
 
 local RouteMenus = {
-    -- Characters per page of a picker: past it "More ▸" opens the next page,
+    -- Characters per page of a picker: past it "More ›" opens the next page,
     -- so a long roster never runs off the screen.
     PAGE = 12,
 }
@@ -29,14 +29,14 @@ function RouteMenus.Characters(characters, selfLabel, checkedKey, choose, first)
         end, character.key == checkedKey })
     end
     if last < #characters then
-        table.insert(actions, { "More ▸", nil, false, submenu = function()
+        table.insert(actions, { "More ›", nil, false, submenu = function()
             return RouteMenus.Characters(characters, selfLabel, checkedKey, choose, last + 1)
         end })
     end
     return actions
 end
 
--- None, Vendor, AH, Gather and "Craft on ▸", the row's current one checked.
+-- None, Vendor, AH, Gather and "Craft on ›", the row's current one checked.
 -- characters: RowRoutes.PickerCharacters' list. set(kind, key, name)
 -- changes the row (kind nil clears it).
 function RouteMenus.Source(entry, characters, set)
@@ -56,7 +56,7 @@ function RouteMenus.Source(entry, characters, set)
         end
     end
     if #characters > 0 then
-        table.insert(actions, { "Craft on ▸", nil, current == "craft", submenu = function()
+        table.insert(actions, { "Craft on ›", nil, current == "craft", submenu = function()
             return RouteMenus.Characters(characters, "Craft", current == "craft" and currentKey or nil,
                 function(character)
                     set("craft", character.key, character.name)
@@ -66,7 +66,7 @@ function RouteMenus.Source(entry, characters, set)
     return actions
 end
 
--- Bank (also what no action means), "Mail to ▸", Vendor, AH, Craft and
+-- Bank (also what no action means), "Mail to ›", Vendor, AH, Craft and
 -- Destroy, the row's current one checked.
 function RouteMenus.Action(entry, characters, set)
     local current, currentKey = RowRoutes.Action(entry)
@@ -76,7 +76,7 @@ function RouteMenus.Action(entry, characters, set)
         local kind = RowRoutes.ACTIONS[index]
         if kind == "mail" then
             if #characters > 0 then
-                table.insert(actions, { "Mail to ▸", nil, current == "mail", submenu = function()
+                table.insert(actions, { "Mail to ›", nil, current == "mail", submenu = function()
                     return RouteMenus.Characters(characters, "Bank", current == "mail" and currentKey or nil,
                         function(character)
                             set("mail", character.key, character.name)

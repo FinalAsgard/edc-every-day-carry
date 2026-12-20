@@ -339,8 +339,12 @@ function View:RefreshViewer()
             row.routes:SetText(routeTag)
             row.routes:SetTextColor(Theme.Color(forgotten and "faint" or "label"))
             row.routes:Show()
+            -- "Source: … · Disposition: …" can run long: it stops short of
+            -- the name's minimum room, cut off.
             local measured = row.routes:GetStringWidth()
-            routeWidth = (type(measured) == "number" and measured or 0) + 8
+            measured = math.min(type(measured) == "number" and measured or 0, LibraryBrowser.NAME_WIDTH - 120)
+            row.routes:SetWidth(measured + 2)
+            routeWidth = measured + 8
         else
             row.routes:SetText("")
             row.routes:Hide()

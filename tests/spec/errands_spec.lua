@@ -968,7 +968,7 @@ test.test("after Buy ends as full, the button shows what the next click spends",
     test.assertContains(buttonLabels(world), "Buy 3 · 30c")
 end)
 
-test.test("character pickers show a page at a time, with More ▸ for the rest", function()
+test.test("character pickers show a page at a time, with More › for the rest", function()
     local characters = {}
     local index
     for index = 1, 30 do
@@ -977,7 +977,7 @@ test.test("character pickers show a page at a time, with More ▸ for the rest",
     local page = addon.RouteMenus.Characters(characters, "Bank", nil, function() end)
     test.assertEqual(addon.RouteMenus.PAGE + 1, #page)
     test.assertEqual("Bank (me)", page[1][1])
-    test.assertEqual("More ▸", page[#page][1])
+    test.assertEqual("More ›", page[#page][1])
     local second = page[#page].submenu()
     test.assertEqual("Char 13", second[1][1])
     local third = second[#second].submenu()

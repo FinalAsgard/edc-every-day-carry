@@ -2045,12 +2045,12 @@ test.test("the editor's right-click sets a row's source, with a Craft on picker 
     test.assertFalse(row.routes:IsShown(), "no tag on the defaults")
 
     row.scripts.OnMouseUp(row, "RightButton")
-    test.assertEqual("Allow extras,Move to Limit,Source ▸,Action ▸,Ignore on this character,Remove",
+    test.assertEqual("Allow extras,Move to Limit,Set Source Location ›,Set Disposition ›,Ignore on this character,Remove",
         editorMenuLabels(editor))
-    chooseMenu(editor, "Source ▸")
+    chooseMenu(editor, "Set Source Location ›")
     test.assertTrue(editor.menuCatcher:IsShown(), "a submenu keeps the menu open")
-    test.assertEqual("None✓,Vendor,AH,Gather,Craft on ▸", editorMenuLabels(editor))
-    chooseMenu(editor, "Craft on ▸")
+    test.assertEqual("None✓,Vendor,AH,Gather,Craft on ›", editorMenuLabels(editor))
+    chooseMenu(editor, "Craft on ›")
     test.assertEqual("Craft (me),Brin Hollowmere,Zed", editorMenuLabels(editor))
     chooseMenu(editor, "Brin Hollowmere")
 
@@ -2059,18 +2059,18 @@ test.test("the editor's right-click sets a row's source, with a Craft on picker 
     test.assertEqual("craft", entry.source)
     test.assertEqual("bryn", entry.sourceCharacter, "stored by key")
     test.assertTrue(row.routes:IsShown())
-    test.assertEqual("Brin Hollowmere", row.routes.text, "shown by name")
+    test.assertEqual("Source: Craft on Brin Hollowmere", row.routes.text, "shown by name")
 
     row.scripts.OnMouseUp(row, "RightButton")
-    chooseMenu(editor, "Source ▸")
-    test.assertEqual("None,Vendor,AH,Gather,Craft on ▸✓", editorMenuLabels(editor))
-    chooseMenu(editor, "Craft on ▸")
+    chooseMenu(editor, "Set Source Location ›")
+    test.assertEqual("None,Vendor,AH,Gather,Craft on ›✓", editorMenuLabels(editor))
+    chooseMenu(editor, "Craft on ›")
     test.assertEqual("Craft (me),Brin Hollowmere✓,Zed", editorMenuLabels(editor))
     chooseMenu(editor, "Craft (me)")
-    test.assertEqual("Craft", row.routes.text, "Craft on this character reads Craft")
+    test.assertEqual("Source: Craft", row.routes.text, "Craft on this character reads Craft")
 
     row.scripts.OnMouseUp(row, "RightButton")
-    chooseMenu(editor, "Source ▸")
+    chooseMenu(editor, "Set Source Location ›")
     chooseMenu(editor, "None")
     test.assertEqual(nil, entry.source)
     test.assertFalse(row.routes:IsShown())
@@ -2085,24 +2085,24 @@ test.test("the editor's right-click sets an action on every row, with Mail to li
 
     row.scripts.OnMouseUp(row, "RightButton")
     test.assertEqual(nil, string.find(editorMenuLabels(editor), "Source", 1, true), "Limit rows have no source")
-    chooseMenu(editor, "Action ▸")
-    test.assertEqual("Bank✓,Mail to ▸,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
+    chooseMenu(editor, "Set Disposition ›")
+    test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
     chooseMenu(editor, "Vendor")
     local entry = world.database.lists[id].items[1]
     test.assertEqual("vendor", entry.action)
-    test.assertEqual("Sell", row.routes.text)
+    test.assertEqual("Disposition: Sell", row.routes.text)
 
     row.scripts.OnMouseUp(row, "RightButton")
-    chooseMenu(editor, "Action ▸")
-    chooseMenu(editor, "Mail to ▸")
+    chooseMenu(editor, "Set Disposition ›")
+    chooseMenu(editor, "Mail to ›")
     test.assertEqual("Bank (me),Brin Hollowmere", editorMenuLabels(editor))
     chooseMenu(editor, "Brin Hollowmere")
     test.assertEqual("bryn", entry.actionCharacter)
-    test.assertEqual("→ Brin Hollowmere", row.routes.text)
+    test.assertEqual("Disposition: Mail to Brin Hollowmere", row.routes.text)
 
     row.scripts.OnMouseUp(row, "RightButton")
-    chooseMenu(editor, "Action ▸")
-    test.assertEqual("Bank,Mail to ▸✓,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
+    chooseMenu(editor, "Set Disposition ›")
+    test.assertEqual("Bank,Mail to ›✓,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
     chooseMenu(editor, "Bank")
     test.assertEqual("bank", entry.action, "Bank can be picked outright")
     test.assertFalse(row.routes:IsShown(), "and looks like no action")
@@ -2115,7 +2115,7 @@ test.test("a row naming a forgotten character keeps the name, dimmed", function(
     addon.RowRoutes.SetSource(items[1], "craft", "gone", "Gone Away")
     local editor = editList(world, id)
 
-    test.assertEqual("Gone Away (forgotten)", editor.rows[1].routes.text)
+    test.assertEqual("Source: Craft on Gone Away (forgotten)", editor.rows[1].routes.text)
     test.assertEqual(addon.Theme.COLORS.faint[1], editor.rows[1].routes.color[1])
 end)
 
@@ -2126,8 +2126,8 @@ test.test("a shared list shares its sources and actions with every character usi
     local editor = editList(world, id)
     local row = editor.rows[1]
     row.scripts.OnMouseUp(row, "RightButton")
-    chooseMenu(editor, "Source ▸")
-    chooseMenu(editor, "Craft on ▸")
+    chooseMenu(editor, "Set Source Location ›")
+    chooseMenu(editor, "Craft on ›")
     chooseMenu(editor, "Craft (me)")
 
     local bryn = addon.CarryState.Create({ base = world.database.characters.bryn.characterList,
@@ -2138,8 +2138,8 @@ test.test("a shared list shares its sources and actions with every character usi
         local key, names = state:RouteCharacters()
         return addon.RowRoutes.Tag(shared, key, names)
     end
-    test.assertEqual("Craft", tag(world.state))
-    test.assertEqual("Aria", tag(bryn), "Bryn sees who crafts it")
+    test.assertEqual("Source: Craft", tag(world.state))
+    test.assertEqual("Source: Craft on Aria", tag(bryn), "Bryn sees who crafts it")
 end)
 
 test.test("the read-only Library view shows the same tags", function()
@@ -2160,7 +2160,7 @@ test.test("the read-only Library view shows the same tags", function()
         end
     end
     local text = table.concat(tags, ",")
-    test.assertContains(text, "Major Healing Potion=Brin Hollowmere · Sell")
+    test.assertContains(text, "Major Healing Potion=Source: Craft on Brin Hollowmere · Disposition: Sell")
     test.assertContains(text, "Morning Glory Dew=")
     test.assertEqual(nil, string.find(text, "Morning Glory Dew=B", 1, true))
 end)
@@ -2233,10 +2233,10 @@ test.test("right-clicking a Still need row changes the deciding list's source at
     world.window:Show()
 
     click(kitRow(world, "Major Healing Potion"), "RightButton")
-    test.assertEqual("Source on Healer ▸,Ignore on this character", rowMenuLabels(world))
-    chooseRowMenu(world, "Source on Healer ▸")
+    test.assertEqual("Set Source Location ›,Ignore on this character", rowMenuLabels(world))
+    chooseRowMenu(world, "Set Source Location ›")
     test.assertTrue(world.kitCheck.rowCatcher:IsShown(), "the submenu opens in place")
-    test.assertEqual("None✓,Vendor,AH,Gather,Craft on ▸", rowMenuLabels(world))
+    test.assertEqual("None✓,Vendor,AH,Gather,Craft on ›", rowMenuLabels(world))
     chooseRowMenu(world, "AH")
 
     test.assertFalse(world.kitCheck.rowCatcher:IsShown())
@@ -2253,10 +2253,10 @@ test.test("right-clicking a Leave behind row changes the deciding list's action,
     world.window:Show()
 
     click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
-    test.assertEqual("Action on Molten Core ▸,Ignore on this character", rowMenuLabels(world))
-    chooseRowMenu(world, "Action on Molten Core ▸")
-    test.assertEqual("Bank✓,Mail to ▸,Vendor,AH,Craft,Destroy", rowMenuLabels(world))
-    chooseRowMenu(world, "Mail to ▸")
+    test.assertEqual("Set Disposition ›,Ignore on this character", rowMenuLabels(world))
+    chooseRowMenu(world, "Set Disposition ›")
+    test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft,Destroy", rowMenuLabels(world))
+    chooseRowMenu(world, "Mail to ›")
     test.assertEqual("Bank (me),Brin Hollowmere", rowMenuLabels(world))
     chooseRowMenu(world, "Brin Hollowmere")
 
@@ -2271,12 +2271,12 @@ test.test("Universal and character list rows get the submenus too", function()
     world.window:Show()
 
     click(kitRow(world, "Morning Glory Dew"), "RightButton")
-    chooseRowMenu(world, "Source on Universal ▸")
+    chooseRowMenu(world, "Set Source Location ›")
     chooseRowMenu(world, "Gather")
     test.assertEqual("gather", world.database.universalList[1].source)
 
     click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
-    chooseRowMenu(world, "Source on Base ▸")
+    chooseRowMenu(world, "Set Source Location ›")
     chooseRowMenu(world, "Vendor")
     test.assertEqual("vendor", world.database.characters.aria.characterList[1].source)
 end)

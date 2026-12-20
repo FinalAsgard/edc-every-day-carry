@@ -742,8 +742,12 @@ function View:Section(heading, hint, title, entries, y, rowIndex)
             row.routes:SetText(routeTag)
             row.routes:SetTextColor(Theme.Color(forgotten and "faint" or "label"))
             row.routes:Show()
+            -- "Source: … · Disposition: …" can run long: it stops short of
+            -- the name's minimum room, cut off.
             local measured = row.routes:GetStringWidth()
-            routeWidth = (type(measured) == "number" and measured or 0) + 8
+            measured = math.min(type(measured) == "number" and measured or 0, BaseEditor.NAME_WIDTH - 120)
+            row.routes:SetWidth(measured + 2)
+            routeWidth = measured + 8
             row.tag:SetPoint("LEFT", row.routes, "RIGHT", 8, 0)
         else
             row.routes:SetText("")
@@ -917,7 +921,7 @@ function View:MenuItem(index)
             item.fill:Hide()
         end)
         item:SetScript("OnClick", function()
-            -- A submenu ("Source ▸") opens in the same panel, where it is.
+            -- A submenu ("Source ›") opens in the same panel, where it is.
             if item.submenu ~= nil then
                 self:ShowMenu(item.submenu(), nil, true)
                 return
@@ -970,11 +974,11 @@ function View:MenuActions(row)
     end
     -- Where it comes from (Carry rows) and what to do with extras.
     if row.mode ~= "limit" then
-        table.insert(actions, { "Source ▸", nil, submenu = function()
+        table.insert(actions, { addon.RowRoutes.SOURCE_MENU .. " ›", nil, submenu = function()
             return self:SourceActions(itemID)
         end })
     end
-    table.insert(actions, { "Action ▸", nil, submenu = function()
+    table.insert(actions, { addon.RowRoutes.DISPOSITION_MENU .. " ›", nil, submenu = function()
         return self:ActionActions(itemID)
     end })
     -- Any of the character's lists can skip an item for this character.
@@ -1002,7 +1006,7 @@ function View:Entry(itemID)
     return index ~= nil and self:Entries()[index] or nil
 end
 
--- "Source ▸" and "Action ▸": the same choices as the Kit check's.
+-- "Source ›" and "Action ›": the same choices as the Kit check's.
 function View:SourceActions(itemID)
     local _, _, characters = self.state:RouteCharacters()
     return addon.RouteMenus.Source(self:Entry(itemID), characters, function(kind, key, name)
