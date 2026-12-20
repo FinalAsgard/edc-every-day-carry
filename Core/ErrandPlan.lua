@@ -251,6 +251,9 @@ end
 --   extras       { { itemID, extra, action, recipient (key), recipientName }, ... }
 --   bagSlots     the carried stacks (worn ones never attached)
 --   attachments  free attachment slots in the letter (default 12)
+--   first        the recipient key whose letter is about to be filled
+--                (optional): planned first, from the bags as they are, so
+--                its moves never assume another letter was filled before
 -- Returns { { recipient, name, moves, count, left }, ... } sorted by name:
 -- `moves` fill at most `attachments` slots (one stack each, part of a
 -- stack split off); `left` is how many items wait for the next letter.
@@ -288,10 +291,24 @@ function ErrandPlan.Mail(options)
     local stacks = stacksByItem(options.bagSlots, function(slot)
         return slot.isWorn == true
     end)
+    -- Stacks are spent in planning order; the letter being filled goes
+    -- first so its moves match the bags, then the rest in name order.
+    local planning = {}
+    for index = 1, #order do
+        if order[index].recipient == options.first then
+            table.insert(planning, 1, order[index])
+        else
+            table.insert(planning, order[index])
+        end
+    end
+    local planned = {}
+    for index = 1, #planning do
+        planned[planning[index]] = plan(planning[index].items, stacks, true)
+    end
     local letters = {}
     for index = 1, #order do
         local group = order[index]
-        local all = plan(group.items, stacks, true)
+        local all = planned[group]
         local letter = { recipient = group.recipient, name = group.name, moves = {}, count = 0, left = 0 }
         local move
         for move = 1, #all.moves do

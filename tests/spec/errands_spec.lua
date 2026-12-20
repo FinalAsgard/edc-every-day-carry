@@ -778,7 +778,7 @@ test.test("a window closed and opened again mid-run stops it", function()
     test.assertEqual("closed", runner:State().reason)
 end)
 
-test.test("many errand buttons wrap onto more rows, and the strip grows to fit", function()
+test.test("many errand buttons wrap onto more rows, and past three rows they scroll", function()
     local environment = FakeFrames.install({
         C_Item = { GetItemInfo = function() end, RequestLoadItemDataByID = function() end },
     })
@@ -800,7 +800,34 @@ test.test("many errand buttons wrap onto more rows, and the strip grows to fit",
     for index = 1, 6 do
         lines = math.max(lines, view.errandButtons[index].line)
     end
-    test.assertTrue(lines >= 2, "six buttons don't fit on one row")
-    test.assertEqual(KitCheck.ERRAND_HEIGHT + lines * (KitCheck.ERRAND_BUTTON_HEIGHT + KitCheck.ERRAND_GAP),
-        view.errandHeight)
+    test.assertTrue(lines >= 3, "six buttons need more rows than the strip shows")
+    local step = KitCheck.ERRAND_BUTTON_HEIGHT + KitCheck.ERRAND_GAP
+    test.assertEqual(KitCheck.ERRAND_HEIGHT + (KitCheck.ERRAND_MAX_LINES - 1) * step, view.errandHeight,
+        "only the viewport counts")
+    test.assertEqual(KitCheck.ERRAND_BUTTON_HEIGHT + lines * step, view.errandStrip.scroll.contentHeight,
+        "the rest scrolls")
+end)
+
+test.test("Attach for one alt plans its letter against the bags as they are, whichever is clicked first", function()
+    local api, errands, runner = mailWorld({
+        { itemID = 5, extra = 5, action = "mail", recipient = "aria", recipientName = "Aria-Realm" },
+        { itemID = 5, extra = 15, action = "mail", recipient = "brin", recipientName = "Brin-Realm" },
+    })
+    api.sides.bags["0:1"] = { itemID = 5, count = 20 }
+    errands:Start("attach:brin")
+    api:RunTimers()
+    test.assertEqual("done", runner:State().status)
+    test.assertEqual(5, api.sides.bags["0:1"].count, "15 attached for Brin, Aria's 5 still there")
+end)
+
+test.test("a letter typed to Name-Realm on that realm counts as the same recipient", function()
+    local api, errands = mailWorld({
+        { itemID = 1, extra = 2, action = "mail", recipient = "thrall", recipientName = "Thrall-Realm" },
+    })
+    api.sides.bags["0:1"] = { itemID = 1, count = 2 }
+    api.recipient = "Thrall-Realm"
+    api.letter[1] = { itemID = 9, count = 1 }
+    test.assertFalse(errands:LetterBelongsElsewhere("Thrall"))
+    api.recipient = "Brin-Realm"
+    test.assertTrue(errands:LetterBelongsElsewhere("Thrall"), "a different character still waits")
 end)

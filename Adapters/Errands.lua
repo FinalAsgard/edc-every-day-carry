@@ -83,7 +83,9 @@ end
 
 -- The plan for the open place: { stash, take } (each { moves, count }), or
 -- nil where there are no errands.
-function Controller:Plan()
+-- first: at the mailbox, the recipient whose letter is about to be filled
+-- (ErrandPlan.Mail plans it first, from the bags as they are).
+function Controller:Plan(first)
     local place = self.places:Place()
     if Errands.ORDER[place] == nil then
         return nil
@@ -124,6 +126,7 @@ function Controller:Plan()
             extras = extras,
             bagSlots = self.api:Slots("bags"),
             attachments = self.api:FreeAttachments(),
+            first = first,
         })
     end
     if place == "merchant" then
@@ -196,7 +199,9 @@ end
 -- one letter never mixes two characters' items.
 function Controller:LetterBelongsElsewhere(name)
     local started = self.api:FreeAttachments() < self.api:Attachments()
-    return started and self.api:Recipient() ~= name
+    -- Both sides the same way: "Thrall-Realm" typed on Thrall's realm is
+    -- "Thrall".
+    return started and ErrandPlan.Recipient(self.api:Recipient(), self.state.characterName) ~= name
 end
 
 -- One "Attach for <name>" per recipient with Mail extras waiting; job
@@ -233,7 +238,7 @@ end
 
 -- Fills the letter for `recipient` and attaches its stacks.
 function Controller:StartMail(recipient)
-    local letters = self:Plan()
+    local letters = self:Plan(recipient)
     local index
     for index = 1, #letters do
         local letter = letters[index]

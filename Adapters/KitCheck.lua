@@ -42,6 +42,8 @@ local KitCheck = {
     SUPPLY_SWITCH_ROW = 38,
     -- The errand strip's usable width: buttons wrap onto more rows past it.
     ERRAND_WIDTH = 348,
+    -- Rows of errand buttons shown before the strip scrolls.
+    ERRAND_MAX_LINES = 3,
     -- The errand strip under the header (bank, merchant, mailbox).
     ERRAND_HEIGHT = 42,
     ERRAND_BUTTON_HEIGHT = 30,
@@ -856,6 +858,13 @@ function View:BuildErrands(page)
     strip:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 10)
     strip:SetPoint("RIGHT", page, "RIGHT", -16, 0)
     strip:SetHeight(KitCheck.ERRAND_BUTTON_HEIGHT)
+    -- Past ERRAND_MAX_LINES rows (one Attach button per character can be
+    -- many) the buttons scroll.
+    strip.scroll = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, strip, KitCheck.ERRAND_WIDTH, KitCheck.ERRAND_BUTTON_HEIGHT + KitCheck.ERRAND_GAP)
+    strip.scroll:SetPoint("TOPLEFT", strip, "TOPLEFT", 0, 0)
+    strip.scroll:SetPoint("RIGHT", strip, "RIGHT", 0, 0)
     strip:Hide()
     self.errandStrip = strip
 end
@@ -865,7 +874,7 @@ function View:ErrandButton(index)
     if button ~= nil then
         return button
     end
-    button = self:CreateFrame("Button", self.errandStrip)
+    button = self:CreateFrame("Button", self.errandStrip.scroll.content)
     button:SetHeight(KitCheck.ERRAND_BUTTON_HEIGHT)
     button.fill = Theme.Fill(button, "raised")
     button.edges = Theme.Border(button, "border")
@@ -922,7 +931,7 @@ function View:RefreshErrands()
         end
         button:SetWidth(width)
         button:ClearAllPoints()
-        button:SetPoint("TOPLEFT", self.errandStrip, "TOPLEFT", x,
+        button:SetPoint("TOPLEFT", self.errandStrip.scroll.content, "TOPLEFT", x,
             -line * (KitCheck.ERRAND_BUTTON_HEIGHT + KitCheck.ERRAND_GAP))
         button.line = line
         button.paint(false)
@@ -938,10 +947,13 @@ function View:RefreshErrands()
         -KitCheck.CHIPS_HEIGHT - (self.switchHeight or 0) - 10)
     self.errandStrip:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
     if #buttons > 0 then
-        local extra = line * (KitCheck.ERRAND_BUTTON_HEIGHT + KitCheck.ERRAND_GAP)
-        self.errandStrip:SetHeight(KitCheck.ERRAND_BUTTON_HEIGHT + extra)
+        local rowStep = KitCheck.ERRAND_BUTTON_HEIGHT + KitCheck.ERRAND_GAP
+        -- Only the viewport counts toward the header.
+        local view = Theme.FitScroll(self.errandStrip.scroll, KitCheck.ERRAND_BUTTON_HEIGHT + line * rowStep,
+            KitCheck.ERRAND_BUTTON_HEIGHT + (KitCheck.ERRAND_MAX_LINES - 1) * rowStep)
+        self.errandStrip:SetHeight(view)
         self.errandStrip:Show()
-        self.errandHeight = KitCheck.ERRAND_HEIGHT + extra
+        self.errandHeight = KitCheck.ERRAND_HEIGHT + view - KitCheck.ERRAND_BUTTON_HEIGHT
     else
         self.errandStrip:Hide()
         self.errandHeight = 0
