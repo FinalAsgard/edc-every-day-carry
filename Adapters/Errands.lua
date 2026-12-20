@@ -211,7 +211,7 @@ function Controller:CreditLetter(supply)
             local altIndex
             for altIndex = 1, #row.alts do
                 local alt = row.alts[altIndex]
-                if (held[row.itemID] or 0) > 0 and self:SameName(alt.name, to) then
+                if (held[row.itemID] or 0) > 0 and self:SameName(self:MailName(alt.key, alt.name), to) then
                     local credit = math.min(alt.need or 0, held[row.itemID])
                     held[row.itemID] = held[row.itemID] - credit
                     alt = { key = alt.key, name = alt.name, need = (alt.need or 0) - credit, stale = alt.stale,
@@ -359,6 +359,14 @@ function Controller:LetterBelongsElsewhere(name)
     return started and not self:SameName(typed, name)
 end
 
+-- The name a letter to recipient key `key` is addressed to: the saved
+-- full name (Forever "First Last") when the state knows it, else
+-- `fallback` (the shown name). Realm trimmed as ErrandPlan.Recipient does.
+function Controller:MailName(key, fallback)
+    local name = self.state.MailName ~= nil and self.state:MailName(key) or nil
+    return ErrandPlan.Recipient(name or fallback, self.state.characterName)
+end
+
 -- Whether two recipient names are the same character: realm normalized
 -- (ErrandPlan.Recipient) and without case ("thrall" typed is Thrall).
 function Controller:SameName(a, b)
@@ -379,7 +387,7 @@ function Controller:MailButtons(letters, run)
         local mine = run ~= nil and run.job == "attach" and run.target == letter.recipient
         if mine and run.status == "running" then
             label = ErrandPlan.Progress("attach", run.done, run.total)
-        elseif self:LetterBelongsElsewhere(ErrandPlan.Recipient(letter.name, self.state.characterName)) then
+        elseif self:LetterBelongsElsewhere(self:MailName(letter.recipient, letter.name)) then
             label = ErrandPlan.AttachLabel(letter) .. " · the open letter is for someone else"
         elseif #letter.moves == 0 or (mine and run.status == "full") then
             label = ErrandPlan.Full("attach", letter.count + letter.left)
@@ -404,7 +412,7 @@ function Controller:StartMail(recipient)
     local index
     for index = 1, #letters do
         local letter = letters[index]
-        local name = ErrandPlan.Recipient(letter.name, self.state.characterName)
+        local name = self:MailName(letter.recipient, letter.name)
         if letter.recipient == recipient and #letter.moves > 0 and not self:LetterBelongsElsewhere(name) then
             -- The address changes only when the run can start at once.
             if self.api:InCombat() or self.api:CursorHasItem() then

@@ -1098,3 +1098,31 @@ test.test("an open letter typed in lower case still counts toward that alt's Sup
     local letters = errands:Plan()
     test.assertEqual(5, letters[1].count, "5 attached, 5 still owed, not 10 more")
 end)
+
+test.test("Attach addresses the letter to the full saved name; the button keeps the shown name", function()
+    local api, errands = mailWorld({
+        { itemID = 1, extra = 2, action = "mail", recipient = "thrall", recipientName = "Thrall" },
+    })
+    function errands.state:MailName(key)
+        return key == "thrall" and "Thrall Box" or nil
+    end
+    api.sides.bags["0:1"] = { itemID = 1, count = 2 }
+    test.assertEqual("Attach for Thrall*", labels(errands))
+
+    errands:Start("attach:thrall")
+    test.assertEqual("Thrall Box", api.recipient)
+end)
+
+test.test("a letter already addressed to the full name is that character's", function()
+    local api, errands = mailWorld({
+        { itemID = 1, extra = 2, action = "mail", recipient = "thrall", recipientName = "Thrall" },
+    })
+    function errands.state:MailName(key)
+        return key == "thrall" and "Thrall Box" or nil
+    end
+    api.sides.bags["0:1"] = { itemID = 1, count = 2 }
+    api.recipient = "thrall box"
+    test.assertEqual("Attach for Thrall*", labels(errands), "not \"for someone else\"")
+    api.recipient = "Thrall"
+    test.assertContains(labels(errands), "someone else", "just the first name could be another Thrall")
+end)

@@ -526,6 +526,12 @@ function State:RouteCharacters()
     return key, names, addon.RowRoutes.PickerCharacters(characters, key)
 end
 
+-- The name to address mail to character `key` by (Library MailName), or
+-- nil without a library or a record.
+function State:MailName(key)
+    return self.library ~= nil and self.library:MailName(key) or nil
+end
+
 -- The editor (EditableList) for a list by its source id: Universal, the
 -- character list, or a linked library list. Nil for anything else.
 function State:EditorFor(listId)

@@ -14,7 +14,8 @@ local _, addon = ...
 --                  on for every character. It isn't in the library, so it
 --                  can't be linked, unlinked or deleted.
 --   characters     character key -> {
---                      displayName, class, characterList (items: the
+--                      displayName, fullName (Forever: "First Last"
+--                      for mail), class, characterList (items: the
 --                      character's own list on the Base kit page),
 --                      linkedLists (list id -> true), profiles and
 --                      selectedProfile (Mission Profiles: see Profiles),
@@ -296,6 +297,9 @@ local function repairCharacters(characters, lists)
         else
             if type(character.displayName) ~= "string" or character.displayName == "" then
                 character.displayName = key
+            end
+            if character.fullName ~= nil and (type(character.fullName) ~= "string" or character.fullName == "") then
+                character.fullName = nil
             end
             if character.class ~= nil and type(character.class) ~= "string" then
                 character.class = nil
@@ -580,7 +584,9 @@ end
 
 -- Creates or updates this character's record on login. Returns it, and
 -- whether it was just made (a brand-new character).
-function Store:RecordCharacter(key, displayName, class, now)
+-- fullName (optional): the full "First Last" name the mailbox needs on
+-- Forever, where displayName (and so the key) is the first name only.
+function Store:RecordCharacter(key, displayName, class, now, fullName)
     local characters = self.database.characters
     local character = characters[key]
     local isNew = character == nil
@@ -589,6 +595,9 @@ function Store:RecordCharacter(key, displayName, class, now)
         characters[key] = character
     end
     character.displayName = displayName
+    if type(fullName) == "string" and fullName ~= "" then
+        character.fullName = fullName
+    end
     if type(class) == "string" then
         character.class = class
     end
