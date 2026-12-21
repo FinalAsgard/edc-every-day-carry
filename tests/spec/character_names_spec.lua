@@ -92,3 +92,39 @@ test.test("mail goes to the full name; the first name shows unless two character
     end
     test.assertEqual("Aria Box,Aria Lark,Brin", table.concat(names, ","))
 end)
+
+test.test("rekeying moves the record and every row naming it, never over another record", function()
+    local saved = { database = nil }
+    function saved:GetAccountDatabase()
+        return self.database
+    end
+    function saved:SetAccountDatabase(value)
+        self.database = value
+        return true
+    end
+    local store = addon.Persistence.Create(saved)
+    test.assertTrue(store:Initialize())
+    local data = store:GetDatabase()
+    local aria = store:RecordCharacter("aria", "Aria", "MAGE", 1)
+    local brin = store:RecordCharacter("brin", "Brin", "MAGE", 1)
+    table.insert(brin.characterList, { itemID = 1, mode = "carry", count = 1, source = "craft",
+        sourceCharacter = "aria" })
+    table.insert(data.universalList, { itemID = 2, mode = "limit", count = 0, action = "mail",
+        actionCharacter = "aria" })
+    data.lists.l1 = { name = "Raid", items = { { itemID = 3, mode = "limit", count = 0, action = "mail",
+        actionCharacter = "aria" }, { itemID = 4, mode = "limit", count = 0, action = "mail",
+        actionCharacter = "brin" } } }
+
+    test.assertTrue(store:RekeyCharacter("aria", "aria box"))
+    test.assertEqual(aria, data.characters["aria box"])
+    test.assertEqual(nil, data.characters.aria)
+    test.assertEqual("aria box", brin.characterList[1].sourceCharacter)
+    test.assertEqual("aria box", data.universalList[1].actionCharacter)
+    test.assertEqual("aria box", data.lists.l1.items[1].actionCharacter)
+    test.assertEqual("brin", data.lists.l1.items[2].actionCharacter, "others stay")
+
+    store:RecordCharacter("aria", "Aria", "MAGE", 2)
+    test.assertFalse(store:RekeyCharacter("aria", "aria box"), "never over a record already there")
+    test.assertEqual(aria, data.characters["aria box"])
+    test.assertFalse(store:RekeyCharacter("gone", "gone box"))
+end)

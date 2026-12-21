@@ -433,14 +433,20 @@ local lifecycle = addon.Lifecycle.Create(client, function()
         return false, reason
     end
 
-    local key, displayName = addon.CharacterKey.Build(clientProfile.nameRules,
-        client:GetPlayerName(), client:GetRealmName())
+    local fullName = client:GetPlayerFullName(clientProfile.nameRules)
+    local key, displayName, firstNameKey = addon.CharacterKey.Build(clientProfile.nameRules,
+        client:GetPlayerName(), client:GetRealmName(), fullName)
     if key == nil then
         return false, "this character's name is not known yet"
     end
+    -- Forever saves from before full-name keys: this character's record moves
+    -- from its first name to its full name, once.
+    if firstNameKey ~= nil then
+        persistence:RekeyCharacter(firstNameKey, key)
+    end
 
     local character, isNew = persistence:RecordCharacter(key, displayName, client:GetPlayerClass(), client:GetTime(),
-        client:GetPlayerFullName(clientProfile.nameRules))
+        fullName)
     addon.characterKey = key
     -- The starter kit, once per account and once per character.
     addon.StarterKit.Apply(persistence:GetDatabase(), key, addon.StarterKit.ForClient(clientProfile.id), isNew)

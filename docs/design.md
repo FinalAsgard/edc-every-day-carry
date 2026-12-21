@@ -236,5 +236,5 @@ Settings live only in the EDC window (Settings in the side panel, or ⚙ in the 
 Each slice ships a best guess with a runtime fallback and a `/edc probe <topic>` command. The owner runs the probes while testing and pastes the output into #9 (Forever API) and #29 (Retail ranks).
 
 1. **Forever API surface** on interface 16001: `IsResting` and `PLAYER_UPDATE_RESTING`, the bag and reagent-bag APIs (`C_Container` or the legacy functions), the default bag item buttons, the bank events, and the tooltip hooks.
-2. **Character identity on Forever**: there are no realms and names are "First Last". Reuse AGF's name-normalizing approach for the character key.
+2. **Character identity on Forever**: there are no realms and names are "First Last", but `UnitName` gives only the first name. The key is the full name, read as `UnitFullName`'s first name plus surname (best guess; `/edc probe client` shows both). Without a surname it falls back to the first name. A save from before this, keyed by first name, moves to the full-name key the first time that character logs in, and list rows naming it as crafter or mail recipient follow. Two characters who shared a first-name record before this can't be told apart: the first to log in keeps it, and the other starts fresh.
 3. **Retail "Allow any rank"**: how ranked items are identified on the current Retail client.

@@ -13,7 +13,8 @@ local _, addon = ...
 --   universalList  the Universal list (items): one account-wide list, always
 --                  on for every character. It isn't in the library, so it
 --                  can't be linked, unlinked or deleted.
---   characters     character key -> {
+--   characters     character key (CharacterKey: Forever by full name)
+--                  -> {
 --                      displayName, fullName (Forever: "First Last"
 --                      for mail), class, characterList (items: the
 --                      character's own list on the Base kit page),
@@ -584,6 +585,46 @@ end
 
 -- Creates or updates this character's record on login. Returns it, and
 -- whether it was just made (a brand-new character).
+-- Moves character `oldKey`'s record to `newKey` (a Forever character first
+-- seen by first name, now keyed by full name), and points every list row
+-- that names `oldKey` as its crafter or mail recipient at `newKey`. Does
+-- nothing when there's no record at `oldKey`, or one at `newKey` already.
+-- Returns whether it moved.
+function Store:RekeyCharacter(oldKey, newKey)
+    local characters = self.database.characters
+    if oldKey == nil or newKey == nil or oldKey == newKey or characters[oldKey] == nil
+        or characters[newKey] ~= nil
+    then
+        return false
+    end
+    characters[newKey] = characters[oldKey]
+    characters[oldKey] = nil
+    local function rekeyItems(items)
+        local index
+        for index = 1, #(items or {}) do
+            local entry = items[index]
+            if type(entry) == "table" then
+                if entry.sourceCharacter == oldKey then
+                    entry.sourceCharacter = newKey
+                end
+                if entry.actionCharacter == oldKey then
+                    entry.actionCharacter = newKey
+                end
+            end
+        end
+    end
+    rekeyItems(self.database.universalList)
+    local id, list
+    for id, list in pairs(self.database.lists) do
+        rekeyItems(list.items)
+    end
+    local key, character
+    for key, character in pairs(characters) do
+        rekeyItems(character.characterList)
+    end
+    return true
+end
+
 -- fullName (optional): the full "First Last" name the mailbox needs on
 -- Forever, where displayName (and so the key) is the first name only.
 function Store:RecordCharacter(key, displayName, class, now, fullName)

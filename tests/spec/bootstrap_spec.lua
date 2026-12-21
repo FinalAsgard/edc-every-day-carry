@@ -144,6 +144,10 @@ local function newWorld(toc, addonName, projectId)
         GetRealmName = function()
             return world.realm
         end,
+        -- Forever: the first name, then the surname (world.surname).
+        UnitFullName = function()
+            return world.playerName, world.surname
+        end,
         UnitClass = function()
             return "Mage", "MAGE", 8
         end,
@@ -285,6 +289,44 @@ for index = 1, #VARIANTS do
     registerManifestTest(VARIANTS[index])
     registerBootstrapTest(VARIANTS[index])
 end
+
+test.test("Forever: a first-name save moves to the full name, and a namesake starts its own", function()
+    local world = newWorld("EveryDayCarry_Camelot.toc", "EveryDayCarry", 1)
+    local mine = { itemID = 100, mode = "carry", count = 2 }
+    local toAria = { itemID = 200, mode = "limit", count = 0, action = "mail", actionCharacter = "aria",
+        actionCharacterName = "Aria" }
+    world.environment.EveryDayCarryDB = {
+        schemaVersion = 3,
+        characters = {
+            aria = { displayName = "Aria", class = "MAGE", characterList = { mine } },
+            brin = { displayName = "Brin", class = "PRIEST", characterList = { toAria } },
+        },
+    }
+    world.playerName, world.surname, world.realm = "Aria", "Box", ""
+
+    local addon = loadManifest(world, "EveryDayCarry_Camelot.toc", "EveryDayCarry")
+    world.loggedIn = true
+    fire(world, "PLAYER_LOGIN")
+
+    local characters = world.environment.EveryDayCarryDB.characters
+    test.assertEqual("aria box", addon.characterKey)
+    test.assertEqual(nil, characters.aria, "the first-name record moved")
+    test.assertEqual(100, characters["aria box"].characterList[1].itemID, "with its lists")
+    test.assertEqual("Aria", characters["aria box"].displayName)
+    test.assertEqual("Aria Box", characters["aria box"].fullName)
+    test.assertEqual("aria box", characters.brin.characterList[1].actionCharacter, "Brin's Mail to follows it")
+
+    local lark = newWorld("EveryDayCarry_Camelot.toc", "EveryDayCarry", 1)
+    lark.environment.EveryDayCarryDB = world.environment.EveryDayCarryDB
+    lark.playerName, lark.surname, lark.realm = "Aria", "Lark", ""
+    local larkAddon = loadManifest(lark, "EveryDayCarry_Camelot.toc", "EveryDayCarry")
+    lark.loggedIn = true
+    fire(lark, "PLAYER_LOGIN")
+    test.assertEqual("aria lark", larkAddon.characterKey)
+    test.assertTrue(characters["aria lark"] ~= nil and characters["aria lark"] ~= characters["aria box"],
+        "a second Aria keeps apart")
+    test.assertEqual(100, characters["aria box"].characterList[1].itemID, "Aria Box's lists are untouched")
+end)
 
 test.test("a Retail manifest on a non-Retail client prints one message and stops", function()
     local world = newWorld("EveryDayCarry_Mainline.toc", "EveryDayCarry", 2)
