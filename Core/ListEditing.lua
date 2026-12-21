@@ -192,3 +192,23 @@ function ListEditing.StepCount(count, delta, mode)
     end
     return count
 end
+
+-- Sets itemID's source (RowRoutes): kind nil clears it. Craft takes the
+-- crafting character's key and name. Limit rows refuse it.
+function ListEditing.SetSource(entries, itemID, kind, characterKey, characterName)
+    local index = ListEditing.Find(entries, itemID)
+    if index == nil then
+        return nil, "not on the list"
+    end
+    return addon.RowRoutes.SetSource(entries[index], kind, characterKey, characterName)
+end
+
+-- Sets itemID's leave-behind action (RowRoutes): kind nil clears it (Bank).
+-- Mail takes the recipient's key and name.
+function ListEditing.SetAction(entries, itemID, kind, characterKey, characterName)
+    local index = ListEditing.Find(entries, itemID)
+    if index == nil then
+        return nil, "not on the list"
+    end
+    return addon.RowRoutes.SetAction(entries[index], kind, characterKey, characterName)
+end

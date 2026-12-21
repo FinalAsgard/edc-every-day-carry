@@ -4,14 +4,18 @@ local FakeFrames = require("tests.fake_frames")
 local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
+    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/Requirement.lua",
     "Core/OutlineAllocation.lua",
     "Core/TooltipLine.lua",
     "Core/BankSnapshot.lua",
+    "Core/CharacterSnapshot.lua",
+    "Core/PlaceJobs.lua",
     "Adapters/Theme.lua",
     "Adapters/BagScanner.lua",
+    "Adapters/PlaceWatcher.lua",
     "Adapters/BagOverlay.lua",
     "Adapters/TooltipHook.lua",
     "Adapters/BankWatcher.lua"
@@ -297,4 +301,203 @@ test.test("outlines are drawn only while the button or window is on screen", fun
     world.overlay:Refresh()
     test.assertTrue(shownOverlay(world.buttons[1]), "ready stacks too, while the button shows")
     test.assertTrue(shownOverlay(world.buttons[2]))
+end)
+
+test.test("CharacterSnapshot: record, unseen counts zero, age text, stock and the source line", function()
+    local CharacterSnapshot = addon.CharacterSnapshot
+    local bags = {}
+    test.assertFalse(CharacterSnapshot.Seen(bags))
+    test.assertEqual(0, CharacterSnapshot.Count(bags, 1), "never seen: zero")
+    test.assertEqual(nil, CharacterSnapshot.AgeText(bags, 5000))
+
+    CharacterSnapshot.Record(bags, { [1] = 10, [2] = 0 }, 1000)
+    test.assertTrue(CharacterSnapshot.Seen(bags))
+    test.assertEqual(10, CharacterSnapshot.Count(bags, 1))
+    test.assertEqual(0, CharacterSnapshot.Count(bags, 2))
+    test.assertEqual(0, CharacterSnapshot.Count(bags, 3))
+    test.assertEqual("Seen 1 h ago", CharacterSnapshot.AgeText(bags, 4600))
+    test.assertEqual("Bank seen 1 h ago", BankSnapshot.AgeText({ seenAt = 1000, counts = {} }, 4600),
+        "the same format as the bank's")
+
+    CharacterSnapshot.Record(bags, { [3] = 4 }, 2000)
+    test.assertEqual(0, CharacterSnapshot.Count(bags, 1), "re-recording replaces the snapshot")
+
+    local record = { bank = {}, bags = bags }
+    BankSnapshot.Record(record.bank, { [3] = 2 }, 2000)
+    local inBank, onHand = CharacterSnapshot.Stock(record, 3)
+    test.assertEqual(2, inBank)
+    test.assertEqual(4, onHand)
+    inBank, onHand = CharacterSnapshot.Stock(nil, 3)
+    test.assertEqual(0, inBank, "a character with no record counts zero")
+    test.assertEqual(0, onHand)
+    test.assertEqual("Thrall · 2 in bank, 10 on hand", CharacterSnapshot.SourceText("Thrall", 2, 10))
+end)
+
+-- A stand-in PlaceWatcher: `place` is the open town window.
+local function stubPlaces(place)
+    local places = { place = place, listeners = {} }
+    function places:Place()
+        return self.place
+    end
+    function places:OnChange(listener)
+        table.insert(self.listeners, listener)
+    end
+    function places:Set(value)
+        self.place = value
+        local index
+        for index = 1, #self.listeners do
+            self.listeners[index](value)
+        end
+    end
+    return places
+end
+
+test.test("the place watcher tracks each town window opening and closing, one at a time", function()
+    local environment = FakeFrames.install({})
+    local watcher = addon.PlaceWatcher.Create(environment)
+    local seen = {}
+    watcher:OnChange(function(place, previous)
+        table.insert(seen, tostring(previous) .. ">" .. tostring(place))
+    end)
+    watcher:Start()
+    local frame = watcher.frame
+    local function fire(event, ...)
+        frame.scripts.OnEvent(frame, event, ...)
+    end
+
+    fire("BANKFRAME_OPENED")
+    test.assertEqual("bank", watcher:Place())
+    fire("MERCHANT_CLOSED")
+    test.assertEqual("bank", watcher:Place(), "closing another window changes nothing")
+    fire("BANKFRAME_CLOSED")
+    test.assertEqual(nil, watcher:Place())
+    fire("MERCHANT_SHOW")
+    fire("MERCHANT_CLOSED")
+    fire("MAIL_SHOW")
+    fire("MAIL_CLOSED")
+    fire("AUCTION_HOUSE_SHOW")
+    test.assertEqual("auction", watcher:Place())
+    fire("AUCTION_HOUSE_CLOSED")
+    test.assertEqual("nil>bank,bank>nil,nil>merchant,merchant>nil,nil>mailbox,mailbox>nil,nil>auction,auction>nil",
+        table.concat(seen, ","))
+    test.assertTrue(frame.events.BANKFRAME_OPENED, "registered")
+end)
+
+test.test("on Retail the interaction manager's events name the place too", function()
+    local environment = FakeFrames.install({
+        Enum = { PlayerInteractionType = { Banker = 8, Merchant = 5, MailInfo = 17, Auctioneer = 21 } },
+    })
+    local watcher = addon.PlaceWatcher.Create(environment)
+    watcher:Start()
+    watcher:OnEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 17)
+    test.assertEqual("mailbox", watcher:Place())
+    watcher:OnEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 99)
+    test.assertEqual("mailbox", watcher:Place(), "an interaction EDC doesn't follow changes nothing")
+    watcher:OnEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 17)
+    test.assertEqual(nil, watcher:Place())
+end)
+
+test.test("the place watcher knows what the open merchant sells", function()
+    local environment = FakeFrames.install({
+        GetMerchantNumItems = function()
+            return 2
+        end,
+        GetMerchantItemID = function(index)
+            return ({ 100, 200 })[index]
+        end,
+    })
+    local watcher = addon.PlaceWatcher.Create(environment)
+    test.assertFalse(watcher:Sells(100), "no merchant open")
+    watcher:OnEvent("MERCHANT_SHOW")
+    test.assertTrue(watcher:Sells(200))
+    test.assertFalse(watcher:Sells(300))
+end)
+
+-- An overlay world where item 1's extra (bag 0 slot 2) has action
+-- `action` and the open window is `place`.
+local function pulseWorld(place, action)
+    local world = overlayWorld()
+    local places = stubPlaces(place)
+    local state = stubState({ [1] = { min = 20, max = 20 }, [2] = { min = 10, max = 10 } })
+    state.PulseItems = function(_, at)
+        return addon.PlaceJobs.PulseItems(at, { [1] = { maxEntry = { action = action } } }, function(entry)
+            return entry.action
+        end)
+    end
+    local overlay = addon.BagOverlay.Create({
+        environment = world.environment,
+        settings = world.settings,
+        state = state,
+        scanner = world.overlay.scanner,
+        places = places,
+    })
+    overlay:Start()
+    world.overlay, world.places = overlay, places
+    return world
+end
+
+test.test("the red extras pulse while the window that handles them is open, and stop when it closes", function()
+    local world = pulseWorld("merchant", "vendor")
+    local extra = world.buttons[2].edcOverlay
+    test.assertTrue(world.overlay.pulsing[extra], "Vendor extras pulse at a merchant")
+    test.assertEqual(nil, world.overlay.pulsing[world.buttons[1].edcOverlay], "the kept stack doesn't")
+    world.overlay:Pulse(1.2)
+    test.assertEqual(addon.BagOverlay.PULSE_MIN, extra:GetAlpha(), "half a breath in: faintest")
+    world.overlay:Pulse(1.2)
+    test.assertEqual(addon.BagOverlay.PULSE_MAX, extra:GetAlpha(), "a full 2.4 s breath")
+    test.assertContains(world.overlay:ProbeLines()[1], "place merchant, pulsing 1")
+
+    world.places:Set(nil)
+    world.overlay:Refresh()
+    test.assertEqual(nil, world.overlay.pulsing[extra])
+    test.assertEqual(1, extra:GetAlpha(), "back to a plain red outline")
+end)
+
+test.test("extras for another window, and Craft or Destroy extras, never pulse", function()
+    test.assertEqual(nil, next(pulseWorld("bank", "vendor").overlay.pulsing), "Vendor extras wait for a merchant")
+    test.assertEqual(nil, next(pulseWorld("bank", "craft").overlay.pulsing))
+    test.assertEqual(nil, next(pulseWorld("merchant", "destroy").overlay.pulsing))
+    local bank = pulseWorld("bank", "bank")
+    test.assertTrue(bank.overlay.pulsing[bank.buttons[2].edcOverlay], "Bank extras pulse at the bank")
+    local mail = pulseWorld("mailbox", "mail")
+    test.assertTrue(mail.overlay.pulsing[mail.buttons[2].edcOverlay])
+    local ah = pulseWorld("auction", "ah")
+    test.assertTrue(ah.overlay.pulsing[ah.buttons[2].edcOverlay], "AH extras glow at the Auction House")
+end)
+
+test.test("at the bank, the bank's stacks of short items pulse inside the bank frame", function()
+    local bankSlots = { { itemID = 1, stackCount = 10 } }
+    local environment = FakeFrames.install({
+        BANK_CONTAINER = -1,
+        C_Container = {
+            GetContainerNumSlots = function()
+                return 0
+            end,
+            GetContainerItemInfo = function(bag, slot)
+                return bag == -1 and bankSlots[slot] or nil
+            end,
+        },
+    })
+    environment.BankFrame = environment.CreateFrame("Frame")
+    environment.BankFrame:Show()
+    local button = environment.CreateFrame("Button", nil, environment.BankFrame)
+    button.GetID = function()
+        return 1
+    end
+    environment.BankFrameItem1 = button
+    local places = stubPlaces("bank")
+    local state = stubState({ [1] = { min = 20, max = 20 } }, { [1] = 5 })
+    state.PulseItems = function()
+        return {}
+    end
+    local overlay = addon.BagOverlay.Create({
+        environment = environment,
+        settings = addon.SettingsModel.Create({}),
+        state = state,
+        scanner = addon.BagScanner.Create(environment),
+        places = places,
+    })
+    overlay:Start()
+    test.assertTrue(shownOverlay(button))
+    test.assertTrue(overlay.pulsing[button.edcOverlay], "short and in the bank: it pulses")
 end)

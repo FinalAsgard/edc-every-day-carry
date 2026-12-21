@@ -106,7 +106,7 @@ if addon.Identity.isDev then
         if addon.carry ~= nil then
             -- The kit's starting ignores end at once for what's already in
             -- the bags (no bag event comes to do it).
-            addon.carry:SetCounts(addon.carry.counts)
+            addon.carry:SetCounts(addon.carry.counts, addon.carry.worn)
         end
         print(addon.Identity.chatPrefix .. " Starter kit set up again: deleted " .. #preview.lists .. " list(s) and "
             .. preview.profiles .. " profile(s). Other characters get it at their next login.")
@@ -143,9 +143,31 @@ local function startInterface(database, characterKey, character)
         characterKey = characterKey,
     })
     local scanner = addon.BagScanner.Create(environment)
-    scanner:OnChange(function(counts)
-        carry:SetCounts(counts)
+    -- Every rescan (already debounced) and logout also save these bags
+    -- for this character, so the others can see what it has.
+    local function recordBags(counts)
+        addon.CharacterSnapshot.Record(character.bags, counts, type(environment.time) == "function"
+            and environment.time() or 0)
+    end
+    scanner:OnChange(function(counts, slots)
+        recordBags(counts)
+        -- The worn part, apart: Supply mails from the bags only.
+        local worn = {}
+        local index
+        for index = 1, #(slots or {}) do
+            if slots[index].bag == addon.BagScanner.EQUIPPED then
+                worn[slots[index].itemID] = (worn[slots[index].itemID] or 0) + slots[index].count
+            end
+        end
+        carry:SetCounts(counts, worn)
     end)
+    if type(environment.CreateFrame) == "function" then
+        local logout = environment.CreateFrame("Frame")
+        logout:SetScript("OnEvent", function()
+            recordBags(scanner:Scan())
+        end)
+        pcall(logout.RegisterEvent, logout, "PLAYER_LOGOUT")
+    end
     addon.itemInfo, addon.carry, addon.bagScanner, addon.library = itemInfo, carry, scanner, library
     -- Places where the Kit check won't open by itself (every character).
     local exclusions = addon.Exclusions.Create(database.exclusions)
@@ -169,7 +191,8 @@ local function startInterface(database, characterKey, character)
         return type(environment.time) == "function" and environment.time() or 0
     end
     local function bankHint(itemID, shortfall)
-        return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, epoch())
+        return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, epoch()),
+            addon.BankSnapshot.Covers(bank, itemID, shortfall)
     end
     addon.bankWatcher = addon.BankWatcher.Create({
         environment = environment,
@@ -180,6 +203,38 @@ local function startInterface(database, characterKey, character)
         end,
     })
     addon.bankWatcher:Start()
+    -- Which town window is open: the bank, a merchant, the mailbox or the
+    -- Auction House (glow, and opening by itself where there's a job).
+    local places = addon.PlaceWatcher.Create(environment)
+    addon.placeWatcher = places
+    -- One-click errands at the open window, one stack at a time.
+    local errandApi = addon.ErrandRunner.Api(environment, {
+        bags = function()
+            return scanner:Bags()
+        end,
+        bank = function()
+            return addon.bankWatcher:Containers()
+        end,
+    })
+    local errandRunner = addon.ErrandRunner.Create({
+        api = errandApi,
+        place = function()
+            return places:Place()
+        end,
+        session = function()
+            return places:Session()
+        end,
+    })
+    addon.errands = addon.Errands.Create({
+        settings = settings,
+        state = carry,
+        places = places,
+        runner = errandRunner,
+        api = errandApi,
+        bankCount = function(itemID)
+            return addon.BankSnapshot.Count(bank, itemID)
+        end,
+    })
     addon.tooltipHook = addon.TooltipHook.Create({
         environment = environment,
         state = carry,
@@ -258,6 +313,10 @@ local function startInterface(database, characterKey, character)
                 zone = currentZone,
                 bankHint = bankHint,
                 onMovingOut = movingOut,
+                errands = addon.errands,
+                now = function()
+                    return client:GetTime()
+                end,
             }),
             base = addon.BaseEditor.Create({
                 environment = environment,
@@ -303,6 +362,7 @@ local function startInterface(database, characterKey, character)
         settings = settings,
         state = carry,
         scanner = scanner,
+        places = places,
         active = function()
             if addon.launcher ~= nil then
                 return addon.launcher:IsPresent()
@@ -333,6 +393,34 @@ local function startInterface(database, characterKey, character)
         addon.bagOverlay:Schedule()
     end)
     addon.launcher:Start()
+    places:OnChange(function(place)
+        if place == nil then
+            return
+        end
+        local jobs = carry:Jobs(function(itemID)
+            return addon.BankSnapshot.Count(bank, itemID)
+        end)
+        jobs.sells = function(itemID)
+            return places:Sells(itemID)
+        end
+        if place == "mailbox" then
+            local promised = {}
+            local index
+            for index = 1, #jobs.leaveBehind do
+                local item = jobs.leaveBehind[index]
+                if item.action == "mail" then
+                    promised[item.itemID] = (promised[item.itemID] or 0) + (item.extra or 0)
+                end
+            end
+            jobs.supplySends = addon.SupplyPlan.Sends(carry:Supply(), promised)
+        end
+        local opened = addon.launcher:TryPlaceOpen(addon.PlaceJobs.HasJob(place, jobs))
+        -- At the mailbox with something for an alt, it opens on Supply.
+        if opened and window.views.compact ~= nil then
+            window.views.compact:SelectTab(addon.PlaceJobs.OpenTab(place, jobs))
+        end
+    end)
+    places:Start()
     addon.addonOptions = addon.AddonOptions.Create({ environment = environment, open = openSettings })
     addon.addonOptions:Register()
 end
@@ -345,13 +433,20 @@ local lifecycle = addon.Lifecycle.Create(client, function()
         return false, reason
     end
 
-    local key, displayName = addon.CharacterKey.Build(clientProfile.nameRules,
-        client:GetPlayerName(), client:GetRealmName())
+    local fullName = client:GetPlayerFullName(clientProfile.nameRules)
+    local key, displayName, firstNameKey = addon.CharacterKey.Build(clientProfile.nameRules,
+        client:GetPlayerName(), client:GetRealmName(), fullName)
     if key == nil then
         return false, "this character's name is not known yet"
     end
+    -- Forever saves from before full-name keys: this character's record moves
+    -- from its first name to its full name, once.
+    if firstNameKey ~= nil then
+        persistence:RekeyCharacter(firstNameKey, key)
+    end
 
-    local character, isNew = persistence:RecordCharacter(key, displayName, client:GetPlayerClass(), client:GetTime())
+    local character, isNew = persistence:RecordCharacter(key, displayName, client:GetPlayerClass(), client:GetTime(),
+        fullName)
     addon.characterKey = key
     -- The starter kit, once per account and once per character.
     addon.StarterKit.Apply(persistence:GetDatabase(), key, addon.StarterKit.ForClient(clientProfile.id), isNew)

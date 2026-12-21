@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/Persistence.lua", "Core/Library.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/RouteMenus.lua", "Core/Persistence.lua", "Core/Library.lua")
 
 local function newLibrary(keys)
     local database = addon.Persistence.NewDatabase()
@@ -224,6 +224,28 @@ test.test("two lists may share a name and are told apart by their users", functi
     test.assertTrue(first ~= second)
     test.assertEqual("Aria", table.concat(library:UsedBy(first), ","))
     test.assertEqual("Bryn", table.concat(library:UsedBy(second), ","))
+end)
+
+test.test("make a copy carries sources and actions; changing them on the copy leaves the original", function()
+    local library, database = newLibrary({ "aria", "bryn" })
+    local original = library:CreateList("Molten Core", "bryn", "cat3")
+    table.insert(database.lists[original].items, { itemID = 100, mode = "carry", count = 5,
+        source = "craft", sourceCharacter = "bryn", sourceCharacterName = "Bryn",
+        action = "mail", actionCharacter = "aria", actionCharacterName = "Aria" })
+
+    local copy = library:CopyList(original, "aria")
+    local row = database.lists[copy].items[1]
+    test.assertEqual("craft", row.source)
+    test.assertEqual("bryn", row.sourceCharacter)
+    test.assertEqual("mail", row.action)
+    test.assertEqual("aria", row.actionCharacter)
+
+    addon.RowRoutes.SetSource(row, "vendor")
+    addon.RowRoutes.SetAction(row, "destroy")
+    local kept = database.lists[original].items[1]
+    test.assertEqual("craft", kept.source)
+    test.assertEqual("bryn", kept.sourceCharacter)
+    test.assertEqual("mail", kept.action)
 end)
 
 test.test("usedBy can leave out one character, to name the others sharing a list", function()

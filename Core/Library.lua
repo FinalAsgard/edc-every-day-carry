@@ -318,6 +318,36 @@ function Store:GroupListIds(characterKey, categoryId)
     return ids
 end
 
+-- How character `key` is shown: its first name (displayName), or its full
+-- name when another saved character shares that first name.
+function Store:ShownName(key)
+    local character = self.database.characters[key]
+    if character == nil then
+        return key
+    end
+    local name = character.displayName or key
+    if type(character.fullName) == "string" and character.fullName ~= name then
+        local lower = string.lower(name)
+        local otherKey, other
+        for otherKey, other in pairs(self.database.characters) do
+            if otherKey ~= key and string.lower(other.displayName or otherKey) == lower then
+                return character.fullName
+            end
+        end
+    end
+    return name
+end
+
+-- The name to address mail to character `key` by: the full name when it's
+-- known (Forever "First Last"), else its display name, else nil.
+function Store:MailName(key)
+    local character = self.database.characters[key]
+    if character == nil then
+        return nil
+    end
+    return character.fullName or character.displayName or key
+end
+
 -- The characters that link list `id` as { key, name, class }, by name,
 -- leaving out `exceptKey` when given (to name the others sharing it).
 function Store:Users(id, exceptKey)
@@ -325,7 +355,7 @@ function Store:Users(id, exceptKey)
     local key, character
     for key, character in pairs(self.database.characters) do
         if character.linkedLists[id] == true and key ~= exceptKey then
-            table.insert(users, { key = key, name = character.displayName or key, class = character.class })
+            table.insert(users, { key = key, name = self:ShownName(key), class = character.class })
         end
     end
     table.sort(users, function(a, b)
@@ -491,7 +521,7 @@ function Store:Characters()
     local characters = {}
     local key, character
     for key, character in pairs(self.database.characters) do
-        table.insert(characters, { key = key, name = character.displayName or key })
+        table.insert(characters, { key = key, name = self:ShownName(key) })
     end
     table.sort(characters, function(a, b)
         if a.name ~= b.name then

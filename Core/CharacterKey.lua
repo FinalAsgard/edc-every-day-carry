@@ -4,7 +4,8 @@ local _, addon = ...
 -- it's shown by. Client name rules are passed in, never detected:
 --   rules.twoPartNames  true on WoW Forever, where names are "First Last"
 --                       and there are no realms
--- Forever keys come from the name alone; Retail keys are "<name>-<realm>",
+-- Forever keys come from the full "First Last" name (the first name alone
+-- when the client can't say); Retail keys are "<name>-<realm>",
 -- so two characters with the same name on different realms stay apart.
 -- Keys are case-folded with whitespace collapsed; realms lose their spaces
 -- (the form the game reports realms in elsewhere).
@@ -31,8 +32,11 @@ end
 CharacterKey.Fold = fold
 
 -- Returns the key and the display name, or nil when the name (or, on Retail,
--- the realm) isn't usable yet.
-function CharacterKey.Build(rules, name, realm)
+-- the realm) isn't usable yet. On Forever, `fullName` ("First Last", when
+-- the client can say) makes the key, so two characters sharing a first name
+-- keep apart, while the display name stays `name`; the third value is then
+-- the first-name key older saves used (Store:RekeyCharacter moves it).
+function CharacterKey.Build(rules, name, realm, fullName)
     rules = rules or {}
     if type(name) ~= "string" then
         return nil
@@ -42,6 +46,12 @@ function CharacterKey.Build(rules, name, realm)
     if rules.twoPartNames == true then
         if name == "" then
             return nil
+        end
+        if type(fullName) == "string" then
+            fullName = trim(string.gsub(fullName, "%s+", " "))
+            if fullName ~= "" and fold(fullName) ~= fold(name) then
+                return fold(fullName), name, fold(name)
+            end
         end
         return fold(name), name
     end

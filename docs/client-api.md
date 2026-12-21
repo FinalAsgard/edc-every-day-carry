@@ -88,6 +88,18 @@ Only the differences from Forever; everything else matched.
 - **tooltip:** same as Forever: `GetTooltipData()` type 0, with `id` the item ID.
 - **bank:** the same six tabs at bag IDs 6–11; tab 1 had 98 slots. The same events exist and are missing as on Forever.
 
+## Errands (PRD #85)
+
+Best guesses, not yet confirmed on either client. Each is found at runtime; when a call is missing, that place has no buttons and only the glow. `/edc probe errands` lists what the client has.
+
+| Errand | Calls |
+|---|---|
+| Which window is open | `BANKFRAME_OPENED`/`CLOSED`, `MERCHANT_SHOW`/`CLOSED`, `MAIL_SHOW`/`CLOSED`, `AUCTION_HOUSE_SHOW`/`CLOSED`, or `PLAYER_INTERACTION_MANAGER_FRAME_SHOW`/`HIDE` with `Enum.PlayerInteractionType` |
+| Moving stacks (Stash, Take, Sell) | `C_Container` first, else the globals: `GetContainerItemInfo`, `GetContainerNumSlots`, `UseContainerItem`, `SplitContainerItem`, `PickupContainerItem`; `GetCursorInfo`/`CursorHasItem`, `ClearCursor`; reagent bag and reagent bank never used as split targets |
+| Buying | `GetMerchantNumItems`, `GetMerchantItemID`, `C_MerchantFrame.GetItemInfo` (else `GetMerchantItemInfo`), `GetMerchantItemMaxStack`, `BuyMerchantItem`, `GetMoney`; goods with an extended cost are skipped |
+| Sell price | `C_Item.GetItemInfo` (else `GetItemInfo`), 11th return |
+| Mailbox | `MailFrameTab_OnClick(nil, 2)` (Send Mail tab), `SendMailNameEditBox:SetText`, `GetSendMailItem`, `ClickSendMailItemButton`, `ATTACHMENTS_MAX_SEND` (else 12). EDC never sends. |
+
 ## Adding items by drag or by typing (PRD #2)
 
 Typed items: an ID is checked with `C_Item.GetItemInfoInstant(id)`, which answers from the client's item table (nil means no such item); a client without it accepts any ID. A name resolves through `GetItemInfoInstant(name)`, then the link from `GetItemInfo(name)`; both only know items the client has loaded, so names are best effort. Not yet confirmed on Forever.

@@ -4,6 +4,7 @@ local FakeFrames = require("tests.fake_frames")
 local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
+    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/QuoteDeck.lua",

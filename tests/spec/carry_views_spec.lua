@@ -5,6 +5,7 @@ local addon = test.newAddon(
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
+    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
     "Core/ListEditing.lua",
     "Core/DropResolution.lua",
     "Core/EditableList.lua",
@@ -14,7 +15,9 @@ local addon = test.newAddon(
     "Core/Library.lua",
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
+    "Core/SupplyPlan.lua",
     "Core/BankSnapshot.lua",
+    "Core/CharacterSnapshot.lua",
     "Adapters/Theme.lua",
     "Adapters/ItemInfo.lua",
     "Adapters/ItemTooltip.lua",
@@ -78,7 +81,8 @@ local function newWorld(base, loaded, universal)
     local bank = {}
     local kitCheck = addon.KitCheck.Create({ environment = environment, state = state, itemInfo = itemInfo,
         bankHint = function(itemID, shortfall)
-            return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, 4600)
+            return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, 4600),
+                addon.BankSnapshot.Covers(bank, itemID, shortfall)
         end })
     local editor = addon.BaseEditor.Create({
         environment = environment,
@@ -450,7 +454,7 @@ test.test("right-click moves a row to Limit (at Never) and back (at 1)", functio
 
     rightClick(world, world.editor.rows[2])
     test.assertTrue(world.editor.menuCatcher:IsShown())
-    test.assertEqual("Allow extras,Move to Limit,Remove", menuLabels(world))
+    test.assertEqual("Allow extras,Move to Limit,Set Source Location ›,Set Disposition ›,Remove", menuLabels(world))
     choose(world, "Move to Limit")
 
     test.assertFalse(world.editor.menuCatcher:IsShown())
@@ -460,7 +464,7 @@ test.test("right-click moves a row to Limit (at Never) and back (at 1)", functio
     test.assertContains(texts(world), "LIMIT · 1")
 
     rightClick(world, world.editor.rows[2])
-    test.assertEqual("Move to Carry,Remove", menuLabels(world))
+    test.assertEqual("Move to Carry,Set Disposition ›,Remove", menuLabels(world))
     choose(world, "Move to Carry")
     test.assertEqual("carry", base[2].mode)
     test.assertEqual(1, base[2].count)
@@ -626,7 +630,7 @@ test.test("Limit rows don't offer Allow extras, and moving to Limit clears it", 
     test.assertFalse(world.editor.rows[1].plus:IsShown())
 
     rightClick(world, world.editor.rows[1])
-    test.assertEqual("Move to Carry,Remove", menuLabels(world))
+    test.assertEqual("Move to Carry,Set Disposition ›,Remove", menuLabels(world))
 end)
 
 
@@ -1033,4 +1037,26 @@ test.test("a Base kit with only Universal items isn't called empty", function()
 
     local shown = texts(world)
     test.assertContains(shown, "Every item on your Base loadout is on target.")
+end)
+
+test.test("own bank first: when the bank covers the shortfall the row shows the bank, not the source", function()
+    local covered, short = carry(100, 20), carry(200, 5)
+    covered.source, short.source = "vendor", "vendor"
+    local world = newWorld({ covered, short })
+    world.window:Show()
+    local function routeOf(name)
+        local index
+        for index = 1, #world.kitCheck.rows do
+            local row = world.kitCheck.rows[index]
+            if row:IsVisible() and row.name.text == name then
+                return row.route:IsShown() and row.route.text or row.group
+            end
+        end
+    end
+    test.assertEqual("Vendor", routeOf("Morning Glory Dew"), "bank never seen: the source shows")
+
+    addon.BankSnapshot.Record(world.bank, { [100] = 38, [200] = 2 }, 1000)
+    world.state:SetCounts({})
+    test.assertEqual("Bank", routeOf("Morning Glory Dew"), "38 in bank covers the 20: the Bank group")
+    test.assertEqual("Vendor", routeOf("Major Healing Potion"), "2 in bank doesn't cover 5")
 end)

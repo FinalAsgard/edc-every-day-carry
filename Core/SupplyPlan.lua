@@ -1,0 +1,157 @@
+local _, addon = ...
+
+-- Supply: what this character crafts that other characters need, from
+-- everyone's last saved lists, profiles, ignores, bags and banks.
+--
+-- An alt needs an item from this character when the row that decides
+-- their minimum (minEntry) is sourced "Craft" on this character. Their
+-- need = their shortfall (minimum less their bags) less their own bank, at
+-- least 0. An alt not seen since bag snapshots began counts zero.
+--
+-- Spare = this character's bank + bags − their own kit's need for the
+-- item (at least 0). Craft = the alts' total need − spare, at least 0.
+-- Alt needs never make the launcher glow or open the Kit check by
+-- themselves.
+local SupplyPlan = {
+    -- An alt's age is dimmed past a day.
+    STALE_SECONDS = 86400,
+}
+addon.SupplyPlan = SupplyPlan
+
+-- options:
+--   currentKey      this character's key
+--   characters      { { key, name, record }, ... } every saved character
+--   requirementsFor function(key, record) -> that character's requirements
+--                   by itemID (Requirement.Build)
+--   ownNeed         function(itemID) -> this character's own minimum
+--   ownStock        function(itemID) -> this character's bank, bags (not
+--                   worn) and worn count
+--   nameOf          function(itemID) -> item name (for sorting and text)
+--   now             the time, for ages
+-- Returns rows by item name: { itemID, name, need, bank, bags, have,
+-- ownNeed, reserve (own need less what's worn), spare, craft, alts = { { key, name, need, seenAt, stale }, ... } }.
+function SupplyPlan.Build(options)
+    local byItem, rows = {}, {}
+    local characters = options.characters or {}
+    local index
+    for index = 1, #characters do
+        local character = characters[index]
+        local record = character.record
+        if character.key ~= options.currentKey and type(record) == "table"
+            and addon.CharacterSnapshot.Seen(record.bags)
+        then
+            local requirements = options.requirementsFor(character.key, record) or {}
+            local itemID, requirement
+            for itemID, requirement in pairs(requirements) do
+                local source, sourceKey = addon.RowRoutes.Source(requirement.minEntry or {})
+                if source == "craft" and sourceKey == options.currentKey and (requirement.min or 0) > 0 then
+                    local bank, bags = addon.CharacterSnapshot.Stock(record, itemID)
+                    local need = math.max(0, requirement.min - bags - bank)
+                    if need > 0 then
+                        local row = byItem[itemID]
+                        if row == nil then
+                            row = { itemID = itemID, need = 0, alts = {} }
+                            byItem[itemID] = row
+                            table.insert(rows, row)
+                        end
+                        row.need = row.need + need
+                        local seenAt = record.bags.seenAt
+                        table.insert(row.alts, {
+                            key = character.key,
+                            name = character.name or character.key,
+                            need = need,
+                            seenAt = seenAt,
+                            stale = options.now ~= nil and options.now - seenAt > SupplyPlan.STALE_SECONDS,
+                        })
+                    end
+                end
+            end
+        end
+    end
+    local nameOf = options.nameOf or function(itemID)
+        return "Item " .. itemID
+    end
+    for index = 1, #rows do
+        local row = rows[index]
+        row.name = nameOf(row.itemID) or ("Item " .. row.itemID)
+        local worn
+        row.bank, row.bags, worn = options.ownStock(row.itemID)
+        row.bank, row.bags, worn = row.bank or 0, row.bags or 0, worn or 0
+        row.have = row.bank + row.bags
+        row.ownNeed = options.ownNeed(row.itemID) or 0
+        -- What worn gear already covers of your own need stays on; the bags
+        -- keep the rest of it.
+        row.reserve = math.max(0, row.ownNeed - worn)
+        row.spare = math.max(0, row.have - row.reserve)
+        row.craft = math.max(0, row.need - row.spare)
+        table.sort(row.alts, function(a, b)
+            return a.name < b.name
+        end)
+    end
+    table.sort(rows, function(a, b)
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.itemID < b.itemID
+    end)
+    return rows
+end
+
+-- What to mail each alt now, from the bags only (the mailbox can't reach
+-- the bank) and never what this character's own kit needs: per item, the
+-- bags less the own need, shared out to the alts by name up to each one's
+-- need. Returns { { recipient, name, items = { { itemID, count } } } } by
+-- name, alts with nothing to send left out.
+-- reserved (optional): itemID -> bag items already promised elsewhere
+-- (Mail extras), kept out of the sends.
+function SupplyPlan.Sends(rows, reserved)
+    local byAlt, order = {}, {}
+    local index
+    for index = 1, #(rows or {}) do
+        local row = rows[index]
+        local held = (row.reserve or row.ownNeed or 0) + ((reserved or {})[row.itemID] or 0)
+        local left = math.max(0, (row.bags or 0) - held)
+        local altIndex
+        for altIndex = 1, #row.alts do
+            if left <= 0 then
+                break
+            end
+            local alt = row.alts[altIndex]
+            local count = math.min(left, alt.need)
+            if count > 0 then
+                local send = byAlt[alt.key]
+                if send == nil then
+                    send = { recipient = alt.key, name = alt.name, items = {} }
+                    byAlt[alt.key] = send
+                    table.insert(order, send)
+                end
+                table.insert(send.items, { itemID = row.itemID, count = count })
+                left = left - count
+            end
+        end
+    end
+    table.sort(order, function(a, b)
+        return a.name < b.name
+    end)
+    return order
+end
+
+-- "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8"
+function SupplyPlan.Line(row)
+    local line = row.name .. ": alts need " .. row.need .. " · you have " .. row.have .. " (" .. row.bank
+        .. " bank, " .. row.bags .. " bags)"
+    if row.craft > 0 then
+        line = line .. " · Craft " .. row.craft
+    end
+    return line
+end
+
+-- "Druid 4": one alt's part, with its age when stale ("Druid 4 (Seen 2
+-- days ago)").
+function SupplyPlan.AltText(alt, now)
+    local text = alt.name .. " " .. alt.need
+    if alt.stale then
+        text = text .. " (" .. addon.CharacterSnapshot.AgeText({ seenAt = alt.seenAt }, now) .. ")"
+    end
+    return text
+end

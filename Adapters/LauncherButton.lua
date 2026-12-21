@@ -28,6 +28,9 @@ local _, addon = ...
 -- or dismissal starts suppression. Best guess for an instance:
 -- IsInInstance; for combat: InCombatLockdown, then UnitAffectingCombat.
 --
+-- Opening at the bank, a merchant or the mailbox: TryPlaceOpen, when
+-- there's an errand there (PlaceJobs), skipping the quiet period.
+--
 -- Combat: the button and window are plain (not secure) frames, so the game
 -- doesn't restrict showing them in combat. Best guess: the button stays
 -- shown and clicking it opens the window at once.
@@ -284,6 +287,29 @@ function View:TryAutoOpen()
         pcall(self.environment.PlaySound or function() end, LauncherButton.SOUND)
     end
     return decision
+end
+
+-- A town window opened (PlaceWatcher) and `job` says whether there's an
+-- errand there: opens the Kit check out of the button when it's folded,
+-- the button setting and "Open when something's short" are on, and not in
+-- combat. The quiet period doesn't apply (PlaceJobs.ShouldOpen). Returns
+-- whether it opened.
+function View:TryPlaceOpen(job)
+    local open = addon.PlaceJobs.ShouldOpen({
+        enabled = self.settings:Get("buttonInRestedAreas") == true and self.settings:Get("openWhenShort") == true,
+        folded = self.button ~= nil and self.verdict ~= nil and self.verdict.shown == true
+            and not self.window:IsShown(),
+        job = job == true,
+        inCombat = self:InCombat(),
+    })
+    if not open then
+        return false
+    end
+    self:Open()
+    if self.settings:Get("soundOnAutoOpen") then
+        pcall(self.environment.PlaySound or function() end, LauncherButton.SOUND)
+    end
+    return true
 end
 
 -- The window may fold into the button only where the button can show.

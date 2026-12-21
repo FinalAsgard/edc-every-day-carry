@@ -37,6 +37,10 @@ local SettingsModel = {
             label = "Quote when moving out", hint = "This character only.",
         },
         {
+            key = "errands", kind = "boolean", default = true, section = "kitCheck",
+            label = "Errands at the bank, merchant and mailbox", hint = "One-click buttons. The glow stays.",
+        },
+        {
             key = "bagOutlines", kind = "boolean", default = true, section = "bags",
             label = "Bag outlines", hint = "Blue ready, gold not enough, red for extra stacks.",
         },

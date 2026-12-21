@@ -17,6 +17,9 @@ local MissionProfiles = {
         .. "Each character has its own profiles.",
     PROFILE_WIDTH = 210,
     PROFILE_ROW = 32,
+    -- The profile column scrolls past this height (#79): about 10 profiles
+    -- and New profile.
+    PROFILE_MAX_HEIGHT = 380,
     LIST_ROW = 32,
     HEADING = 24,
     GROUP_GAP = 8,
@@ -110,8 +113,16 @@ function View:Build(parent)
     profiles:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 20, 36)
     profiles:SetWidth(MissionProfiles.PROFILE_WIDTH)
     self.profiles = profiles
+    -- The rows, the name boxes and New profile scroll together.
+    local column = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, profiles, MissionProfiles.PROFILE_WIDTH, MissionProfiles.PROFILE_ROW + 2)
+    column:SetPoint("TOPLEFT", profiles, "TOPLEFT", 0, 0)
+    column:SetPoint("RIGHT", profiles, "RIGHT", 0, 0)
+    self.profileScroll = column
+    local content = column.content
 
-    local rename = nameBox(self, profiles)
+    local rename = nameBox(self, content)
     rename:SetScript("OnEnterPressed", function()
         self:SubmitRename()
     end)
@@ -121,7 +132,7 @@ function View:Build(parent)
     rename:Hide()
     self.renameBox = rename
 
-    local new = nameBox(self, profiles)
+    local new = nameBox(self, content)
     new:SetScript("OnEnterPressed", function()
         self:SubmitNew()
     end)
@@ -142,7 +153,7 @@ function View:Build(parent)
     new:Hide()
     self.newBox = new
 
-    local newButton = self:CreateFrame("Button", profiles)
+    local newButton = self:CreateFrame("Button", content)
     newButton:SetHeight(30)
     Theme.Fill(newButton, "raised")
     Theme.Border(newButton, "dash")
@@ -194,6 +205,7 @@ function View:Reset()
     local selected = self.state:SelectedProfile()
     self.chosen = selected ~= nil and selected.id ~= addon.Profiles.CUSTOM_ID and selected.id or nil
     self.renaming, self.adding = nil, false
+    self.revealed = nil
     if self.page ~= nil then
         self.renameBox:ClearFocus()
         self.newBox:ClearFocus()
@@ -209,7 +221,7 @@ function View:ProfileRow(index)
     if row ~= nil then
         return row
     end
-    row = self:CreateFrame("Button", self.profiles)
+    row = self:CreateFrame("Button", self.profileScroll.content)
     row:SetHeight(MissionProfiles.PROFILE_ROW)
     row.fill = Theme.Fill(row, "selected")
     row.name = Theme.Text(row, "", "semibold", 12, "text")
@@ -357,6 +369,8 @@ end
 
 function View:RefreshProfiles()
     local profiles = self:Profiles()
+    local content = self.profileScroll.content
+    local focusTop
     local y = 0
     local index
     for index = 1, #profiles do
@@ -379,9 +393,12 @@ function View:RefreshProfiles()
         row.rename:Show()
         row.delete:Show()
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", self.profiles, "TOPLEFT", 0, -y)
-        row:SetPoint("RIGHT", self.profiles, "RIGHT", 0, 0)
+        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
         row:Show()
+        if self.renaming == profile.id or (self.renaming == nil and profile.id == self.chosen) then
+            focusTop = y
+        end
         if self.renaming == profile.id then
             row.name:Hide()
             self.renameBox:ClearAllPoints()
@@ -408,10 +425,11 @@ function View:RefreshProfiles()
     end
     y = y + 8
     if self.adding then
+        focusTop = y
         self.newButton:Hide()
         self.newBox:ClearAllPoints()
-        self.newBox:SetPoint("TOPLEFT", self.profiles, "TOPLEFT", 0, -y)
-        self.newBox:SetPoint("RIGHT", self.profiles, "RIGHT", 0, 0)
+        self.newBox:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        self.newBox:SetPoint("RIGHT", content, "RIGHT", 0, 0)
         self.newBox:Show()
         local text = self.newBox:GetText()
         if text == nil or text == "" then
@@ -422,13 +440,25 @@ function View:RefreshProfiles()
     else
         self.newBox:Hide()
         self.newButton:ClearAllPoints()
-        self.newButton:SetPoint("TOPLEFT", self.profiles, "TOPLEFT", 0, -y)
-        self.newButton:SetPoint("RIGHT", self.profiles, "RIGHT", 0, 0)
+        self.newButton:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        self.newButton:SetPoint("RIGHT", content, "RIGHT", 0, 0)
         self.newButton:Show()
     end
     y = y + 30
+    -- Past PROFILE_MAX_HEIGHT the column scrolls, keeping the chosen row or
+    -- the box being typed in in view.
+    local view = Theme.FitScroll(self.profileScroll, y, MissionProfiles.PROFILE_MAX_HEIGHT)
+    -- Only when the focus moves (another profile chosen, editing starts, the
+    -- page opens): an unrelated refresh, such as a bag update, keeps the
+    -- scroll where the player left it.
+    local focus = tostring(self.adding and "new" or self.renaming and ("rename:" .. self.renaming)
+        or ("chosen:" .. tostring(self.chosen)))
+    if focusTop ~= nil and focus ~= self.revealed then
+        Theme.ScrollIntoView(self.profileScroll, focusTop, focusTop + MissionProfiles.PROFILE_ROW)
+    end
+    self.revealed = focus
     self.problem:ClearAllPoints()
-    self.problem:SetPoint("TOPLEFT", self.profiles, "TOPLEFT", 0, -y - 6)
+    self.problem:SetPoint("TOPLEFT", self.profiles, "TOPLEFT", 0, -view - 6)
 end
 
 function View:RefreshPlan(chosen)

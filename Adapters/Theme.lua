@@ -240,6 +240,55 @@ function Theme.ClampScroll(scroll, contentHeight, viewHeight)
     end
 end
 
+-- A bounded, mouse-wheel scroll area for lists that can grow long (menus,
+-- columns, blocks): `create(kind, parent)` makes frames. Returns the
+-- ScrollFrame; its `content` is the scroll child the rows go on, `width`
+-- wide. Size it with Theme.FitScroll after laying the rows out.
+function Theme.Scroller(create, parent, width, step)
+    local scroll = create("ScrollFrame", parent)
+    local content = create("Frame", scroll)
+    content:SetSize(width or 1, 1)
+    scroll:SetScrollChild(content)
+    scroll:EnableMouseWheel(true)
+    scroll.content, scroll.step, scroll.offset = content, step or 24, 0
+    scroll:SetScript("OnMouseWheel", function(_, delta)
+        local range = math.max(0, (scroll.contentHeight or 0) - (scroll.viewHeight or 0))
+        local offset = math.max(0, math.min(range, (scroll.offset or 0) - delta * scroll.step))
+        scroll.offset = offset
+        scroll:SetVerticalScroll(offset)
+    end)
+    return scroll
+end
+
+-- Sizes a Theme.Scroller for `contentHeight` of rows, showing at most
+-- `maxHeight`. Returns the viewport height: only that counts toward the
+-- window's size.
+function Theme.FitScroll(scroll, contentHeight, maxHeight)
+    local view = math.min(contentHeight, maxHeight)
+    scroll.contentHeight, scroll.viewHeight = contentHeight, view
+    scroll.content:SetHeight(math.max(1, contentHeight))
+    scroll:SetHeight(math.max(1, view))
+    Theme.ClampScroll(scroll, contentHeight, view)
+    return view
+end
+
+-- Scrolls so the rows from `top` to `bottom` (offsets in the content) are
+-- in view: the chosen row, or an input being typed in.
+function Theme.ScrollIntoView(scroll, top, bottom)
+    local offset = scroll.offset or 0
+    local view = scroll.viewHeight or 0
+    if top < offset then
+        offset = top
+    elseif bottom > offset + view then
+        offset = bottom - view
+    end
+    offset = math.max(0, math.min(offset, math.max(0, (scroll.contentHeight or 0) - view)))
+    if offset ~= (scroll.offset or 0) then
+        scroll.offset = offset
+        scroll:SetVerticalScroll(offset)
+    end
+end
+
 -- Makes `button` (a Button frame) a page's ? help icon: hovering it shows
 -- `title` and `text` (wrapped) in the game tooltip, where the client has
 -- one. Each line of `text` is its own tooltip line; an empty line leaves a

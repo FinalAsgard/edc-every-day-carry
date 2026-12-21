@@ -48,7 +48,13 @@ function BankSnapshot.AgeText(bank, now)
     if not BankSnapshot.Seen(bank) then
         return nil
     end
-    local seconds = math.max(0, (now or bank.seenAt) - bank.seenAt)
+    return "Bank seen " .. BankSnapshot.Ago(bank.seenAt, now)
+end
+
+-- "just now", "5 min ago", "3 h ago", "2 days ago": how long since
+-- `seenAt`. Shared with CharacterSnapshot.
+function BankSnapshot.Ago(seenAt, now)
+    local seconds = math.max(0, (now or seenAt) - seenAt)
     local age
     if seconds < 60 then
         age = "just now"
@@ -60,5 +66,12 @@ function BankSnapshot.AgeText(bank, now)
         local days = math.floor(seconds / 86400)
         age = days .. (days == 1 and " day ago" or " days ago")
     end
-    return "Bank seen " .. age
+    return age
+end
+
+-- Whether the last-seen bank holds at least `shortfall` of the item (own
+-- bank first: the Kit check then shows the bank, not the source).
+function BankSnapshot.Covers(bank, itemID, shortfall)
+    local count = BankSnapshot.Count(bank, itemID)
+    return count ~= nil and count > 0 and count >= (shortfall or 0)
 end

@@ -32,6 +32,23 @@ local KitCheck = {
     IGNORED_LINE = 26,
     IGNORED_ROW = 28,
     IGNORE = "Ignore on this character",
+    -- Long lists scroll past these heights (#79).
+    PROFILE_MENU_MAX = 10,
+    IGNORED_MAX = 6,
+    -- Kit | Supply: the switch on a character who crafts for others.
+    SUPPLY_TAB_WIDTH = 78,
+    SUPPLY_ROW_HEIGHT = 40,
+    -- The switch's own row under the header.
+    SUPPLY_SWITCH_ROW = 38,
+    -- The errand strip's usable width: buttons wrap onto more rows past it.
+    ERRAND_WIDTH = 348,
+    -- Rows of errand buttons shown before the strip scrolls.
+    ERRAND_MAX_LINES = 3,
+    -- The errand strip under the header (bank, merchant, mailbox).
+    ERRAND_HEIGHT = 42,
+    ERRAND_BUTTON_HEIGHT = 30,
+    ERRAND_GAP = 8,
+    ROW_MENU_WIDTH = 230,
     UNIVERSAL_NOTE = "New: a Universal list that every character shares, always on. It's on the Base loadout page.",
     NOTE_HEIGHT = 52,
     MOVING_OUT = "Moving out",
@@ -67,8 +84,22 @@ function KitCheck.Create(options)
         bankHint = options.bankHint,
         -- onMovingOut(): the Moving out button (quote card, then gone).
         onMovingOut = options.onMovingOut,
+        -- Errands (optional): the one-click buttons for the open town
+        -- window.
+        errands = options.errands,
+        -- now(): the time, for Supply ages (optional).
+        now = options.now,
+        tab = "kit",
+        supplyRows = {},
+        errandButtons = {},
+        errandHeight = 0,
         rows = {},
     }, View)
+    if view.errands ~= nil then
+        view.errands:OnChange(function()
+            view:Refresh()
+        end)
+    end
     view.state:OnChange(function()
         view:Refresh()
     end)
@@ -141,10 +172,17 @@ function View:BuildProfileMenu()
     Theme.Fill(menu, "menu")
     Theme.Border(menu, "iconEdge")
     menu.items = {}
+    menu.scroll = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, menu, KitCheck.MENU_WIDTH - 12, KitCheck.MENU_ROW)
+    menu.scroll:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -6)
+    menu.scroll:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
     self.profileMenu, self.profileCatcher = menu, catcher
 end
 
-function View:FillProfileMenu()
+-- reveal: scroll the picked profile into view (on opening only, so a
+-- refresh while browsing keeps the scroll).
+function View:FillProfileMenu(reveal)
     local menu = self.profileMenu
     local profiles = {}
     local custom
@@ -160,13 +198,15 @@ function View:FillProfileMenu()
     if custom ~= nil then
         table.insert(profiles, custom)
     end
-    local y = 6
+    local content = menu.scroll.content
+    local y = 0
+    local pickedAt
     local index
     for index = 1, #profiles do
         local profile = profiles[index]
         local item = menu.items[index]
         if item == nil then
-            item = self:MenuButton(menu)
+            item = self:MenuButton(content)
             item.box:Hide()
             item.label:ClearAllPoints()
             item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
@@ -194,9 +234,12 @@ function View:FillProfileMenu()
             item.fill:Hide()
             Theme.Font(item.label, "regular", 12, "soft")
         end
+        if item.picked then
+            pickedAt = y
+        end
         item:ClearAllPoints()
-        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
-        item:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
+        item:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        item:SetPoint("RIGHT", content, "RIGHT", 0, 0)
         item:Show()
         y = y + KitCheck.MENU_ROW
     end
@@ -204,7 +247,13 @@ function View:FillProfileMenu()
         menu.items[index].profileId = nil
         menu.items[index]:Hide()
     end
-    menu:SetHeight(y + 6)
+    -- Custom stays last; past PROFILE_MENU_MAX rows the list scrolls, with
+    -- the chosen profile in view.
+    local view = Theme.FitScroll(menu.scroll, y, KitCheck.PROFILE_MENU_MAX * KitCheck.MENU_ROW)
+    if pickedAt ~= nil and reveal then
+        Theme.ScrollIntoView(menu.scroll, pickedAt, pickedAt + KitCheck.MENU_ROW)
+    end
+    menu:SetHeight(view + 12)
 end
 
 function View:ToggleProfileMenu()
@@ -215,7 +264,7 @@ function View:ToggleProfileMenu()
     if self.profileMenu == nil then
         self:BuildProfileMenu()
     end
-    self:FillProfileMenu()
+    self:FillProfileMenu(true)
     self.profileMenu:ClearAllPoints()
     self.profileMenu:SetPoint("TOPLEFT", self.profilePicker, "BOTTOMLEFT", 0, -4)
     self.profileCatcher:Show()
@@ -626,6 +675,7 @@ function View:BuildNeed(page)
     need.scroll, need.list = scroll, list
     need.needHeading = Theme.Text(list, "", "semibold", 12, "label")
     need.leaveHeading = Theme.Text(list, "", "semibold", 12, "label")
+    need.groupHeadings = {}
     self.need = need
 end
 
@@ -634,8 +684,11 @@ function View:Build(parent)
     page:SetAllPoints(parent)
     self.page = page
     self:BuildChips(page)
+    self:BuildErrands(page)
+    self:BuildSupplySwitch(page)
     self:BuildSquaredAway(page)
     self:BuildNeed(page)
+    self:BuildSupply(page)
     self:BuildIgnored(page)
     self:BuildNote(page)
     if self.onMovingOut ~= nil then
@@ -643,6 +696,287 @@ function View:Build(parent)
     end
     self:Refresh()
     return page
+end
+
+-- Kit | Supply: a segmented switch at the right of the header, styled
+-- like the Base loadout's, with a gray count badge on Supply (never red:
+-- alt needs aren't this character's problem). Shown only when the Supply
+-- plan isn't empty.
+function View:BuildSupplySwitch(page)
+    local switch = self:CreateFrame("Frame", page)
+    switch:SetSize(KitCheck.SUPPLY_TAB_WIDTH * 2 + 4, 28)
+    -- Its own row under the header, clear of the Mission picker and the
+    -- Lists chip.
+    switch:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 8)
+    Theme.Fill(switch, "raised")
+    Theme.Border(switch, "border")
+    switch.buttons = {}
+    local keys = { "kit", "supply" }
+    local index
+    for index = 1, #keys do
+        local key = keys[index]
+        local button = self:CreateFrame("Button", switch)
+        button:SetSize(KitCheck.SUPPLY_TAB_WIDTH, 24)
+        button:SetPoint("LEFT", switch, "LEFT", 2 + (index - 1) * KitCheck.SUPPLY_TAB_WIDTH, 0)
+        button.fill = Theme.Fill(button, "primary")
+        button.label = Theme.Text(button, key == "kit" and "Kit" or "Supply", "semibold", 12, "label")
+        button.label:SetPoint("LEFT", button, "LEFT", 10, 0)
+        button.key = key
+        button:SetScript("OnClick", function()
+            self:SelectTab(key)
+        end)
+        switch.buttons[key] = button
+    end
+    local badge = self:CreateFrame("Frame", switch.buttons.supply)
+    badge:SetSize(20, 18)
+    badge:SetPoint("RIGHT", switch.buttons.supply, "RIGHT", -6, 0)
+    badge.fill = Theme.Fill(badge, "surface")
+    badge.count = Theme.Text(badge, "0", "semibold", 11, "label")
+    badge.count:SetPoint("CENTER", badge, "CENTER", 0, 0)
+    switch.badge = badge
+    switch:Hide()
+    self.supplySwitch = switch
+end
+
+-- Shows "kit" or "supply".
+function View:SelectTab(tab)
+    if self.tab == tab then
+        return
+    end
+    self.tab = tab
+    self:Refresh()
+end
+
+function View:RefreshSupplySwitch(rows)
+    local switch = self.supplySwitch
+    if #rows == 0 then
+        switch:Hide()
+        self.tab = "kit"
+        self.switchHeight = 0
+        return
+    end
+    switch:Show()
+    self.switchHeight = KitCheck.SUPPLY_SWITCH_ROW
+    switch.badge.count:SetText(tostring(#rows))
+    local key, button
+    for key, button in pairs(switch.buttons) do
+        if key == self.tab then
+            button.fill:Show()
+            button.label:SetTextColor(Theme.Color("onPrimary"))
+        else
+            button.fill:Hide()
+            button.label:SetTextColor(Theme.Color("label"))
+        end
+    end
+end
+
+-- The Supply list: per item, what the alts need, what you have and what to
+-- craft, then each alt's part.
+function View:BuildSupply(page)
+    local supply = self:CreateFrame("Frame", page)
+    supply:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 12)
+    supply:SetPoint("RIGHT", page, "RIGHT", -16, 0)
+    supply:SetHeight(1)
+    -- Past MAX_HEIGHT the rows scroll, like the Kit list.
+    supply.scroll = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, supply, 348, KitCheck.SUPPLY_ROW_HEIGHT)
+    supply.scroll:SetPoint("TOPLEFT", supply, "TOPLEFT", 0, 0)
+    supply.scroll:SetPoint("RIGHT", supply, "RIGHT", 0, 0)
+    supply:Hide()
+    self.supply = supply
+end
+
+function View:SupplyRow(index)
+    local row = self.supplyRows[index]
+    if row ~= nil then
+        return row
+    end
+    row = self:CreateFrame("Frame", self.supply.scroll.content)
+    row:SetHeight(KitCheck.SUPPLY_ROW_HEIGHT)
+    row.line = Theme.Text(row, "", "semibold", 12, "text")
+    row.line:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -2)
+    row.line:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+    row.line:SetJustifyH("LEFT")
+    -- Long names and many alts wrap (the Craft count comes last and must
+    -- stay readable); the row grows to fit.
+    row.line:SetWordWrap(true)
+    row.alts = Theme.Text(row, "", "regular", 11, "muted")
+    row.alts:SetPoint("TOPLEFT", row.line, "BOTTOMLEFT", 12, -4)
+    row.alts:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+    row.alts:SetJustifyH("LEFT")
+    row.alts:SetWordWrap(true)
+    self.supplyRows[index] = row
+    return row
+end
+
+-- "→ Druid 9 · Paladin 6", stale ages dimmed.
+function KitCheck.SupplyAlts(row, now)
+    local parts = {}
+    local index
+    for index = 1, #row.alts do
+        local alt = row.alts[index]
+        local text = addon.SupplyPlan.AltText(alt, now)
+        if alt.stale then
+            text = Theme.ColorCode("faint") .. text .. "|r"
+        end
+        table.insert(parts, text)
+    end
+    return "→ " .. table.concat(parts, " · ")
+end
+
+-- Draws the Supply list; returns its height.
+function View:RefreshSupply(rows)
+    local top = self:HeaderHeight() + 12
+    self.supply:ClearAllPoints()
+    self.supply:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -top)
+    self.supply:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
+    local now = self.now ~= nil and self.now() or nil
+    local y = 0
+    local index
+    for index = 1, #rows do
+        local row = self:SupplyRow(index)
+        local content = self.supply.scroll.content
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+        row.line:SetText(addon.SupplyPlan.Line(rows[index]))
+        row.alts:SetText(KitCheck.SupplyAlts(rows[index], now))
+        local lineHeight, altsHeight = row.line:GetStringHeight(), row.alts:GetStringHeight()
+        local height = KitCheck.SUPPLY_ROW_HEIGHT
+        if type(lineHeight) == "number" and type(altsHeight) == "number" then
+            height = math.max(height, lineHeight + altsHeight + 14)
+        end
+        row:SetHeight(height)
+        row.itemID = rows[index].itemID
+        row:Show()
+        y = y + height
+    end
+    for index = #rows + 1, #self.supplyRows do
+        self.supplyRows[index].itemID = nil
+        self.supplyRows[index]:Hide()
+    end
+    -- Only the viewport counts toward the window's height.
+    local view = Theme.FitScroll(self.supply.scroll, y, KitCheck.MAX_HEIGHT)
+    self.supply:SetHeight(math.max(1, view))
+    return view
+end
+
+-- The errand strip: one button per job at the open town window ("Stash
+-- 6", "Take 12"), the first in the accent color.
+function View:BuildErrands(page)
+    local strip = self:CreateFrame("Frame", page)
+    strip:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 10)
+    strip:SetPoint("RIGHT", page, "RIGHT", -16, 0)
+    strip:SetHeight(KitCheck.ERRAND_BUTTON_HEIGHT)
+    -- Past ERRAND_MAX_LINES rows (one Attach button per character can be
+    -- many) the buttons scroll.
+    strip.scroll = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, strip, KitCheck.ERRAND_WIDTH, KitCheck.ERRAND_BUTTON_HEIGHT + KitCheck.ERRAND_GAP)
+    strip.scroll:SetPoint("TOPLEFT", strip, "TOPLEFT", 0, 0)
+    strip.scroll:SetPoint("RIGHT", strip, "RIGHT", 0, 0)
+    strip:Hide()
+    self.errandStrip = strip
+end
+
+function View:ErrandButton(index)
+    local button = self.errandButtons[index]
+    if button ~= nil then
+        return button
+    end
+    button = self:CreateFrame("Button", self.errandStrip.scroll.content)
+    button:SetHeight(KitCheck.ERRAND_BUTTON_HEIGHT)
+    button.fill = Theme.Fill(button, "raised")
+    button.edges = Theme.Border(button, "border")
+    button.label = Theme.Text(button, "", "semibold", 12, "text")
+    button.label:SetPoint("CENTER", button, "CENTER", 0, 0)
+    local function paint(hover)
+        if button.primary then
+            button.fill:SetVertexColor(Theme.Color(hover and "primaryHover" or "primary"))
+            button.label:SetTextColor(Theme.Color("onPrimary"))
+        else
+            button.fill:SetVertexColor(Theme.Color(hover and "selected" or "raised"))
+            button.label:SetTextColor(Theme.Color("text"))
+        end
+    end
+    button.paint = paint
+    button:SetScript("OnEnter", function()
+        paint(true)
+    end)
+    button:SetScript("OnLeave", function()
+        paint(false)
+    end)
+    button:SetScript("OnClick", function()
+        if button.onClick ~= nil then
+            button.onClick()
+        end
+    end)
+    self.errandButtons[index] = button
+    return button
+end
+
+-- The header, the Kit | Supply row and the errand strip: where the items
+-- start.
+function View:HeaderHeight()
+    return KitCheck.CHIPS_HEIGHT + (self.switchHeight or 0) + (self.errandHeight or 0)
+end
+
+-- Draws the errand buttons; sets errandHeight (0 with none).
+function View:RefreshErrands()
+    local buttons = self.errands ~= nil and self.errands:Buttons() or {}
+    local x, line = 0, 0
+    local index
+    for index = 1, #buttons do
+        local spec = buttons[index]
+        local button = self:ErrandButton(index)
+        button.job, button.onClick, button.primary = spec.job, spec.onClick, spec.primary == true
+        button.label:SetText(spec.label)
+        local width = button.label:GetStringWidth()
+        width = math.max(96, (type(width) == "number" and width or #spec.label * 7) + 28)
+        width = math.min(width, KitCheck.ERRAND_WIDTH)
+        -- Past the strip's width the buttons wrap onto another row (one
+        -- Attach button per character can be many).
+        if x > 0 and x + width > KitCheck.ERRAND_WIDTH then
+            x, line = 0, line + 1
+        end
+        button:SetWidth(width)
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", self.errandStrip.scroll.content, "TOPLEFT", x,
+            -line * (KitCheck.ERRAND_BUTTON_HEIGHT + KitCheck.ERRAND_GAP))
+        button.line = line
+        button.paint(false)
+        button:Show()
+        x = x + width + KitCheck.ERRAND_GAP
+    end
+    for index = #buttons + 1, #self.errandButtons do
+        self.errandButtons[index].onClick = nil
+        self.errandButtons[index]:Hide()
+    end
+    self.errandStrip:ClearAllPoints()
+    self.errandStrip:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16,
+        -KitCheck.CHIPS_HEIGHT - (self.switchHeight or 0) - 10)
+    self.errandStrip:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
+    if #buttons > 0 then
+        local rowStep = KitCheck.ERRAND_BUTTON_HEIGHT + KitCheck.ERRAND_GAP
+        -- Only the viewport counts toward the header.
+        local view = Theme.FitScroll(self.errandStrip.scroll, KitCheck.ERRAND_BUTTON_HEIGHT + line * rowStep,
+            KitCheck.ERRAND_BUTTON_HEIGHT + (KitCheck.ERRAND_MAX_LINES - 1) * rowStep)
+        self.errandStrip:SetHeight(view)
+        self.errandStrip:Show()
+        self.errandHeight = KitCheck.ERRAND_HEIGHT + view - KitCheck.ERRAND_BUTTON_HEIGHT
+    else
+        self.errandStrip:Hide()
+        self.errandHeight = 0
+    end
+    -- Everything under the header moves down to make room.
+    local top = self:HeaderHeight()
+    self.squared:ClearAllPoints()
+    self.squared:SetPoint("TOPLEFT", self.page, "TOPLEFT", 0, -top)
+    self.squared:SetPoint("RIGHT", self.page, "RIGHT", 0, 0)
+    self.need:ClearAllPoints()
+    self.need:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -top - 12)
+    self.need:SetPoint("BOTTOMRIGHT", self.page, "BOTTOMRIGHT", -16, 0)
 end
 
 -- Moving out: the one accent button, at the bottom right.
@@ -692,6 +1026,12 @@ function View:Row(index)
     row.source:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
     row.count = Theme.Text(row, "", "regular", 13, "label")
     row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+    -- Under the count, quietly: where to get it (Still need) or what to do
+    -- with the extra (Leave behind).
+    row.route = Theme.Text(row, "", "regular", 11, "label")
+    row.route:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -10, 7)
+    row.route:SetJustifyH("RIGHT")
+    row.route:Hide()
     -- "(8 in bank)" after the source; hovering it shows the bank's age.
     local bank = self:CreateFrame("Button", row)
     bank:SetHeight(14)
@@ -736,14 +1076,56 @@ end
 
 KitCheck.SECTION_HEADING = 20
 KitCheck.SECTION_GAP = 14
+KitCheck.GROUP_HEADING = 18
 KitCheck.MAX_HEIGHT = 8 * (KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP)
 
--- Lays out one section from y (going down). Returns the next y and row index.
-function View:Section(heading, title, items, countText, y, rowIndex)
+-- The quiet label under a row's count: the source on Still need ("Vendor",
+-- "Craft", "Thrall · 2 in bank, 10 on hand"), unless this character's own
+-- bank covers it; the action on Leave behind ("Bank", "Mail to Thrall").
+-- A forgotten character keeps its name, dimmed, and the row acts as no
+-- source or Bank. Returns the label and true when it names a forgotten
+-- character.
+function View:RouteLabel(section, item, covered)
+    local RowRoutes = addon.RowRoutes
+    local routes = self.state:Routes(item.entry)
+    if section == "leave" then
+        if routes.actionForgotten then
+            return "Bank · " .. tostring(routes.actionName) .. " " .. RowRoutes.FORGOTTEN, true
+        end
+        return RowRoutes.ActionLabel(routes), false
+    end
+    if covered then
+        return nil, false
+    end
+    if routes.sourceForgotten then
+        return tostring(routes.sourceName) .. " " .. RowRoutes.FORGOTTEN, true
+    end
+    if routes.source == "craftedOn" then
+        local inBank, onHand = self.state:Stock(routes.sourceCharacter, item.itemID)
+        return addon.CharacterSnapshot.SourceText(routes.sourceName, inBank, onHand), false
+    end
+    return RowRoutes.SourceLabel(routes), false
+end
+
+-- A place group's heading inside a section ("Vendor · 3"), from the pool.
+function View:PlaceHeading(index)
+    local headings = self.need.groupHeadings
+    if headings[index] == nil then
+        headings[index] = Theme.Text(self.need.list, "", "semibold", 11, "muted")
+    end
+    return headings[index]
+end
+
+-- Lays out one section from y (going down), its rows grouped by place
+-- (RowRoutes.NeedGroup / LeaveGroup) under small headings. A row's quiet
+-- route label steps aside when its group heading already says it. Returns
+-- the next y, row index and group heading index.
+function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
     local list = self.need.list
+    local RowRoutes = addon.RowRoutes
     if #items == 0 then
         heading:Hide()
-        return y, rowIndex
+        return y, rowIndex, groupIndex
     end
     if y > 0 then
         y = y + KitCheck.SECTION_GAP
@@ -753,39 +1135,87 @@ function View:Section(heading, title, items, countText, y, rowIndex)
     heading:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
     heading:Show()
     y = y + KitCheck.SECTION_HEADING
+    local section = items[1].need ~= nil and "need" or "leave"
+    local prepared = {}
     local index
     for index = 1, #items do
         local item = items[index]
-        local row = self:Row(rowIndex)
-        local name, icon = self.itemInfo:Get(item.itemID)
-        row.itemID = item.itemID
-        row.sourceId = item.sourceId
-        row.icon:SetTexture(icon)
-        row.name:SetText(name)
-        row.source:SetText(item.source or "")
-        row.count:SetText(countText(item))
-        local hint, age
+        local entry = { item = item }
         if self.bankHint ~= nil and item.need ~= nil then
-            hint, age = self.bankHint(item.itemID, item.need - (item.have or 0))
+            entry.hint, entry.age, entry.covered = self.bankHint(item.itemID, item.need - (item.have or 0))
         end
-        if hint ~= nil then
-            row.bank.text:SetText(hint)
-            row.bank.age = age
-            local width = row.bank.text:GetStringWidth()
-            row.bank:SetWidth(math.max(20, tonumber(width) or (#hint * 6)))
-            row.bank:Show()
-        else
-            row.bank.age = nil
-            row.bank:Hide()
-        end
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
-        row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
-        row:Show()
-        y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
-        rowIndex = rowIndex + 1
+        table.insert(prepared, entry)
     end
-    return y, rowIndex
+    local groups = RowRoutes.Groups(prepared, function(entry)
+        local routes = self.state:Routes(entry.item.entry)
+        if section == "need" then
+            return RowRoutes.NeedGroup(routes, entry.covered)
+        end
+        return RowRoutes.LeaveGroup(routes)
+    end)
+    local groupNumber
+    for groupNumber = 1, #groups do
+        local group = groups[groupNumber]
+        local label = self:PlaceHeading(groupIndex)
+        label:SetText(group.label .. " · " .. #group.items)
+        label:ClearAllPoints()
+        label:SetPoint("TOPLEFT", list, "TOPLEFT", 2, -y)
+        label:Show()
+        groupIndex = groupIndex + 1
+        y = y + KitCheck.GROUP_HEADING
+        for index = 1, #group.items do
+            local entry = group.items[index]
+            local item = entry.item
+            local row = self:Row(rowIndex)
+            local name, icon = self.itemInfo:Get(item.itemID)
+            row.itemID = item.itemID
+            row.sourceId = item.sourceId
+            row.icon:SetTexture(icon)
+            row.name:SetText(name)
+            row.source:SetText(item.source or "")
+            row.count:SetText(countText(item))
+            local hint, age, covered = entry.hint, entry.age, entry.covered
+            row.section = section
+            row.entry = item.entry
+            row.listName = item.source
+            row.group = group.label
+            -- Own bank first: when it covers the shortfall, the bank hint says
+            -- so and the source steps aside.
+            local route, forgotten = self:RouteLabel(row.section, item, covered)
+            if route == group.label then
+                route = nil
+            end
+            row.routeForgotten = forgotten
+            row.count:ClearAllPoints()
+            if route ~= nil then
+                row.route:SetText(route)
+                row.route:SetTextColor(Theme.Color(row.routeForgotten and "faint" or "label"))
+                row.route:Show()
+                row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
+            else
+                row.route:SetText("")
+                row.route:Hide()
+                row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+            end
+            if hint ~= nil then
+                row.bank.text:SetText(hint)
+                row.bank.age = age
+                local width = row.bank.text:GetStringWidth()
+                row.bank:SetWidth(math.max(20, tonumber(width) or (#hint * 6)))
+                row.bank:Show()
+            else
+                row.bank.age = nil
+                row.bank:Hide()
+            end
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+            row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
+            row:Show()
+            y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
+            rowIndex = rowIndex + 1
+        end
+    end
+    return y, rowIndex, groupIndex
 end
 
 function View:Refresh()
@@ -795,8 +1225,18 @@ function View:Refresh()
     local summary = self.state:Summary()
     self.summary = summary
     self:RefreshChips()
+    local supplyRows = self.state.Supply ~= nil and self.state:Supply(self.now ~= nil and self.now() or nil) or {}
+    self.supplyPlan = supplyRows
+    self:RefreshSupplySwitch(supplyRows)
+    self:RefreshErrands()
     local need = self.need
-    if summary.allSet then
+    if self.tab == "supply" then
+        need:Hide()
+        self.squared:Hide()
+        self.supply:Show()
+        self.contentHeight = self:RefreshSupply(supplyRows)
+    elseif summary.allSet then
+        self.supply:Hide()
         need:Hide()
         self.squared:Show()
         if #summary.activeLists > 0 then
@@ -808,18 +1248,24 @@ function View:Refresh()
         end
         self.contentHeight = 0
     else
+        self.supply:Hide()
         self.squared:Hide()
         need:Show()
-        local y, rowIndex = self:Section(need.needHeading, "STILL NEED", summary.stillNeed, function(item)
-            return KitCheck.CountText(item.have, item.need)
-        end, 0, 1)
-        y, rowIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", summary.leaveBehind, function(item)
+        local y, rowIndex, groupIndex = self:Section(need.needHeading, "STILL NEED", summary.stillNeed,
+            function(item)
+                return KitCheck.CountText(item.have, item.need)
+            end, 0, 1, 1)
+        y, rowIndex, groupIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", summary.leaveBehind, function(item)
             return KitCheck.LeaveText(item.extra, item.mode, item.max)
-        end, y, rowIndex)
+        end, y, rowIndex, groupIndex)
         local index
+        for index = groupIndex, #need.groupHeadings do
+            need.groupHeadings[index]:Hide()
+        end
         for index = rowIndex, #self.rows do
             self.rows[index].itemID = nil
             self.rows[index].sourceId = nil
+            self.rows[index].entry = nil
             self.rows[index]:Hide()
         end
         local view = math.min(y, KitCheck.MAX_HEIGHT)
@@ -890,56 +1336,138 @@ end
 
 -- The header and the items (or Squared away), above the ignored line.
 function View:ItemsHeight()
-    if self.summary == nil or self.summary.allSet then
-        return KitCheck.CHIPS_HEIGHT + KitCheck.SQUARED_HEIGHT
+    if self.summary == nil or (self.summary.allSet and self.tab ~= "supply") then
+        return self:HeaderHeight() + KitCheck.SQUARED_HEIGHT
     end
-    return KitCheck.CHIPS_HEIGHT + 12 + self.contentHeight + 6
+    return self:HeaderHeight() + 12 + self.contentHeight + 6
 end
 
--- The row menu: "Ignore on this character", on the row's deciding list.
-function View:OpenRowMenu(row)
-    if row.itemID == nil or row.sourceId == nil or not self.state:CanIgnore(row.sourceId) then
-        return false
+-- The row menu, on the row's deciding list: "Set Source Location ›"
+-- (Still need) or "Set Disposition ›" (Leave behind), then "Ignore on this
+-- character". The submenus are the editor's; changes apply at once, and on
+-- a shared list for every character using it.
+function View:RowMenuActions(row)
+    local actions = {}
+    local listId, itemID = row.sourceId, row.itemID
+    local editor = self.state:EditorFor(listId)
+    if editor ~= nil and row.entry ~= nil then
+        local _, _, characters = self.state:RouteCharacters()
+        if row.section == "need" then
+            table.insert(actions, { addon.RowRoutes.SOURCE_MENU .. " ›", nil, submenu = function()
+                return addon.RouteMenus.Source(row.entry, characters, function(kind, key, name)
+                    editor:SetSource(itemID, kind, key, name)
+                end)
+            end })
+        else
+            table.insert(actions, { addon.RowRoutes.DISPOSITION_MENU .. " ›", nil, submenu = function()
+                return addon.RouteMenus.Action(row.entry, characters, function(kind, key, name)
+                    editor:SetAction(itemID, kind, key, name)
+                end)
+            end })
+        end
     end
-    if self.rowMenu == nil then
-        local catcher = self:CreateFrame("Button", self.environment.UIParent)
-        catcher:SetAllPoints(self.environment.UIParent)
-        catcher:SetFrameStrata("FULLSCREEN_DIALOG")
-        catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        catcher:SetScript("OnClick", function()
+    if listId ~= nil and self.state:CanIgnore(listId) then
+        table.insert(actions, { KitCheck.IGNORE, function()
+            self.state:Ignore(listId, itemID)
+        end, ignore = true })
+    end
+    return actions
+end
+
+function View:BuildRowMenu()
+    local catcher = self:CreateFrame("Button", self.environment.UIParent)
+    catcher:SetAllPoints(self.environment.UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:CloseRowMenu()
+    end)
+    catcher:Hide()
+    local menu = self:CreateFrame("Frame", catcher)
+    menu:SetSize(KitCheck.ROW_MENU_WIDTH, KitCheck.MENU_ROW + 8)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:EnableMouse(true)
+    menu:EnableKeyboard(true)
+    menu:SetScript("OnKeyDown", function(_, key)
+        if key == "ESCAPE" then
             self:CloseRowMenu()
-        end)
-        catcher:Hide()
-        local menu = self:CreateFrame("Frame", catcher)
-        menu:SetSize(200, KitCheck.MENU_ROW + 8)
-        menu:SetFrameStrata("FULLSCREEN_DIALOG")
-        menu:EnableMouse(true)
-        menu:EnableKeyboard(true)
-        menu:SetScript("OnKeyDown", function(_, key)
-            if key == "ESCAPE" then
-                self:CloseRowMenu()
-            end
-        end)
-        Theme.Fill(menu, "menu")
-        Theme.Border(menu, "iconEdge")
-        local item = self:MenuButton(menu)
+        end
+    end)
+    Theme.Fill(menu, "menu")
+    Theme.Border(menu, "iconEdge")
+    menu.items = {}
+    self.rowMenu, self.rowCatcher = menu, catcher
+end
+
+function View:RowMenuItem(index)
+    local menu = self.rowMenu
+    local item = menu.items[index]
+    if item == nil then
+        item = self:MenuButton(menu)
         item.box:Hide()
         item.label:ClearAllPoints()
         item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
-        item.label:SetText(KitCheck.IGNORE)
-        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4)
+        item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "text")
+        item.check:SetSize(12, 12)
+        item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (index - 1) * KitCheck.MENU_ROW)
         item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
         item:SetScript("OnClick", function()
-            local target = self.rowMenu.target
+            -- A submenu opens in the same panel, where it is.
+            if item.submenu ~= nil then
+                self:FillRowMenu(item.submenu())
+                return
+            end
+            local action = item.action
             self:CloseRowMenu()
-            if target ~= nil then
-                self.state:Ignore(target.listId, target.itemID)
+            if action ~= nil then
+                action()
             end
         end)
-        menu.ignore = item
-        self.rowMenu, self.rowCatcher = menu, catcher
+        menu.items[index] = item
     end
-    self.rowMenu.target = { listId = row.sourceId, itemID = row.itemID }
+    return item
+end
+
+function View:FillRowMenu(actions)
+    local menu = self.rowMenu
+    menu.ignore = nil
+    local index
+    for index = 1, #actions do
+        local item = self:RowMenuItem(index)
+        item.label:SetText(actions[index][1])
+        item.action = actions[index][2]
+        item.submenu = actions[index].submenu
+        if actions[index][3] == true then
+            item.check:Show()
+        else
+            item.check:Hide()
+        end
+        if actions[index].ignore then
+            menu.ignore = item
+        end
+        item:Show()
+    end
+    for index = #actions + 1, #menu.items do
+        menu.items[index].action = nil
+        menu.items[index].submenu = nil
+        menu.items[index]:Hide()
+    end
+    menu:SetHeight(#actions * KitCheck.MENU_ROW + 8)
+end
+
+function View:OpenRowMenu(row)
+    if row.itemID == nil then
+        return false
+    end
+    local actions = self:RowMenuActions(row)
+    if #actions == 0 then
+        return false
+    end
+    if self.rowMenu == nil then
+        self:BuildRowMenu()
+    end
+    self:FillRowMenu(actions)
     self.rowMenu:ClearAllPoints()
     self.rowMenu:SetPoint("TOPRIGHT", row, "BOTTOMRIGHT", 0, -2)
     self.rowCatcher:Show()
@@ -949,7 +1477,6 @@ end
 function View:CloseRowMenu()
     if self.rowCatcher ~= nil then
         self.rowCatcher:Hide()
-        self.rowMenu.target = nil
     end
 end
 
@@ -980,6 +1507,11 @@ function View:BuildIgnored(page)
     end)
     block.toggle = toggle
     block.rows = {}
+    block.scroll = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, block, 348, KitCheck.IGNORED_ROW)
+    block.scroll:SetPoint("TOPLEFT", block, "TOPLEFT", 0, -KitCheck.IGNORED_LINE)
+    block.scroll:SetPoint("RIGHT", block, "RIGHT", 0, 0)
     block:Hide()
     self.ignored = block
 end
@@ -990,7 +1522,7 @@ function View:IgnoredRow(index)
     if row ~= nil then
         return row
     end
-    row = self:CreateFrame("Frame", block)
+    row = self:CreateFrame("Frame", block.scroll.content)
     row:SetHeight(KitCheck.IGNORED_ROW)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(20, 20)
@@ -1044,7 +1576,8 @@ function View:RefreshIgnored()
     block:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -self:ItemsHeight())
     block:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
     block.toggle.label:SetText("Ignoring " .. #ignored .. (#ignored == 1 and " item" or " items"))
-    local y = KitCheck.IGNORED_LINE
+    local y = 0
+    local content = block.scroll.content
     local index
     for index = 1, #ignored do
         local row = self:IgnoredRow(index)
@@ -1056,8 +1589,8 @@ function View:RefreshIgnored()
             row.name:SetText(name)
             row.list:SetText("· " .. ignore.listName)
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", block, "TOPLEFT", 0, -y)
-            row:SetPoint("RIGHT", block, "RIGHT", 0, 0)
+            row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+            row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
             row:Show()
             y = y + KitCheck.IGNORED_ROW
         else
@@ -1069,7 +1602,16 @@ function View:RefreshIgnored()
         block.rows[index].listId = nil
         block.rows[index]:Hide()
     end
-    block:SetHeight(y)
+    -- Past IGNORED_MAX rows the items scroll; only what shows counts
+    -- toward the window's height.
+    local view = 0
+    if self.ignoredOpen then
+        block.scroll:Show()
+        view = Theme.FitScroll(block.scroll, y, KitCheck.IGNORED_MAX * KitCheck.IGNORED_ROW)
+    else
+        block.scroll:Hide()
+    end
+    block:SetHeight(KitCheck.IGNORED_LINE + view)
     block:Show()
-    self.ignoredHeight = y + 4
+    self.ignoredHeight = KitCheck.IGNORED_LINE + view + 4
 end

@@ -367,9 +367,24 @@ test.test("RegisterAll adds the issue's five topics, auras, then item", function
     local probe = addon.Probe.Create()
     Probes.RegisterAll(probe, readOnly({}))
 
-    test.assertEqual("bags,rest,auras,bagframes,tooltip,bank,item", table.concat(probe.order, ","))
+    test.assertEqual("bags,rest,auras,bagframes,tooltip,bank,errands,item", table.concat(probe.order, ","))
     local lines = probe:Lines("rest")
     test.assertContains(lines[1], "Probe: rest")
     test.assertContains(joined(lines), "IsResting: missing")
     test.assertContains(joined(probe:Lines("ITEM 210930")), "Item 210930:")
+end)
+
+test.test("the errands probe lists the container, merchant and mail calls it finds", function()
+    local lines = joined(Probes.Errands(readOnly({
+        C_Container = { GetContainerItemInfo = function() end, UseContainerItem = function() end },
+        SplitContainerItem = function() end,
+        GetMerchantNumItems = function() end,
+        ATTACHMENTS_MAX_SEND = 12,
+    })))
+    test.assertContains(lines, "GetContainerItemInfo C_Container")
+    test.assertContains(lines, "SplitContainerItem global")
+    test.assertContains(lines, "PickupContainerItem missing")
+    test.assertContains(lines, "GetMerchantNumItems yes")
+    test.assertContains(lines, "BuyMerchantItem missing")
+    test.assertContains(lines, "ATTACHMENTS_MAX_SEND 12")
 end)

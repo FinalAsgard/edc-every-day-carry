@@ -12,7 +12,9 @@ local _, addon = ...
 -- maxMode says whether that deciding entry was a Carry or a Limit row (a tie
 -- goes to Carry), so Leave behind can say "(carry 20)" or "(limit 0)".
 -- minSourceId and maxSourceId are the deciding sources' ids, when they
--- have one (the Universal list and library lists do).
+-- have one (the Universal list and library lists do). minEntry and maxEntry
+-- are the deciding rows themselves: the source shown for a shortfall comes
+-- from minEntry, the action for an extra from maxEntry (RowRoutes).
 local Requirement = {
     UNBOUNDED = math.huge,
 }
@@ -44,12 +46,14 @@ function Requirement.Build(sources)
                     requirement.min = entry.count
                     requirement.minSource = source.name
                     requirement.minSourceId = source.id
+                    requirement.minEntry = entry
                 end
                 if isCarry and entry.allowExtras then
                     if not requirement.extrasAllowed then
                         requirement.extrasAllowed = true
                         requirement.maxSource = source.name
                         requirement.maxSourceId = source.id
+                        requirement.maxEntry = entry
                         requirement.maxMode = "carry"
                     end
                 elseif not requirement.extrasAllowed then
@@ -59,6 +63,7 @@ function Requirement.Build(sources)
                         requirement.max = entry.count
                         requirement.maxSource = source.name
                         requirement.maxSourceId = source.id
+                        requirement.maxEntry = entry
                         requirement.maxMode = isCarry and "carry" or "limit"
                     end
                 end

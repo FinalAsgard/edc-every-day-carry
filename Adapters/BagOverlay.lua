@@ -29,6 +29,13 @@ local Theme = addon.Theme
 local OutlineAllocation = addon.OutlineAllocation
 
 local BagOverlay = {
+    -- While the bank, a merchant, the mailbox or the Auction House is open,
+    -- the red extra stacks it handles pulse (PlaceJobs), and at the bank so
+    -- do the bank's stacks of short items: one breath every PULSE_SECONDS,
+    -- the launcher's pace, never fully faded.
+    PULSE_SECONDS = 2.4,
+    PULSE_MIN = 0.25,
+    PULSE_MAX = 1,
     FRAMES = 13,
     EDGE = 2,
     COLORS = { gold = "outlineGold", blue = "outlineBlue", red = "outlineRed", bank = "outlineGold" },
@@ -43,9 +50,13 @@ View.__index = View
 
 -- options: environment, settings, state (CarryState), scanner (BagScanner),
 -- active (function -> whether to draw: only while the launcher button or the
--- window is on screen; default always)
+-- window is on screen; default always), places (PlaceWatcher, optional: the
+-- open town window, for the pulse)
 function BagOverlay.Create(options)
     local view = setmetatable({
+        places = options.places,
+        pulsing = {},
+        elapsed = 0,
         active = options.active or function()
             return true
         end,
@@ -67,6 +78,11 @@ function BagOverlay.Create(options)
             view:Schedule()
         end
     end)
+    if view.places ~= nil then
+        view.places:OnChange(function()
+            view:Schedule()
+        end)
+    end
     return view
 end
 
@@ -310,17 +326,25 @@ function View:Overlay(button)
     return overlay
 end
 
-function View:Decorate(button, color)
+-- Outlines `button` in `color` (nil hides it); `pulse` makes it breathe.
+function View:Decorate(button, color, pulse)
     if type(button) ~= "table" then
         return
     end
     if color == nil then
         if button.edcOverlay ~= nil then
             button.edcOverlay:Hide()
+            self.pulsing[button.edcOverlay] = nil
         end
         return
     end
     local overlay = self:Overlay(button)
+    if pulse then
+        self.pulsing[overlay] = true
+    else
+        self.pulsing[overlay] = nil
+        overlay:SetAlpha(1)
+    end
     local index
     for index = 1, #overlay.edges do
         overlay.edges[index]:SetVertexColor(Theme.Color(BagOverlay.COLORS[color]))
@@ -347,6 +371,18 @@ function View:Refresh()
     self.outlines = outlines
     local needed = drawing and self:Needed() or {}
     self.bankOutlined = 0
+    -- The open town window's extras pulse; at the bank, so do its stacks of
+    -- short items.
+    local place = self.places ~= nil and self.places:Place() or nil
+    local pulseItems = drawing and place ~= nil and self.state:PulseItems(place) or {}
+    local slotItems = {}
+    local slotIndex
+    for slotIndex = 1, #(self.scanner.slots or {}) do
+        local entry = self.scanner.slots[slotIndex]
+        slotItems[OutlineAllocation.Key(entry.bag, entry.slot)] = entry.itemID
+    end
+    self.pulseCount = 0
+    self.pulsing = {}
     local frames = self:Frames()
     local bankFrames = self:BankFrames()
     local index
@@ -361,21 +397,55 @@ function View:Refresh()
             for buttonIndex = 1, #buttons do
                 local button = buttons[buttonIndex]
                 local bag, slot = self:Slot(frame, button)
-                local color
+                local color, pulse
                 if bag ~= nil and slot ~= nil then
                     if self:Carried(bag) then
-                        color = outlines[OutlineAllocation.Key(bag, slot)]
+                        local key = OutlineAllocation.Key(bag, slot)
+                        color = outlines[key]
+                        pulse = color == "red" and pulseItems[slotItems[key]] == true
                     else
                         local itemID = self:BankItem(bag, slot)
                         if itemID ~= nil and needed[itemID] then
                             color = OutlineAllocation.BANK
+                            pulse = place == "bank"
                             self.bankOutlined = self.bankOutlined + 1
                         end
                     end
                 end
-                self:Decorate(button, color)
+                if pulse then
+                    self.pulseCount = self.pulseCount + 1
+                end
+                self:Decorate(button, color, pulse)
             end
         end
+    end
+    self:UpdatePulse()
+end
+
+-- Drives the pulse while anything pulses: a slow sine on each pulsing
+-- outline's alpha, drawn by hand each frame.
+function View:UpdatePulse()
+    if next(self.pulsing) == nil then
+        if self.pulseFrame ~= nil then
+            self.pulseFrame:SetScript("OnUpdate", nil)
+        end
+        return
+    end
+    if self.pulseFrame == nil then
+        self.pulseFrame = self.environment.CreateFrame("Frame")
+    end
+    self.pulseFrame:SetScript("OnUpdate", function(_, elapsed)
+        self:Pulse(elapsed)
+    end)
+end
+
+function View:Pulse(elapsed)
+    self.elapsed = (self.elapsed + (elapsed or 0)) % BagOverlay.PULSE_SECONDS
+    local wave = (1 + math.cos(self.elapsed / BagOverlay.PULSE_SECONDS * 2 * math.pi)) / 2
+    local alpha = BagOverlay.PULSE_MIN + (BagOverlay.PULSE_MAX - BagOverlay.PULSE_MIN) * wave
+    local overlay
+    for overlay in pairs(self.pulsing) do
+        overlay:SetAlpha(alpha)
     end
 end
 
@@ -392,6 +462,8 @@ function View:ProbeLines()
     return {
         "EDC outlines: setting " .. tostring(self.settings:Get("bagOutlines")) .. ", markers "
             .. tostring(self.settings:Get("cornerMarkers")) .. ", frames hooked " .. hooked
-            .. ", stacks outlined " .. outlined .. ", bank stacks outlined " .. tostring(self.bankOutlined or 0),
+            .. ", stacks outlined " .. outlined .. ", bank stacks outlined " .. tostring(self.bankOutlined or 0)
+            .. ", place " .. tostring(self.places ~= nil and self.places:Place() or "none")
+            .. ", pulsing " .. tostring(self.pulseCount or 0),
     }
 end

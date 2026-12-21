@@ -63,9 +63,12 @@ function State:Changed()
     end
 end
 
--- New bag counts. An unlocked ignore whose item is now carried ends.
-function State:SetCounts(counts)
+-- New bag counts (bags, reagent bag and worn gear together), and the worn
+-- part alone (optional: for Supply, which mails from the bags only). An
+-- unlocked ignore whose item is now carried ends.
+function State:SetCounts(counts, worn)
     self.counts = counts or {}
+    self.worn = worn or {}
     local record = self:Character()
     if record ~= nil then
         Ignores.OnCarriedCounts(record, self.counts)
@@ -503,6 +506,132 @@ function State:Characters()
         characters[index].current = characters[index].key == self.characterKey
     end
     return characters
+end
+
+-- For list rows' sources and actions (RowRoutes): this character's key,
+-- every known character's name by key, and the characters the "Craft on"
+-- and "Mail to" pickers list (this one first, then the rest by name).
+function State:RouteCharacters()
+    local characters = self.library ~= nil and self.library:Characters() or {}
+    local key = self.characterKey
+    local names = {}
+    local index
+    for index = 1, #characters do
+        names[characters[index].key] = characters[index].name
+    end
+    if key ~= nil and names[key] == nil then
+        table.insert(characters, { key = key, name = self.characterName or key })
+        names[key] = self.characterName or key
+    end
+    return key, names, addon.RowRoutes.PickerCharacters(characters, key)
+end
+
+-- The name to address mail to character `key` by (Library MailName), or
+-- nil without a library or a record.
+function State:MailName(key)
+    return self.library ~= nil and self.library:MailName(key) or nil
+end
+
+-- The editor (EditableList) for a list by its source id: Universal, the
+-- character list, or a linked library list. Nil for anything else.
+function State:EditorFor(listId)
+    if listId == Ignores.UNIVERSAL then
+        return self.universalList
+    end
+    if listId == Ignores.CHARACTER then
+        return self.baseList
+    end
+    if listId == nil then
+        return nil
+    end
+    return self:ListEditor(listId)
+end
+
+-- What a Kit check row's deciding entry means here (RowRoutes.Resolve).
+function State:Routes(entry)
+    local key, names = self:RouteCharacters()
+    return addon.RowRoutes.Resolve(entry, key, names)
+end
+
+-- What character `key` has of `itemID` from its last snapshots: bank
+-- count and bag count, each 0 when never seen. Never counts toward this
+-- character's own target.
+function State:Stock(key, itemID)
+    local record = self.library ~= nil and self.library:Character(key) or nil
+    return addon.CharacterSnapshot.Stock(record, itemID)
+end
+
+-- The Kit check's rows with their routes resolved, for PlaceJobs:
+-- leaveBehind { itemID, extra, action, recipient, recipientName (Mail) }, stillNeed { itemID, shortfall, source,
+-- inBank }. bankCount(itemID) -> this character's banked count or nil.
+function State:Jobs(bankCount)
+    local summary = self:Summary()
+    local jobs = { leaveBehind = {}, stillNeed = {} }
+    local index
+    for index = 1, #summary.leaveBehind do
+        local item = summary.leaveBehind[index]
+        local routes = self:Routes(item.entry)
+        table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra, action = routes.action,
+            recipient = routes.action == "mail" and routes.actionCharacter or nil,
+            recipientName = routes.action == "mail" and routes.actionName or nil })
+    end
+    for index = 1, #summary.stillNeed do
+        local item = summary.stillNeed[index]
+        table.insert(jobs.stillNeed, {
+            itemID = item.itemID,
+            shortfall = item.need - (item.have or 0),
+            source = self:Routes(item.entry).source,
+            inBank = bankCount ~= nil and bankCount(item.itemID) or 0,
+        })
+    end
+    return jobs
+end
+
+-- Supply (SupplyPlan): what this character crafts that the other saved
+-- characters need, from their last saved lists, profiles, ignores, bags
+-- and banks. Empty without a library.
+function State:Supply(now)
+    if self.library == nil or self.characterKey == nil then
+        return {}
+    end
+    local characters = self.library:Characters()
+    local index
+    for index = 1, #characters do
+        characters[index].record = self.library:Character(characters[index].key)
+    end
+    local own = self:Requirements()
+    local record = self:Character()
+    return addon.SupplyPlan.Build({
+        currentKey = self.characterKey,
+        characters = characters,
+        requirementsFor = function(key, altRecord)
+            return (ActiveRequirements.Build({
+                universal = self.universal,
+                character = altRecord.characterList or {},
+                characterName = altRecord.displayName,
+                library = self.library,
+                characterKey = key,
+                record = altRecord,
+            }))
+        end,
+        ownNeed = function(itemID)
+            return own[itemID] ~= nil and own[itemID].min or 0
+        end,
+        ownStock = function(itemID)
+            local bank = record ~= nil and addon.BankSnapshot.Count(record.bank, itemID) or 0
+            local worn = (self.worn or {})[itemID] or 0
+            return bank or 0, math.max(0, (self.counts[itemID] or 0) - worn), worn
+        end,
+        nameOf = self.nameOf,
+        now = now,
+    })
+end
+
+-- The items whose extras pulse at `place` (PlaceJobs.PulseItems).
+function State:PulseItems(place)
+    return addon.PlaceJobs.PulseItems(place, self:Requirements(), function(entry)
+        return self:Routes(entry).action
+    end)
 end
 
 function State:ForgetCharacter(key)

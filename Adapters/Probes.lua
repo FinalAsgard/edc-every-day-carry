@@ -569,6 +569,40 @@ function Probes.Bank(environment)
     return lines
 end
 
+-- The calls errands use: containers (bank), merchant and mail.
+function Probes.Errands(environment)
+    local containers = namespace(environment, "C_Container") or {}
+    local function either(name)
+        if type(containers[name]) == "function" then
+            return "C_Container"
+        end
+        return type(environment[name]) == "function" and "global" or "missing"
+    end
+    local merchant = namespace(environment, "C_MerchantFrame")
+    local mail = namespace(environment, "C_Mail")
+    return {
+        "Container: GetContainerItemInfo " .. either("GetContainerItemInfo")
+            .. ", UseContainerItem " .. either("UseContainerItem")
+            .. ", SplitContainerItem " .. either("SplitContainerItem")
+            .. ", PickupContainerItem " .. either("PickupContainerItem")
+            .. ", GetContainerNumFreeSlots " .. either("GetContainerNumFreeSlots"),
+        "Merchant: GetMerchantNumItems " .. has(environment.GetMerchantNumItems)
+            .. ", GetMerchantItemID " .. has(environment.GetMerchantItemID)
+            .. ", GetMerchantItemInfo " .. has(environment.GetMerchantItemInfo)
+            .. ", BuyMerchantItem " .. has(environment.BuyMerchantItem)
+            .. ", GetMerchantItemMaxStack " .. has(environment.GetMerchantItemMaxStack)
+            .. ", C_MerchantFrame " .. has(merchant),
+        "Mail: ClickSendMailItemButton " .. has(environment.ClickSendMailItemButton)
+            .. ", SendMailNameEditBox " .. has(environment.SendMailNameEditBox)
+            .. ", ATTACHMENTS_MAX_SEND " .. text(environment.ATTACHMENTS_MAX_SEND)
+            .. ", C_Mail " .. has(mail),
+        "Money: GetMoney " .. has(environment.GetMoney) .. ", cursor: GetCursorInfo "
+            .. has(environment.GetCursorInfo) .. ", ClearCursor " .. has(environment.ClearCursor),
+        eventLine(environment, { "BANKFRAME_OPENED", "MERCHANT_SHOW", "MAIL_SHOW", "AUCTION_HOUSE_SHOW",
+            "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" }),
+    }
+end
+
 -- Adds what an EDC part reports about itself (its ProbeLines) to `lines`.
 function Probes.With(lines, part)
     if type(part) == "table" and type(part.ProbeLines) == "function" then
@@ -600,6 +634,9 @@ function Probes.RegisterAll(probe, environment)
     end)
     probe:Register("bank", "bank containers and events", function()
         return Probes.With(Probes.Bank(environment), addon.bankWatcher)
+    end)
+    probe:Register("errands", "the container, merchant and mail calls errands use", function()
+        return Probes.With(Probes.Errands(environment), addon.errands)
     end)
     probe:Register("item", "an item's details and quality rank by ID, owned or not", function(arguments)
         return Probes.Item(environment, arguments)

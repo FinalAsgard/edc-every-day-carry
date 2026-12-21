@@ -17,6 +17,8 @@ Adapters/Client.lua
 Core/CharacterKey.lua
 Core/Profiles.lua
 Core/Ignores.lua
+Core/RowRoutes.lua
+Core/RouteMenus.lua
 Core/Persistence.lua
 Core/Lifecycle.lua
 Core/LibraryCheck.lua
@@ -34,11 +36,15 @@ Core/ActiveRequirements.lua
 Core/CarryState.lua
 Core/LauncherState.lua
 Core/AutoOpenPolicy.lua
+Core/PlaceJobs.lua
+Core/ErrandPlan.lua
 Core/Exclusions.lua
 Core/StarterKit.lua
 Core/OutlineAllocation.lua
 Core/TooltipLine.lua
 Core/BankSnapshot.lua
+Core/CharacterSnapshot.lua
+Core/SupplyPlan.lua
 Core/QuoteDeck.lua
 Core/QuoteTiming.lua
 Data/Quotes.lua
@@ -59,6 +65,9 @@ Adapters/CharacterSettings.lua
 Adapters/ExclusionSettings.lua
 Adapters/EdcWindow.lua
 Adapters/LauncherButton.lua
+Adapters/PlaceWatcher.lua
+Adapters/ErrandRunner.lua
+Adapters/Errands.lua
 Adapters/BagOverlay.lua
 Adapters/TooltipHook.lua
 Adapters/BankWatcher.lua

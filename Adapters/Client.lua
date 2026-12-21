@@ -117,6 +117,30 @@ function Adapter:GetPlayerName()
     return (call(self.environment, "UnitName", "player"))
 end
 
+-- On a client with "First Last" names, the logged-in character's full
+-- name for the mailbox, or nil when the client can't say. WoW Forever's
+-- UnitName gives only the first name; UnitFullName's second value is the
+-- surname there (best guess, from AGF: Forever's realm name is ""), so it
+-- counts only when it isn't the realm. `/edc probe client` shows both.
+function Adapter:GetPlayerFullName(rules)
+    if rules == nil or rules.twoPartNames ~= true then
+        return nil
+    end
+    local name, second = call(self.environment, "UnitFullName", "player")
+    if type(name) ~= "string" or name == "" then
+        return nil
+    end
+    if string.find(name, " ", 1, true) ~= nil then
+        return name
+    end
+    if type(second) ~= "string" or second == "" or string.find(second, "[%s%-]") ~= nil
+        or second == self:GetRealmName()
+    then
+        return nil
+    end
+    return name .. " " .. second
+end
+
 function Adapter:GetRealmName()
     return (call(self.environment, "GetRealmName"))
 end
@@ -136,6 +160,7 @@ end
 function Adapter:ClientFacts(profile)
     local environment = self.environment
     local version, build, _, interface = call(environment, "GetBuildInfo")
+    local fullName, second = call(environment, "UnitFullName", "player")
     local function has(value)
         return (value ~= nil and value ~= false) and "yes" or "no"
     end
@@ -160,5 +185,7 @@ function Adapter:ClientFacts(profile)
         "Settings API: " .. has(type(environment.Settings) == "table" and environment.Settings.RegisterCanvasLayoutCategory) ..
             ", InterfaceOptions_AddCategory: " .. has(environment.InterfaceOptions_AddCategory),
         "RegisterNewSlashCommand: " .. has(environment.RegisterNewSlashCommand),
+        "UnitFullName(player): " .. tostring(fullName) .. ", " .. tostring(second)
+            .. " · mail name: " .. tostring(self:GetPlayerFullName(profile.nameRules)),
     }
 end

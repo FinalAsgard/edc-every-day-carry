@@ -13,14 +13,17 @@ local _, addon = ...
 --   universalList  the Universal list (items): one account-wide list, always
 --                  on for every character. It isn't in the library, so it
 --                  can't be linked, unlinked or deleted.
---   characters     character key -> {
---                      displayName, class, characterList (items: the
+--   characters     character key (CharacterKey: Forever by full name)
+--                  -> {
+--                      displayName, fullName (Forever: "First Last"
+--                      for mail), class, characterList (items: the
 --                      character's own list on the Base kit page),
 --                      linkedLists (list id -> true), profiles and
 --                      selectedProfile (Mission Profiles: see Profiles),
 --                      ignores (list id -> itemID -> { locked }: see
 --                      Ignores),
---                      bank (snapshot), lastSeen }
+--                      bank (snapshot), bags (snapshot: see
+--                      CharacterSnapshot), lastSeen }
 --   exclusions     excluded locations
 --   categories     the ordered list categories: { { id, name, parentId },
 --                  ... }. Lists point at a category by id, so renaming it
@@ -29,7 +32,8 @@ local _, addon = ...
 --                  deep only.
 --
 -- An item entry is { itemID, mode = "carry" | "limit", count, allowExtras,
--- anyRank }.
+-- anyRank }, plus an optional source and action (see RowRoutes). Older rows
+-- have neither and behave as no source and Bank.
 local Persistence = {
     SCHEMA_VERSION = 3,
     DEFAULT_CATEGORIES = { "Role", "Dungeon", "Raid", "Professions", "Other" },
@@ -99,6 +103,7 @@ function Persistence.NewCharacter(displayName, class)
         selectedProfile = addon.Profiles.CUSTOM_ID,
         ignores = {},
         bank = {},
+        bags = {},
         settings = {},
     }
 end
@@ -123,6 +128,8 @@ function Persistence.RepairItem(entry)
     if type(entry.anyRank) ~= "boolean" then
         entry.anyRank = false
     end
+    -- Source and action are optional; repair only drops broken ones.
+    addon.RowRoutes.Repair(entry)
     return entry
 end
 
@@ -292,6 +299,9 @@ local function repairCharacters(characters, lists)
             if type(character.displayName) ~= "string" or character.displayName == "" then
                 character.displayName = key
             end
+            if character.fullName ~= nil and (type(character.fullName) ~= "string" or character.fullName == "") then
+                character.fullName = nil
+            end
             if character.class ~= nil and type(character.class) ~= "string" then
                 character.class = nil
             end
@@ -300,6 +310,7 @@ local function repairCharacters(characters, lists)
             repairProfiles(character, lists)
             character.ignores = repairIgnores(character.ignores, lists)
             character.bank = tableOr(character.bank, {})
+            character.bags = tableOr(character.bags, {})
             character.settings = tableOr(character.settings, {})
             if character.lastSeen ~= nil and type(character.lastSeen) ~= "number" then
                 character.lastSeen = nil
@@ -574,7 +585,49 @@ end
 
 -- Creates or updates this character's record on login. Returns it, and
 -- whether it was just made (a brand-new character).
-function Store:RecordCharacter(key, displayName, class, now)
+-- Moves character `oldKey`'s record to `newKey` (a Forever character first
+-- seen by first name, now keyed by full name), and points every list row
+-- that names `oldKey` as its crafter or mail recipient at `newKey`. Does
+-- nothing when there's no record at `oldKey`, or one at `newKey` already.
+-- Returns whether it moved.
+function Store:RekeyCharacter(oldKey, newKey)
+    local characters = self.database.characters
+    if oldKey == nil or newKey == nil or oldKey == newKey or characters[oldKey] == nil
+        or characters[newKey] ~= nil
+    then
+        return false
+    end
+    characters[newKey] = characters[oldKey]
+    characters[oldKey] = nil
+    local function rekeyItems(items)
+        local index
+        for index = 1, #(items or {}) do
+            local entry = items[index]
+            if type(entry) == "table" then
+                if entry.sourceCharacter == oldKey then
+                    entry.sourceCharacter = newKey
+                end
+                if entry.actionCharacter == oldKey then
+                    entry.actionCharacter = newKey
+                end
+            end
+        end
+    end
+    rekeyItems(self.database.universalList)
+    local id, list
+    for id, list in pairs(self.database.lists) do
+        rekeyItems(list.items)
+    end
+    local key, character
+    for key, character in pairs(characters) do
+        rekeyItems(character.characterList)
+    end
+    return true
+end
+
+-- fullName (optional): the full "First Last" name the mailbox needs on
+-- Forever, where displayName (and so the key) is the first name only.
+function Store:RecordCharacter(key, displayName, class, now, fullName)
     local characters = self.database.characters
     local character = characters[key]
     local isNew = character == nil
@@ -583,6 +636,9 @@ function Store:RecordCharacter(key, displayName, class, now)
         characters[key] = character
     end
     character.displayName = displayName
+    if type(fullName) == "string" and fullName ~= "" then
+        character.fullName = fullName
+    end
     if type(class) == "string" then
         character.class = class
     end

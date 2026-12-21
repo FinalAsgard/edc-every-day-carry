@@ -4,6 +4,7 @@ local FakeFrames = require("tests.fake_frames")
 local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
+    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
@@ -14,8 +15,10 @@ local addon = test.newAddon(
     "Core/Library.lua",
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
+    "Core/SupplyPlan.lua",
     "Core/LauncherState.lua",
     "Core/AutoOpenPolicy.lua",
+    "Core/PlaceJobs.lua",
     "Core/Exclusions.lua",
     "Adapters/Theme.lua",
     "Adapters/EdcWindow.lua",
@@ -618,4 +621,37 @@ test.test("after a right-click, opening the window by command brings everything 
     animate(world, 1)
     test.assertFalse(world.window:IsShown())
     test.assertTrue(world.button:IsShown(), "folded back into the button")
+end)
+
+test.test("opening a town window with a job opens the folded Kit check, skipping the quiet period", function()
+    local world = shortWorld()
+    setResting(world, true)
+    runTimers(world)
+    world.window:Hide("close")
+    test.assertFalse(world.window:IsShown())
+    test.assertTrue(world.launcher.policy:IsSuppressed(), "the 10-minute quiet period is running")
+
+    test.assertFalse(world.launcher:TryPlaceOpen(false), "no job there: nothing opens")
+    test.assertFalse(world.window:IsShown())
+    test.assertTrue(world.launcher:TryPlaceOpen(true))
+    test.assertTrue(world.window:IsShown(), "opens despite the quiet period")
+end)
+
+test.test("a town window never opens the Kit check in combat, unfolded or with the settings off", function()
+    local world = shortWorld({ saved = { openWhenShort = false } })
+    setResting(world, true)
+    runTimers(world)
+    test.assertFalse(world.launcher:TryPlaceOpen(true), "Open when something's short is off")
+
+    world.settings:Set("openWhenShort", true)
+    world.rest.combat = true
+    test.assertFalse(world.launcher:TryPlaceOpen(true), "in combat")
+    world.rest.combat = false
+
+    world.settings:Set("buttonInRestedAreas", false)
+    test.assertFalse(world.launcher:TryPlaceOpen(true), "no launcher button")
+    world.settings:Set("buttonInRestedAreas", true)
+
+    setResting(world, false)
+    test.assertFalse(world.launcher:TryPlaceOpen(true), "not folded: the button isn't there")
 end)

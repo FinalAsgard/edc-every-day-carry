@@ -4,6 +4,7 @@ local FakeFrames = require("tests.fake_frames")
 local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
+    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
@@ -15,7 +16,11 @@ local addon = test.newAddon(
     "Core/Library.lua",
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
+    "Core/SupplyPlan.lua",
     "Core/Exclusions.lua",
+    "Core/PlaceJobs.lua",
+    "Core/BankSnapshot.lua",
+    "Core/CharacterSnapshot.lua",
     "Adapters/Theme.lua",
     "Adapters/ItemInfo.lua",
     "Adapters/ItemTooltip.lua",
@@ -1745,6 +1750,23 @@ test.test("leaving My lists closes an open list menu", function()
     test.assertFalse(world.lists.listMenu:IsShown(), "closing the window closes it too")
 end)
 
+test.test("leaving My lists without a click closes the editor's ⋯ menu too (#84)", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1")
+    world.window:EditList(id)
+    local editor = world.lists.editor
+    click(editor.moreButton)
+    test.assertTrue(editor.menuCatcher:IsShown())
+    world.window:ShowPage("settings")
+    test.assertFalse(editor.menuCatcher:IsShown(), "another page, as /edc settings opens")
+
+    world.window:EditList(id)
+    click(editor.moreButton)
+    test.assertTrue(editor.menuCatcher:IsShown())
+    world.lists.page.scripts.OnHide(world.lists.page)
+    test.assertFalse(editor.menuCatcher:IsShown(), "closing the window")
+end)
+
 test.test("the editor's ⋯ menu renames the list", function()
     local world = newWorld()
     local id = makeList(world, "Healer", "cat1")
@@ -1991,4 +2013,442 @@ test.test("a category's Library tab shows each subcategory as a closed group fir
 
     click(group)
     test.assertEqual(nil, string.find(texts(world), "Forge Work", 1, true), "closed again")
+end)
+
+-- The labels of the editor's open menu, in order.
+local function editorMenuLabels(editor)
+    local labels = {}
+    local index
+    for index = 1, #editor.menu.items do
+        local item = editor.menu.items[index]
+        if item:IsVisible() then
+            table.insert(labels, item.label.text .. (item.check:IsShown() and "✓" or ""))
+        end
+    end
+    return table.concat(labels, ",")
+end
+
+-- Opens list `id` in My lists' editor and returns the editor.
+local function editList(world, id)
+    openMyLists(world)
+    world.window:EditList(id)
+    return world.lists.editor
+end
+
+test.test("the editor's right-click sets a row's source, with a Craft on picker listing me first", function()
+    local world = newWorld()
+    world.database.characters.zed = addon.Persistence.NewCharacter("Zed")
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local editor = editList(world, id)
+    local row = editor.rows[1]
+    test.assertFalse(row.routes:IsShown(), "no tag on the defaults")
+
+    row.scripts.OnMouseUp(row, "RightButton")
+    test.assertEqual("Allow extras,Move to Limit,Set Source Location ›,Set Disposition ›,Ignore on this character,Remove",
+        editorMenuLabels(editor))
+    chooseMenu(editor, "Set Source Location ›")
+    test.assertTrue(editor.menuCatcher:IsShown(), "a submenu keeps the menu open")
+    test.assertEqual("None✓,Vendor,AH,Gather,Craft on ›", editorMenuLabels(editor))
+    chooseMenu(editor, "Craft on ›")
+    test.assertEqual("Craft (me),Brin Hollowmere,Zed", editorMenuLabels(editor))
+    chooseMenu(editor, "Brin Hollowmere")
+
+    local entry = world.database.lists[id].items[1]
+    test.assertFalse(editor.menuCatcher:IsShown())
+    test.assertEqual("craft", entry.source)
+    test.assertEqual("bryn", entry.sourceCharacter, "stored by key")
+    test.assertTrue(row.routes:IsShown())
+    test.assertEqual("Source: Craft on Brin Hollowmere", row.routes.text, "shown by name")
+
+    row.scripts.OnMouseUp(row, "RightButton")
+    chooseMenu(editor, "Set Source Location ›")
+    test.assertEqual("None,Vendor,AH,Gather,Craft on ›✓", editorMenuLabels(editor))
+    chooseMenu(editor, "Craft on ›")
+    test.assertEqual("Craft (me),Brin Hollowmere✓,Zed", editorMenuLabels(editor))
+    chooseMenu(editor, "Craft (me)")
+    test.assertEqual("Source: Craft", row.routes.text, "Craft on this character reads Craft")
+
+    row.scripts.OnMouseUp(row, "RightButton")
+    chooseMenu(editor, "Set Source Location ›")
+    chooseMenu(editor, "None")
+    test.assertEqual(nil, entry.source)
+    test.assertFalse(row.routes:IsShown())
+end)
+
+test.test("the editor's right-click sets an action on every row, with Mail to listing Bank (me) first", function()
+    local world = newWorld()
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    local id = makeList(world, "Healer", "cat1", { { itemID = 300, mode = "limit", count = 0 } })
+    local editor = editList(world, id)
+    local row = editor.rows[1]
+
+    row.scripts.OnMouseUp(row, "RightButton")
+    test.assertEqual(nil, string.find(editorMenuLabels(editor), "Source", 1, true), "Limit rows have no source")
+    chooseMenu(editor, "Set Disposition ›")
+    test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
+    chooseMenu(editor, "Vendor")
+    local entry = world.database.lists[id].items[1]
+    test.assertEqual("vendor", entry.action)
+    test.assertEqual("Disposition: Sell", row.routes.text)
+
+    row.scripts.OnMouseUp(row, "RightButton")
+    chooseMenu(editor, "Set Disposition ›")
+    chooseMenu(editor, "Mail to ›")
+    test.assertEqual("Bank (me),Brin Hollowmere", editorMenuLabels(editor))
+    chooseMenu(editor, "Brin Hollowmere")
+    test.assertEqual("bryn", entry.actionCharacter)
+    test.assertEqual("Disposition: Mail to Brin Hollowmere", row.routes.text)
+
+    row.scripts.OnMouseUp(row, "RightButton")
+    chooseMenu(editor, "Set Disposition ›")
+    test.assertEqual("Bank,Mail to ›✓,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
+    chooseMenu(editor, "Bank")
+    test.assertEqual("bank", entry.action, "Bank can be picked outright")
+    test.assertFalse(row.routes:IsShown(), "and looks like no action")
+end)
+
+test.test("a row naming a forgotten character keeps the name, dimmed", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local items = world.database.lists[id].items
+    addon.RowRoutes.SetSource(items[1], "craft", "gone", "Gone Away")
+    local editor = editList(world, id)
+
+    test.assertEqual("Source: Craft on Gone Away (forgotten)", editor.rows[1].routes.text)
+    test.assertEqual(addon.Theme.COLORS.faint[1], editor.rows[1].routes.color[1])
+end)
+
+test.test("a shared list shares its sources and actions with every character using it", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3", { carry(200, 5) })
+    world.library:Link("aria", id)
+    local editor = editList(world, id)
+    local row = editor.rows[1]
+    row.scripts.OnMouseUp(row, "RightButton")
+    chooseMenu(editor, "Set Source Location ›")
+    chooseMenu(editor, "Craft on ›")
+    chooseMenu(editor, "Craft (me)")
+
+    local bryn = addon.CarryState.Create({ base = world.database.characters.bryn.characterList,
+        universal = world.database.universalList, library = world.library, characterKey = "bryn",
+        nameOf = function() return "" end })
+    local shared = world.database.lists[id].items[1]
+    local function tag(state)
+        local key, names = state:RouteCharacters()
+        return addon.RowRoutes.Tag(shared, key, names)
+    end
+    test.assertEqual("Source: Craft", tag(world.state))
+    test.assertEqual("Source: Craft on Aria", tag(bryn), "Bryn sees who crafts it")
+end)
+
+test.test("the read-only Library view shows the same tags", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3", { carry(200, 5), carry(100, 2) })
+    local items = world.database.lists[id].items
+    addon.RowRoutes.SetSource(items[1], "craft", "bryn", "Brin Hollowmere")
+    addon.RowRoutes.SetAction(items[1], "vendor")
+    openLibrary(world)
+    click(browserRow(world, "Molten Core"))
+
+    local tags = {}
+    local index
+    for index = 1, #world.browser.itemRows do
+        local row = world.browser.itemRows[index]
+        if row:IsVisible() then
+            table.insert(tags, row.name.text .. "=" .. (row.routes:IsShown() and row.routes.text or ""))
+        end
+    end
+    local text = table.concat(tags, ",")
+    test.assertContains(text, "Major Healing Potion=Source: Craft on Brin Hollowmere · Disposition: Sell")
+    test.assertContains(text, "Morning Glory Dew=")
+    test.assertEqual(nil, string.find(text, "Morning Glory Dew=B", 1, true))
+end)
+
+-- A visible Kit check row's route text ("" when hidden).
+-- What a Kit check row says about its place: its quiet route label, or
+-- the group heading it sits under when that already says it.
+local function routeText(world, name)
+    local row = kitRow(world, name)
+    return row.route:IsShown() and row.route.text or row.group
+end
+
+-- The labels of the Kit check's open row menu, in order.
+local function rowMenuLabels(world)
+    local labels = {}
+    local index
+    for index = 1, #world.kitCheck.rowMenu.items do
+        local item = world.kitCheck.rowMenu.items[index]
+        if item:IsVisible() then
+            table.insert(labels, item.label.text .. (item.check:IsShown() and "✓" or ""))
+        end
+    end
+    return table.concat(labels, ",")
+end
+
+local function chooseRowMenu(world, label)
+    local index
+    for index = 1, #world.kitCheck.rowMenu.items do
+        local item = world.kitCheck.rowMenu.items[index]
+        if item:IsVisible() and item.label.text == label then
+            click(item)
+            return
+        end
+    end
+    error("no row menu item " .. label)
+end
+
+test.test("Kit check rows show the source on Still need and the action on Leave behind", function()
+    local world = newWorld()
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    local mine, theirs, plain = carry(100, 5), carry(200, 5), carry(300, 1)
+    addon.RowRoutes.SetSource(mine, "craft", "aria", "Aria")
+    addon.RowRoutes.SetSource(theirs, "craft", "bryn", "Brin Hollowmere")
+    local sell = { itemID = 400, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(sell, "vendor")
+    local toMe = { itemID = 500, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(toMe, "mail", "aria", "Aria")
+    local toBryn = { itemID = 600, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(toBryn, "mail", "bryn", "Brin Hollowmere")
+    local banked = { itemID = 700, mode = "limit", count = 0 }
+    makeList(world, "Healer", "cat1", { mine, theirs, plain, sell, toMe, toBryn, banked }, true)
+    world.state:SetCounts({ [400] = 2, [500] = 2, [600] = 2, [700] = 2 })
+    world.window:Show()
+
+    test.assertEqual("Craft", routeText(world, "Morning Glory Dew"), "crafted here")
+    test.assertEqual("Brin Hollowmere · 0 in bank, 0 on hand", routeText(world, "Major Healing Potion"), "never seen: zero")
+    test.assertEqual("No source", routeText(world, "Elixir of the Mongoose"), "no source: the No source group")
+    test.assertEqual("Sell", routeText(world, "Thing 400"))
+    test.assertEqual("Bank", routeText(world, "Thing 500"), "Mail to me acts as Bank here")
+    test.assertEqual("Mail to Brin Hollowmere", routeText(world, "Thing 600"))
+    test.assertEqual("Bank", routeText(world, "Thing 700"), "no action reads Bank")
+
+    local bryn = addon.CarryState.Create({ base = {}, library = world.library, characterKey = "bryn",
+        nameOf = function() return "" end })
+    test.assertEqual("bank", bryn:Routes(toBryn).action, "and Mail to Bryn is Bank on Bryn")
+    test.assertEqual("craft", bryn:Routes(theirs).source, "and Craft on Bryn reads Craft there")
+end)
+
+test.test("Still need and Leave behind group their rows under place headings", function()
+    local world = newWorld()
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    local vendor, theirs, plain = carry(100, 5), carry(200, 5), carry(300, 1)
+    addon.RowRoutes.SetSource(vendor, "vendor")
+    addon.RowRoutes.SetSource(theirs, "craft", "bryn", "Brin Hollowmere")
+    local sell = { itemID = 400, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(sell, "vendor")
+    local toBryn = { itemID = 600, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(toBryn, "mail", "bryn", "Brin Hollowmere")
+    local banked = { itemID = 700, mode = "limit", count = 0 }
+    makeList(world, "Healer", "cat1", { vendor, theirs, plain, sell, toBryn, banked }, true)
+    world.state:SetCounts({ [400] = 2, [600] = 2, [700] = 2 })
+    world.window:Show()
+
+    local headings = {}
+    local index
+    for index = 1, #world.kitCheck.need.groupHeadings do
+        local heading = world.kitCheck.need.groupHeadings[index]
+        if heading:IsShown() then
+            table.insert(headings, heading.text)
+        end
+    end
+    test.assertEqual("Vendor · 1,Crafted on Brin Hollowmere · 1,No source · 1,Bank · 1,Mail to Brin Hollowmere · 1,Sell · 1",
+        table.concat(headings, ","))
+    test.assertFalse(kitRow(world, "Thing 400").route:IsShown(), "the Sell heading already says it")
+    test.assertTrue(kitRow(world, "Major Healing Potion").route:IsShown(), "the crafter's stock still shows")
+end)
+
+test.test("right-clicking a Still need row changes the deciding list's source at once", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    world.window:Show()
+
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    test.assertEqual("Set Source Location ›,Ignore on this character", rowMenuLabels(world))
+    chooseRowMenu(world, "Set Source Location ›")
+    test.assertTrue(world.kitCheck.rowCatcher:IsShown(), "the submenu opens in place")
+    test.assertEqual("None✓,Vendor,AH,Gather,Craft on ›", rowMenuLabels(world))
+    chooseRowMenu(world, "AH")
+
+    test.assertFalse(world.kitCheck.rowCatcher:IsShown())
+    test.assertEqual("ah", world.database.lists[healer].items[1].source)
+    test.assertEqual("AH", routeText(world, "Major Healing Potion"), "the row updates at once")
+end)
+
+test.test("right-clicking a Leave behind row changes the deciding list's action, for every character using it", function()
+    local world = newWorld()
+    local id = otherCharacter(world, "Molten Core", "cat3", { { itemID = 300, mode = "limit", count = 0 } })
+    world.library:Link("aria", id)
+    addon.Profiles.SetChecked(world.library:Character("aria"), "custom", id, true)
+    world.state:SetCounts({ [300] = 4 })
+    world.window:Show()
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    test.assertEqual("Set Disposition ›,Ignore on this character", rowMenuLabels(world))
+    chooseRowMenu(world, "Set Disposition ›")
+    test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft,Destroy", rowMenuLabels(world))
+    chooseRowMenu(world, "Mail to ›")
+    test.assertEqual("Bank (me),Brin Hollowmere", rowMenuLabels(world))
+    chooseRowMenu(world, "Brin Hollowmere")
+
+    local row = world.database.lists[id].items[1]
+    test.assertEqual("bryn", row.actionCharacter, "the shared list changed")
+    test.assertEqual("Mail to Brin Hollowmere", routeText(world, "Elixir of the Mongoose"))
+end)
+
+test.test("Universal and character list rows get the submenus too", function()
+    local world = newWorld({ carry(300, 1) })
+    table.insert(world.database.universalList, carry(100, 2))
+    world.window:Show()
+
+    click(kitRow(world, "Morning Glory Dew"), "RightButton")
+    chooseRowMenu(world, "Set Source Location ›")
+    chooseRowMenu(world, "Gather")
+    test.assertEqual("gather", world.database.universalList[1].source)
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    chooseRowMenu(world, "Set Source Location ›")
+    chooseRowMenu(world, "Vendor")
+    test.assertEqual("vendor", world.database.characters.aria.characterList[1].source)
+end)
+
+test.test("a Crafted on row shows the crafter's bank and bags apart, never as carried", function()
+    local world = newWorld()
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    addon.BankSnapshot.Record(world.database.characters.bryn.bank, { [200] = 2 }, 1000)
+    addon.CharacterSnapshot.Record(world.database.characters.bryn.bags, { [200] = 10 }, 1000)
+    local row = carry(200, 5)
+    addon.RowRoutes.SetSource(row, "craft", "bryn", "Brin Hollowmere")
+    makeList(world, "Healer", "cat1", { row }, true)
+    world.state:SetCounts({ [200] = 1 })
+    world.window:Show()
+
+    test.assertEqual("Brin Hollowmere · 2 in bank, 10 on hand", routeText(world, "Major Healing Potion"))
+    test.assertContains(texts(world), "STILL NEED · 1", "Bryn's stock never counts toward Aria's 5")
+end)
+
+test.test("on the Kit check a forgotten character keeps its name, dimmed, and acts as no source or Bank", function()
+    local world = newWorld()
+    local short = carry(200, 5)
+    addon.RowRoutes.SetSource(short, "craft", "gone", "Gone Away")
+    local extra = { itemID = 300, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(extra, "mail", "gone", "Gone Away")
+    makeList(world, "Healer", "cat1", { short, extra }, true)
+    world.state:SetCounts({ [300] = 3 })
+    world.window:Show()
+
+    test.assertEqual("Gone Away (forgotten)", routeText(world, "Major Healing Potion"))
+    test.assertEqual(addon.Theme.COLORS.faint[1], kitRow(world, "Major Healing Potion").route.color[1])
+    test.assertEqual(nil, world.state:Routes(short).source, "no source")
+    test.assertEqual("Bank · Gone Away (forgotten)", routeText(world, "Elixir of the Mongoose"))
+    test.assertEqual("bank", world.state:Routes(extra).action, "acts as Bank")
+end)
+
+test.test("the state's jobs and pulse set use each row's resolved routes", function()
+    local world = newWorld()
+    world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
+    local toMe = { itemID = 100, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(toMe, "mail", "aria", "Aria")
+    local toBryn = { itemID = 200, mode = "limit", count = 0 }
+    addon.RowRoutes.SetAction(toBryn, "mail", "bryn", "Brin Hollowmere")
+    local buy = carry(300, 5)
+    addon.RowRoutes.SetSource(buy, "vendor")
+    makeList(world, "Healer", "cat1", { toMe, toBryn, buy }, true)
+    world.state:SetCounts({ [100] = 1, [200] = 1, [300] = 1 })
+
+    local atBank = world.state:PulseItems("bank")
+    test.assertTrue(atBank[100], "Mail to me pulses at the bank")
+    test.assertEqual(nil, atBank[200])
+    test.assertTrue(world.state:PulseItems("mailbox")[200])
+
+    local jobs = world.state:Jobs(function(itemID)
+        return itemID == 300 and 2 or nil
+    end)
+    test.assertEqual(1, #jobs.stillNeed)
+    test.assertEqual(4, jobs.stillNeed[1].shortfall)
+    test.assertEqual("vendor", jobs.stillNeed[1].source)
+    test.assertEqual(2, jobs.stillNeed[1].inBank)
+    test.assertTrue(addon.PlaceJobs.HasJob("bank", jobs))
+    test.assertTrue(addon.PlaceJobs.HasJob("mailbox", jobs))
+end)
+
+test.test("long lists scroll inside bounded heights, keeping Custom last and the chosen row in view (#79)", function()
+    local world = newWorld()
+    local KitCheck, MissionProfiles, NewListDialog = addon.KitCheck, addon.MissionProfiles, addon.NewListDialog
+    local ids = {}
+    local index
+    for index = 1, 30 do
+        ids[index] = world.state:CreateProfile(string.format("Trip %02d", index))
+    end
+    world.state:SelectProfile(ids[25])
+    world.window:Show()
+
+    -- The Kit check profile dropdown.
+    click(world.kitCheck.profilePicker)
+    local menu = world.kitCheck.profileMenu
+    test.assertEqual(KitCheck.PROFILE_MENU_MAX * KitCheck.MENU_ROW, menu.scroll.viewHeight)
+    test.assertEqual(KitCheck.PROFILE_MENU_MAX * KitCheck.MENU_ROW + 12, menu:GetHeight())
+    test.assertEqual(31 * KitCheck.MENU_ROW, menu.scroll.contentHeight)
+    test.assertEqual("Custom", menu.items[31].label.text, "Custom stays last")
+    local pickedAt = 24 * KitCheck.MENU_ROW
+    test.assertTrue(menu.scroll.offset <= pickedAt
+        and pickedAt + KitCheck.MENU_ROW <= menu.scroll.offset + menu.scroll.viewHeight, "Trip 25 in view")
+    world.kitCheck:CloseProfileMenu()
+
+    -- The Mission profiles column, and the New profile box in view.
+    world.window:ShowPage("profiles")
+    local column = world.profiles.profileScroll
+    test.assertEqual(MissionProfiles.PROFILE_MAX_HEIGHT, column.viewHeight)
+    test.assertTrue(column.contentHeight > column.viewHeight)
+    world.profiles:StartNew()
+    test.assertEqual(column.contentHeight - column.viewHeight, column.offset, "scrolled to the box being typed in")
+    world.profiles:CancelNew()
+
+    -- The New list category menu.
+    for index = 1, 20 do
+        world.state:AddCategory(string.format("Shelf %02d", index))
+    end
+    world.dialog:Show(world.window.frame)
+    openCategories(world)
+    local categories = world.dialog.categoryMenu
+    test.assertEqual(NewListDialog.MENU_MAX_ROWS * NewListDialog.MENU_ROW, categories.scroll.viewHeight)
+    test.assertEqual(NewListDialog.MENU_MAX_ROWS * NewListDialog.MENU_ROW + 8, categories:GetHeight())
+    test.assertTrue(categories.scroll.contentHeight > categories.scroll.viewHeight)
+    world.dialog:CloseCategoryMenu()
+end)
+
+test.test("an open Ignoring block scrolls past its cap; only the viewport counts toward the height (#79)", function()
+    local world = newWorld()
+    local KitCheck = addon.KitCheck
+    local index
+    for index = 1, 20 do
+        table.insert(world.database.universalList, carry(1000 + index, 1))
+        world.state:Ignore("universal", 1000 + index)
+    end
+    world.window:Show()
+    click(world.kitCheck.ignored.toggle)
+    local scroll = world.kitCheck.ignored.scroll
+    test.assertEqual(KitCheck.IGNORED_MAX * KitCheck.IGNORED_ROW, scroll.viewHeight)
+    test.assertEqual(20 * KitCheck.IGNORED_ROW, scroll.contentHeight)
+    test.assertEqual(KitCheck.IGNORED_LINE + KitCheck.IGNORED_MAX * KitCheck.IGNORED_ROW + 4, world.kitCheck.ignoredHeight)
+end)
+
+test.test("an unrelated refresh keeps the profile column's scroll; choosing a profile reveals it (#79)", function()
+    local world = newWorld()
+    local ids = {}
+    local index
+    for index = 1, 30 do
+        ids[index] = world.state:CreateProfile(string.format("Trip %02d", index))
+    end
+    world.window:Show()
+    world.window:ShowPage("profiles")
+    world.profiles:Choose(ids[1])
+    local column = world.profiles.profileScroll
+    column.offset = 200
+    world.state:SetCounts({ [100] = 1 })
+    test.assertEqual(200, column.offset, "a bag update doesn't jump back to the chosen profile")
+    world.profiles:Choose(ids[30])
+    local top = 29 * (addon.MissionProfiles.PROFILE_ROW + 2)
+    test.assertTrue(column.offset <= top and top + addon.MissionProfiles.PROFILE_ROW <= column.offset + column.viewHeight,
+        "Trip 30 scrolled into view")
 end)

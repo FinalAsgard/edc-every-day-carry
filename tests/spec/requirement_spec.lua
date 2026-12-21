@@ -134,3 +134,43 @@ test.test("a Limit entry flagged for extras (malformed) still caps the item", fu
     test.assertFalse(requirement.extrasAllowed)
     test.assertEqual(3, requirement.max)
 end)
+
+test.test("the source comes from the row that set the minimum, the action from the row that set the maximum", function()
+    local universal = carry(100, 5)
+    universal.source, universal.action = "vendor", "destroy"
+    local character = carry(100, 10)
+    character.source = "gather"
+    local modifier = limit(100, 20)
+    modifier.action = "vendor"
+
+    local requirement = build({ name = "Universal", entries = { universal } },
+        { name = "Aria", entries = { character } },
+        { name = "Healer", entries = { modifier } })[100]
+
+    test.assertEqual(character, requirement.minEntry, "Aria's 10 sets the minimum")
+    test.assertEqual(modifier, requirement.maxEntry, "Healer's limit of 20 sets the maximum")
+end)
+
+test.test("on a tie the earlier list's row decides: Universal, then the character list, then modifiers", function()
+    local universal, character, modifier = carry(100, 5), carry(100, 5), carry(100, 5)
+
+    local requirement = build({ name = "Universal", entries = { universal } },
+        { name = "Aria", entries = { character } },
+        { name = "Healer", entries = { modifier } })[100]
+    test.assertEqual(universal, requirement.minEntry)
+    test.assertEqual(universal, requirement.maxEntry)
+
+    local tied = build({ name = "Aria", entries = { character } },
+        { name = "Healer", entries = { modifier } })[100]
+    test.assertEqual(character, tied.minEntry)
+    test.assertEqual(character, tied.maxEntry)
+end)
+
+test.test("the first row allowing extras decides the action", function()
+    local plain, extras = carry(100, 50), carry(100, 2, true)
+
+    local requirement = build({ name = "Universal", entries = { plain } },
+        { name = "Healer", entries = { extras } })[100]
+    test.assertEqual(plain, requirement.minEntry)
+    test.assertEqual(extras, requirement.maxEntry)
+end)
