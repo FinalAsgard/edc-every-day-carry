@@ -160,7 +160,38 @@ function Controller:Plan(first)
     if place == "bank" and self.state.Supply ~= nil then
         -- Items the alts' Supply letters need beyond the bags, so the
         -- mailbox has them to attach.
-        withdrawals = addon.SupplyPlan.Withdrawals(self.state:Supply())
+        local supply = self.state:Supply()
+        local available = {}
+        for _, row in ipairs(supply) do
+            -- The same settled-count check as an ordinary shortfall: the bags
+            -- may already hold what the withdrawal would bring.
+            if settled(row.itemID) then
+                table.insert(available, row)
+            end
+        end
+        withdrawals = addon.SupplyPlan.Withdrawals(available)
+        -- Stock already in the bags for the Supply letters isn't a Stash extra.
+        local held = {}
+        for _, row in ipairs(supply) do
+            local inBags = math.max(0, (row.bags or 0) - (row.reserve or row.ownNeed or 0))
+            local reserved = math.min(math.min(row.need or 0, row.spare or 0), inBags)
+            if reserved > 0 then
+                held[row.itemID] = reserved
+            end
+        end
+        local kept = {}
+        for _, item in ipairs(extras) do
+            if item.action == "bank" and held[item.itemID] ~= nil then
+                local left = (item.extra or 0) - held[item.itemID]
+                if left > 0 then
+                    item.extra = left
+                    table.insert(kept, item)
+                end
+            else
+                table.insert(kept, item)
+            end
+        end
+        extras = kept
     end
     return ErrandPlan.Bank({
         extras = extras,

@@ -291,11 +291,18 @@ test.test("a From source resolves on the state, is never a buying job, and shows
     test.assertEqual("from", state:Routes(1).source)
     test.assertEqual("Druid", state:Routes(1).sourceName)
     test.assertEqual(nil, state:SetSource(1, "from", "aria", "Aria"), "can't point a character at itself")
+    table.insert(database.characters.aria.characterList, carry(1, 5))
+    state:SetCounts({})
     local jobs = state:Jobs()
+    local found = false
     local index
     for index = 1, #jobs.stillNeed do
-        test.assertTrue(jobs.stillNeed[index].source ~= "vendor", "From is never bought")
+        if jobs.stillNeed[index].itemID == 1 then
+            found = true
+            test.assertEqual("from", jobs.stillNeed[index].source, "From is never bought")
+        end
     end
+    test.assertTrue(found, "Root Tea is a shortfall, so its job exists")
     test.assertEqual("Seen just now", state:SourceAge("druid", 100))
     test.assertEqual("not seen yet", state:SourceAge("nobody", 100))
 end)

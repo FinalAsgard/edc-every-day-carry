@@ -113,7 +113,7 @@ end)
 
 test.test("list updates rescan while the window is open, debounced, and not after it closes", function()
     local queued = {}
-    local scanner, state, cache = setup({ C_Timer = { After = function(_, fn) table.insert(queued, fn) end } })
+    local scanner, state, cache, changes = setup({ C_Timer = { After = function(_, fn) table.insert(queued, fn) end } })
     scanner:OnEvent("TRADE_SKILL_LIST_UPDATE")
     test.assertEqual(0, #queued, "closed: nothing")
     scanner:OnEvent("TRADE_SKILL_SHOW")
@@ -125,7 +125,9 @@ test.test("list updates rescan while the window is open, debounced, and not afte
     test.assertTrue(cache["185"].recipes[501] ~= nil, "a recipe learned since is picked up")
     scanner:OnEvent("TRADE_SKILL_LIST_UPDATE")
     scanner:OnEvent("TRADE_SKILL_CLOSE")
+    local before = changes()
     queued[2]()
+    test.assertEqual(before, changes(), "a scan after the window closed saves nothing")
     test.assertEqual(100, cache["185"].scannedAt)
 end)
 

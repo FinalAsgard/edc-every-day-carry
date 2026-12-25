@@ -274,10 +274,19 @@ local function rowsOf(items)
     if type(items) ~= "table" then
         return rows
     end
+    -- pairs, not #: a damaged array may have holes (see Persistence.RepairItems).
+    local indexes = {}
+    local key
+    for key in pairs(items) do
+        if type(key) == "number" and key >= 1 and key == math.floor(key) then
+            table.insert(indexes, key)
+        end
+    end
+    table.sort(indexes)
     local index
-    for index = 1, #items do
-        if type(items[index]) == "table" then
-            table.insert(rows, items[index])
+    for index = 1, #indexes do
+        if type(items[indexes[index]]) == "table" then
+            table.insert(rows, items[indexes[index]])
         end
     end
     return rows

@@ -189,11 +189,6 @@ test.test("row texts: Craft N, the status lines, and what a reagent is for", fun
     test.assertEqual(nil, DerivedNeeds.CraftText({ status = "known", crafts = 0 }))
     test.assertEqual("Open the profession window that crafts this item",
         DerivedNeeds.CraftText({ status = "unscanned" }))
-    test.assertEqual("Open Cooking once so EDC can learn this recipe",
-        DerivedNeeds.CraftText({ status = "unscanned", professionNames = { "Cooking" } }))
-    test.assertEqual("Open the profession window that crafts this item",
-        DerivedNeeds.CraftText({ status = "unscanned", professionNames = { "Alchemy", "Cooking" } }),
-        "several professions not read: EDC can't tell which one")
     test.assertEqual("You don't know this recipe", DerivedNeeds.CraftText({ status = "unknown" }))
     test.assertEqual("This client can't read recipes yet", DerivedNeeds.CraftText({ status = "unavailable" }))
     local one = { { craftedItemID = COOKED, crafts = 5, perCraft = 1 } }

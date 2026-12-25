@@ -120,24 +120,68 @@ function DerivedNeeds.Build(options)
         end
     end
     local key
+    local allocations = {}
     for key in pairs(derived) do
         local credit = 0
+        local rankIDs = {}
         local rankID
         for rankID in pairs(ranks[key]) do
             if rankID ~= key then
-                credit = credit + (carried(rankID) or 0)
+                table.insert(rankIDs, rankID)
             end
+        end
+        table.sort(rankIDs)
+        -- What each other rank can give: what's carried, less what a list
+        -- already reserves it for (an additive derivation never eats a Carry).
+        local available = {}
+        local slot
+        for slot = 1, #rankIDs do
+            local reserved = requirements[rankIDs[slot]] ~= nil and requirements[rankIDs[slot]].min or 0
+            available[rankIDs[slot]] = math.max(0, (carried(rankIDs[slot]) or 0) - reserved)
+            credit = credit + available[rankIDs[slot]]
         end
         -- Carried ranks cover this character's own kit first.
         local ownNeed = math.max(0, (gross[key] or 0) - credit)
-        credit = credit - ((gross[key] or 0) - ownNeed)
+        local ownCovered = (gross[key] or 0) - ownNeed
+        credit = credit - ownCovered
         local supplyNeed = math.max(0, (grossSupply[key] or 0) - credit)
+        local supplyCovered = (grossSupply[key] or 0) - supplyNeed
+        -- The stock that covers the need stays protected: it is merged into
+        -- that rank's own requirement, so it is neither a Leave behind extra
+        -- nor a Stash extra.
+        local ownLeft, supplyLeft = ownCovered, supplyCovered
+        for slot = 1, #rankIDs do
+            local give = available[rankIDs[slot]]
+            local ownUse = math.min(give, ownLeft)
+            ownLeft = ownLeft - ownUse
+            local supplyUse = math.min(give - ownUse, supplyLeft)
+            supplyLeft = supplyLeft - supplyUse
+            if ownUse + supplyUse > 0 then
+                table.insert(allocations, { itemID = rankIDs[slot], own = ownUse, supply = supplyUse,
+                    from = derived[key].from })
+            end
+        end
         if ownNeed + supplyNeed > 0 then
             derived[key].count = ownNeed + supplyNeed
             derived[key].own = ownNeed
             derived[key].supply = supplyNeed
         else
             derived[key] = nil
+        end
+    end
+    local entry
+    for _, entry in ipairs(allocations) do
+        local target = derived[entry.itemID]
+        if target == nil then
+            target = { count = 0, own = 0, supply = 0, from = {} }
+            derived[entry.itemID] = target
+        end
+        target.count = target.count + entry.own + entry.supply
+        target.own = target.own + entry.own
+        target.supply = target.supply + entry.supply
+        local from
+        for _, from in ipairs(entry.from) do
+            table.insert(target.from, from)
         end
     end
     return { crafts = crafts, derived = derived }
@@ -217,16 +261,6 @@ DerivedNeeds.STATUS_TEXT = {
     unavailable = "This client can't read recipes yet",
 }
 
--- Why a recipe can't be used. Unscanned with exactly one profession not
--- read yet names it ("Open Cooking once so EDC can learn this recipe");
--- with several (or none known), EDC can't tell which one makes the item.
-function DerivedNeeds.StatusText(status, professionNames)
-    if status == "unscanned" and type(professionNames) == "table" and #professionNames == 1 then
-        return "Open " .. tostring(professionNames[1]) .. " once so EDC can learn this recipe"
-    end
-    return DerivedNeeds.STATUS_TEXT[status]
-end
-
 -- What a Craft (self) Still need row says: "Craft 5" with a known recipe,
 -- else the recipe status line. Nil when there's nothing to craft.
 function DerivedNeeds.CraftText(craft)
@@ -236,7 +270,7 @@ function DerivedNeeds.CraftText(craft)
     if craft.status == "known" then
         return craft.crafts > 0 and ("Craft " .. craft.crafts) or nil
     end
-    return DerivedNeeds.StatusText(craft.status, craft.professionNames)
+    return DerivedNeeds.STATUS_TEXT[craft.status]
 end
 
 -- What a derived reagent row is for, quietly: "for Cooked Fish", or "for 2
