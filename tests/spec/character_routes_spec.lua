@@ -349,6 +349,16 @@ test.test("v4: a damaged save migrates without raising", function()
     test.assertEqual("vendor", sourceText(database.characters.aria, 1))
 end)
 
+test.test("v4: a row after a hole in a damaged list keeps its routes", function()
+    local database = v3Save()
+    database.characters.brin.characterList = { [1] = row(1, "carry", 1, { source = "vendor" }),
+        [3] = row(2, "carry", 1, { source = "ah", action = "vendor" }) }
+    migrate(database)
+    test.assertEqual("vendor", sourceText(database.characters.brin, 1))
+    test.assertEqual("ah", sourceText(database.characters.brin, 2), "the row after the hole")
+    test.assertEqual("vendor", actionText(database.characters.brin, 2))
+end)
+
 test.test("v4: a fresh install's characters start with empty tables", function()
     local record = Persistence.NewCharacter("Aria", "MAGE")
     test.assertEqual("table", type(record.sources))

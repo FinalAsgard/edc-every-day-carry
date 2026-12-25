@@ -146,6 +146,16 @@ test.test("Retail ranks: other ranks carried count toward the slot's need", func
     test.assertEqual(nil, covered.derived[RAW], "fully covered by another rank")
 end)
 
+test.test("Retail ranks: a rank a list carries isn't credited, and the credited stock stays protected", function()
+    local recipes = { [COOKED] = { recipeID = 1, minYield = 1, reagents = { reagent(RAW, 2, 21, 22) } } }
+    local result = build({ entries = { carry(COOKED, 5), carry(21, 2) }, craftSelf = { [COOKED] = true },
+        recipes = recipes, carried = { [21] = 3, [22] = 4 } })
+    test.assertEqual(5, result.derived[RAW].count, "10 needed: 1 spare of rank 21 (its Carry 2 kept), 4 of 22")
+    test.assertEqual(1, result.derived[21].count, "the credited rank-21 item joins its requirement")
+    test.assertEqual(4, result.derived[22].count, "rank 22 is kept for the craft, not a Leave behind extra")
+    test.assertEqual(COOKED, result.derived[22].from[1].craftedItemID)
+end)
+
 test.test("Apply turns a Never into carry d, adds d to a Carry and to a Limit's max", function()
     local requirements = Requirement.Build({ { name = "Junk", entries = { limit(RAW, 0), limit(FLOUR, 4) } },
         { name = "Base", entries = { carry(SPICE, 10) } } })

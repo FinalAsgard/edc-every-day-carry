@@ -481,6 +481,40 @@ test.test("clicking Stash runs it with progress on the button, and the buttons f
     test.assertEqual("", buttonLabels(world), "nothing left to stash")
 end)
 
+-- Supply at the bank: the alts' letters (CodeRabbit round 2 on PR #114).
+local function supplyRow(itemID, need, bank, bags)
+    return { itemID = itemID, need = need, bank = bank, bags = bags, ownNeed = 0, reserve = 0,
+        spare = bank + bags, craft = 0, kind = "from" }
+end
+
+test.test("a Supply withdrawal waits for settled counts, like any shortfall", function()
+    local world = errandWorld({ carry(1, 1) })
+    world.api.sides.bags["0:1"] = { itemID = 1, count = 1 }
+    world.api.sides.bags["0:2"] = { itemID = 9, count = 5 }
+    world.api.sides.bank["-1:1"] = { itemID = 9, count = 10 }
+    local rows = { supplyRow(9, 5, 10, 0) }
+    world.state.Supply = function()
+        return rows
+    end
+    world.state:SetCounts({ [1] = 1 })
+    world.places:Set("bank")
+    test.assertEqual("", buttonLabels(world), "the saved counts lag the bags: nothing withdrawn yet")
+    rows = { supplyRow(9, 5, 10, 5) }
+    world.state:SetCounts({ [1] = 1, [9] = 5 })
+    test.assertEqual("", buttonLabels(world), "settled: the bags already hold the alt's 5")
+end)
+
+test.test("stock in the bags for the Supply letters is never stashed; only the rest is", function()
+    local world = errandWorld({ { itemID = 9, mode = "limit", count = 0, action = "bank" } })
+    world.api.sides.bags["0:1"] = { itemID = 9, count = 8 }
+    world.state.Supply = function()
+        return { supplyRow(9, 5, 0, 8) }
+    end
+    world.state:SetCounts({ [9] = 8 })
+    world.places:Set("bank")
+    test.assertEqual("Stash 3*", buttonLabels(world), "5 stay for the alt's letter")
+end)
+
 test.test("a full bank says so, and the next click plans again", function()
     local world = errandWorld({ carry(1, 20) })
     world.api.sizes.bank = { [-1] = 1 }
