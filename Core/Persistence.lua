@@ -22,6 +22,8 @@ local _, addon = ...
 --                      selectedProfile (Mission Profiles: see Profiles),
 --                      ignores (list id -> itemID -> { locked }: see
 --                      Ignores),
+--                      sources and actions (itemID -> this character's
+--                      source and disposition: see CharacterRoutes),
 --                      bank (snapshot), bags (snapshot: see
 --                      CharacterSnapshot), lastSeen }
 --   exclusions     excluded locations
@@ -32,10 +34,11 @@ local _, addon = ...
 --                  deep only.
 --
 -- An item entry is { itemID, mode = "carry" | "limit", count, allowExtras,
--- anyRank }, plus an optional source and action (see RowRoutes). Older rows
--- have neither and behave as no source and Bank.
+-- anyRank }: what to carry and how many. Sources and dispositions belong to
+-- each character (CharacterRoutes), not to rows; rows before version 4
+-- carried them, and the version 4 migration moved them.
 local Persistence = {
-    SCHEMA_VERSION = 3,
+    SCHEMA_VERSION = 4,
     DEFAULT_CATEGORIES = { "Role", "Dungeon", "Raid", "Professions", "Other" },
     CATEGORY_ID_PREFIX = "cat",
     -- MIGRATIONS[n] upgrades data at version n - 1 to version n.
@@ -102,6 +105,8 @@ function Persistence.NewCharacter(displayName, class)
         profiles = { addon.Profiles.NewCustom() },
         selectedProfile = addon.Profiles.CUSTOM_ID,
         ignores = {},
+        sources = {},
+        actions = {},
         bank = {},
         bags = {},
         settings = {},
@@ -128,8 +133,8 @@ function Persistence.RepairItem(entry)
     if type(entry.anyRank) ~= "boolean" then
         entry.anyRank = false
     end
-    -- Source and action are optional; repair only drops broken ones.
-    addon.RowRoutes.Repair(entry)
+    -- Rows hold no routes since version 4: any left over go.
+    addon.CharacterRoutes.StripRow(entry)
     return entry
 end
 
@@ -309,6 +314,7 @@ local function repairCharacters(characters, lists)
             character.linkedLists = repairIdSet(character.linkedLists)
             repairProfiles(character, lists)
             character.ignores = repairIgnores(character.ignores, lists)
+            addon.CharacterRoutes.Repair(character)
             character.bank = tableOr(character.bank, {})
             character.bags = tableOr(character.bags, {})
             character.settings = tableOr(character.settings, {})
@@ -548,6 +554,59 @@ Persistence.MIGRATIONS[3] = function(database)
     end
 end
 
+-- Version 4: sources and dispositions move off list rows into per-character
+-- tables (CharacterRoutes). Every character gets the routes of the rows on
+-- the lists it uses (Universal, its own list and every list it links), with
+-- CharacterRoutes.FromLists' conflict rules; routes on lists nobody uses are
+-- dropped. Then every row loses its route fields. Safe to run again: a
+-- choice already in a character's table is never overwritten.
+Persistence.MIGRATIONS[4] = function(database)
+    local CharacterRoutes = addon.CharacterRoutes
+    local copied = CharacterRoutes.FromLists(database)
+    local key, tables
+    for key, tables in pairs(copied) do
+        local record = database.characters[key]
+        local field
+        for _, field in ipairs({ "sources", "actions" }) do
+            if type(record[field]) ~= "table" then
+                record[field] = {}
+            end
+            local itemID, choice
+            for itemID, choice in pairs(tables[field]) do
+                if record[field][itemID] == nil then
+                    record[field][itemID] = choice
+                end
+            end
+        end
+    end
+    local function strip(items)
+        if type(items) ~= "table" then
+            return
+        end
+        local _, entry
+        for _, entry in pairs(items) do
+            CharacterRoutes.StripRow(entry)
+        end
+    end
+    strip(database.universalList)
+    if type(database.lists) == "table" then
+        local _, list
+        for _, list in pairs(database.lists) do
+            if type(list) == "table" then
+                strip(list.items)
+            end
+        end
+    end
+    if type(database.characters) == "table" then
+        local _, record
+        for _, record in pairs(database.characters) do
+            if type(record) == "table" then
+                strip(record.characterList)
+            end
+        end
+    end
+end
+
 local Store = {}
 Store.__index = Store
 
@@ -586,8 +645,9 @@ end
 -- Creates or updates this character's record on login. Returns it, and
 -- whether it was just made (a brand-new character).
 -- Moves character `oldKey`'s record to `newKey` (a Forever character first
--- seen by first name, now keyed by full name), and points every list row
--- that names `oldKey` as its crafter or mail recipient at `newKey`. Does
+-- seen by first name, now keyed by full name), and points every
+-- character's Craft and Mail choices that name `oldKey` at `newKey` (the
+-- moved record carries its own sources and actions with it). Does
 -- nothing when there's no record at `oldKey`, or one at `newKey` already.
 -- Returns whether it moved.
 function Store:RekeyCharacter(oldKey, newKey)
@@ -599,28 +659,9 @@ function Store:RekeyCharacter(oldKey, newKey)
     end
     characters[newKey] = characters[oldKey]
     characters[oldKey] = nil
-    local function rekeyItems(items)
-        local index
-        for index = 1, #(items or {}) do
-            local entry = items[index]
-            if type(entry) == "table" then
-                if entry.sourceCharacter == oldKey then
-                    entry.sourceCharacter = newKey
-                end
-                if entry.actionCharacter == oldKey then
-                    entry.actionCharacter = newKey
-                end
-            end
-        end
-    end
-    rekeyItems(self.database.universalList)
-    local id, list
-    for id, list in pairs(self.database.lists) do
-        rekeyItems(list.items)
-    end
-    local key, character
-    for key, character in pairs(characters) do
-        rekeyItems(character.characterList)
+    local _, character
+    for _, character in pairs(characters) do
+        addon.CharacterRoutes.Rekey(character, oldKey, newKey)
     end
     return true
 end

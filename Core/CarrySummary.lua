@@ -27,7 +27,8 @@ end
 --           entry } },
 --           leaveBehind = { { itemID, have, max, extra, mode, source,
 --           sourceId, entry } },
--- `entry` is the deciding list's row (its source or action applies).
+-- `entry` is the deciding list's row (sources and dispositions come from
+-- the character, by item ID: CarryState:Routes).
 --           allSet, activeLists }.
 -- Leave behind holds every item over its maximum: `extra` is how many to
 -- leave, and `mode` says whether a Carry count or a Limit set the maximum.

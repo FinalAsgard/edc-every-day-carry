@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/RouteMenus.lua", "Core/Persistence.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RouteMenus.lua", "Core/Persistence.lua")
 local Persistence = addon.Persistence
 
 local function newClient(database)
@@ -166,26 +166,19 @@ test.test("damaged item entries are repaired field by field", function()
     test.assertEqual(1, items[5].count)
 end)
 
-test.test("rows from older saves load with no source and no action; set ones are kept", function()
+test.test("rows keep what and how many only; route fields left on them go", function()
     local items = Persistence.RepairItems({
         { itemID = 1, mode = "carry", count = 5, allowExtras = false, anyRank = false },
         { itemID = 2, mode = "carry", count = 1, source = "craft", sourceCharacter = "thrall",
             sourceCharacterName = "Thrall", action = "mail", actionCharacter = "aria", actionCharacterName = "Aria" },
-        { itemID = 3, mode = "carry", count = 1, source = "wishing well", action = "mail" },
     })
 
-    test.assertEqual(nil, items[1].source)
-    test.assertEqual(nil, items[1].action)
-    test.assertEqual(nil, addon.RowRoutes.Source(items[1]))
-    test.assertEqual("bank", addon.RowRoutes.Action(items[1]))
-
-    test.assertEqual("craft", items[2].source)
-    test.assertEqual("thrall", items[2].sourceCharacter)
-    test.assertEqual("mail", items[2].action)
-    test.assertEqual("Aria", items[2].actionCharacterName)
-
-    test.assertEqual(nil, items[3].source, "an unknown source goes")
-    test.assertEqual(nil, items[3].action, "Mail without a character goes")
+    test.assertEqual(5, items[1].count)
+    local field
+    for _, field in ipairs(addon.CharacterRoutes.ROW_FIELDS) do
+        test.assertEqual(nil, items[2][field], field)
+    end
+    test.assertEqual(2, items[2].itemID)
 end)
 
 test.test("every character has a bags snapshot table; a damaged one is reset", function()
@@ -289,7 +282,7 @@ test.test("version 1 data gets category ids, and lists move from names to ids", 
     local _, _, ready = initialize(database)
 
     test.assertTrue(ready)
-    test.assertEqual(3, database.schemaVersion)
+    test.assertEqual(Persistence.SCHEMA_VERSION, database.schemaVersion)
     test.assertEqual("cat1=Role,cat2=Raid,cat3=Fishing", categoryText(database))
     test.assertEqual("cat1", database.lists.list1.categoryId)
     test.assertEqual("cat2", database.lists.list2.categoryId)
@@ -435,7 +428,7 @@ test.test("version 2 data: each base list becomes the character list, unchanged,
     local _, _, ready = initialize(database)
 
     test.assertTrue(ready)
-    test.assertEqual(3, database.schemaVersion)
+    test.assertEqual(Persistence.SCHEMA_VERSION, database.schemaVersion)
     local moved = database.characters.aria.characterList
     test.assertEqual(2, #moved)
     test.assertEqual(7, moved[1].itemID)

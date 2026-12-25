@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/RouteMenus.lua", "Core/Persistence.lua", "Core/Library.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RouteMenus.lua", "Core/Persistence.lua", "Core/Library.lua")
 
 local function newLibrary(keys)
     local database = addon.Persistence.NewDatabase()
@@ -226,26 +226,28 @@ test.test("two lists may share a name and are told apart by their users", functi
     test.assertEqual("Bryn", table.concat(library:UsedBy(second), ","))
 end)
 
-test.test("make a copy carries sources and actions; changing them on the copy leaves the original", function()
+test.test("make a copy copies items, counts and flags only, never sources or dispositions", function()
     local library, database = newLibrary({ "aria", "bryn" })
     local original = library:CreateList("Molten Core", "bryn", "cat3")
-    table.insert(database.lists[original].items, { itemID = 100, mode = "carry", count = 5,
-        source = "craft", sourceCharacter = "bryn", sourceCharacterName = "Bryn",
-        action = "mail", actionCharacter = "aria", actionCharacterName = "Aria" })
+    table.insert(database.lists[original].items, { itemID = 100, mode = "carry", count = 5, allowExtras = true,
+        anyRank = true, source = "craft", sourceCharacter = "bryn", action = "mail", actionCharacter = "aria",
+        note = "stray" })
+    database.characters.bryn.sources = { [100] = { kind = "ah" } }
 
     local copy = library:CopyList(original, "aria")
     local row = database.lists[copy].items[1]
-    test.assertEqual("craft", row.source)
-    test.assertEqual("bryn", row.sourceCharacter)
-    test.assertEqual("mail", row.action)
-    test.assertEqual("aria", row.actionCharacter)
-
-    addon.RowRoutes.SetSource(row, "vendor")
-    addon.RowRoutes.SetAction(row, "destroy")
-    local kept = database.lists[original].items[1]
-    test.assertEqual("craft", kept.source)
-    test.assertEqual("bryn", kept.sourceCharacter)
-    test.assertEqual("mail", kept.action)
+    test.assertEqual(100, row.itemID)
+    test.assertEqual("carry", row.mode)
+    test.assertEqual(5, row.count)
+    test.assertTrue(row.allowExtras)
+    test.assertTrue(row.anyRank)
+    test.assertEqual(nil, row.source)
+    test.assertEqual(nil, row.action)
+    test.assertEqual(nil, row.note, "nothing else is copied")
+    test.assertEqual(nil, database.characters.aria.sources[100], "Aria's sources are untouched")
+    test.assertEqual("ah", database.characters.bryn.sources[100].kind)
+    row.count = 9
+    test.assertEqual(5, database.lists[original].items[1].count, "the copy is its own")
 end)
 
 test.test("usedBy can leave out one character, to name the others sharing a list", function()

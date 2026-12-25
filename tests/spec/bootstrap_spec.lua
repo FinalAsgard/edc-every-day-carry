@@ -8,7 +8,7 @@ local MANIFEST_FILES = {
     "Core/CharacterKey.lua",
     "Core/Profiles.lua",
     "Core/Ignores.lua",
-    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
+    "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua",
     "Core/Lifecycle.lua",
     "Core/LibraryCheck.lua",
@@ -257,7 +257,7 @@ local function registerBootstrapTest(variant)
         fire(world, "PLAYER_LOGIN")
 
         local database = world.environment[variant.savedVariables]
-        test.assertEqual(3, database.schemaVersion)
+        test.assertEqual(4, database.schemaVersion)
         test.assertEqual(expectedKey, addon.characterKey)
         local character = database.characters[expectedKey]
         test.assertEqual(variant.client == "Forever" and "Aria Stormwind" or "Thrall-Area52", character.displayName)
@@ -314,7 +314,9 @@ test.test("Forever: a first-name save moves to the full name, and a namesake sta
     test.assertEqual(100, characters["aria box"].characterList[1].itemID, "with its lists")
     test.assertEqual("Aria", characters["aria box"].displayName)
     test.assertEqual("Aria Box", characters["aria box"].fullName)
-    test.assertEqual("aria box", characters.brin.characterList[1].actionCharacter, "Brin's Mail to follows it")
+    test.assertEqual("aria box", characters.brin.actions[200].character,
+        "Brin's Mail to moved to Brin's dispositions (v4) and follows the rename")
+    test.assertEqual(nil, characters.brin.characterList[1].action, "the row holds no route")
 
     local lark = newWorld("EveryDayCarry_Camelot.toc", "EveryDayCarry", 1)
     lark.environment.EveryDayCarryDB = world.environment.EveryDayCarryDB
@@ -358,7 +360,7 @@ test.test("a missing library is reported once and saved data still starts", func
     test.assertContains(world.messages[1], "[EDC]")
     test.assertContains(world.messages[1], "Missing libraries: LibDataBroker-1.1, LibDBIcon-1.0.")
     test.assertContains(world.messages[1], "tools/Fetch-Libraries.ps1")
-    test.assertEqual(3, world.environment.EveryDayCarryDB.schemaVersion)
+    test.assertEqual(4, world.environment.EveryDayCarryDB.schemaVersion)
 end)
 
 test.test("without LibStub every library is reported missing, without errors", function()

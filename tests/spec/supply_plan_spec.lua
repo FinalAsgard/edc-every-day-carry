@@ -2,7 +2,7 @@ local test = require("tests.test_helper")
 local FakeFrames = require("tests.fake_frames")
 
 local addon = test.newAddon(
-    "Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/RouteMenus.lua", "Core/Persistence.lua",
+    "Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RouteMenus.lua", "Core/Persistence.lua",
     "Core/SettingsModel.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
     "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
     "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/SupplyPlan.lua",
@@ -11,15 +11,30 @@ local addon = test.newAddon(
 local SupplyPlan = addon.SupplyPlan
 local DAY = 86400
 
+-- A row, and the source its character picks for the item (moved onto the
+-- record by `routed`: sources belong to the character, not the row).
 local function carry(itemID, count, source, sourceKey)
     return { itemID = itemID, mode = "carry", count = count, allowExtras = false, anyRank = false,
-        source = source, sourceCharacter = sourceKey }
+        pick = source ~= nil and { source, sourceKey } or nil }
+end
+
+local function routed(record)
+    local index
+    for index = 1, #record.characterList do
+        local entry = record.characterList[index]
+        if entry.pick ~= nil then
+            addon.CharacterRoutes.SetSource(record, entry.itemID, entry.pick[1], entry.pick[2])
+            entry.pick = nil
+        end
+    end
+    return record
 end
 
 -- A saved character with bags (and optionally bank) seen at `seenAt`.
 local function alt(key, name, list, bags, bank, seenAt)
     local record = addon.Persistence.NewCharacter(name)
     record.characterList = list
+    routed(record)
     if seenAt ~= nil then
         record.bags = { seenAt = seenAt, counts = bags or {} }
     end
@@ -92,6 +107,7 @@ local function supplyWorld(druidBags)
     database.characters.aria = addon.Persistence.NewCharacter("Aria")
     database.characters.druid = addon.Persistence.NewCharacter("Druid")
     database.characters.druid.characterList = { carry(1, 6, "craft", "aria") }
+    routed(database.characters.druid)
     if druidBags ~= nil then
         database.characters.druid.bags = { seenAt = 100, counts = druidBags }
     end
@@ -202,6 +218,7 @@ test.test("the Kit | Supply switch has its own row, and a long Supply list scrol
     for index = 2, 30 do
         table.insert(list, carry(index, 1, "craft", "aria"))
     end
+    routed(database.characters.druid)
     local view = kitCheck(state)
     test.assertEqual(addon.KitCheck.SUPPLY_SWITCH_ROW, view.switchHeight)
     test.assertEqual(addon.KitCheck.CHIPS_HEIGHT + addon.KitCheck.SUPPLY_SWITCH_ROW, view:HeaderHeight())

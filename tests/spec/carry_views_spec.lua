@@ -5,7 +5,7 @@ local addon = test.newAddon(
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
-    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
+    "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RouteMenus.lua",
     "Core/ListEditing.lua",
     "Core/DropResolution.lua",
     "Core/EditableList.lua",
@@ -1041,8 +1041,15 @@ end)
 
 test.test("own bank first: when the bank covers the shortfall the row shows the bank, not the source", function()
     local covered, short = carry(100, 20), carry(200, 5)
-    covered.source, short.source = "vendor", "vendor"
     local world = newWorld({ covered, short })
+    -- Sources belong to the character's record.
+    local record = { displayName = "Aria", linkedLists = {}, ignores = {},
+        profiles = { { id = "custom", name = "Custom", lists = {} } }, selectedProfile = "custom" }
+    world.state.Character = function()
+        return record
+    end
+    world.state:SetSource(100, "vendor")
+    world.state:SetSource(200, "vendor")
     world.window:Show()
     local function routeOf(name)
         local index

@@ -3,8 +3,8 @@ local _, addon = ...
 -- Supply: what this character crafts that other characters need, from
 -- everyone's last saved lists, profiles, ignores, bags and banks.
 --
--- An alt needs an item from this character when the row that decides
--- their minimum (minEntry) is sourced "Craft" on this character. Their
+-- An alt needs an item from this character when the alt's own source for
+-- it (CharacterRoutes, on the alt's record) is Craft on this character. Their
 -- need = their shortfall (minimum less their bags) less their own bank, at
 -- least 0. An alt not seen since bag snapshots began counts zero.
 --
@@ -43,7 +43,7 @@ function SupplyPlan.Build(options)
             local requirements = options.requirementsFor(character.key, record) or {}
             local itemID, requirement
             for itemID, requirement in pairs(requirements) do
-                local source, sourceKey = addon.RowRoutes.Source(requirement.minEntry or {})
+                local source, sourceKey = addon.CharacterRoutes.Source(record, itemID)
                 if source == "craft" and sourceKey == options.currentKey and (requirement.min or 0) > 0 then
                     local bank, bags = addon.CharacterSnapshot.Stock(record, itemID)
                     local need = math.max(0, requirement.min - bags - bank)

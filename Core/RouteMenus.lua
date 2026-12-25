@@ -36,11 +36,22 @@ function RouteMenus.Characters(characters, selfLabel, checkedKey, choose, first)
     return actions
 end
 
--- None, Vendor, AH, Gather and "Craft on ›", the row's current one checked.
--- characters: RowRoutes.PickerCharacters' list. set(kind, key, name)
--- changes the row (kind nil clears it).
-function RouteMenus.Source(entry, characters, set)
-    local current, currentKey = RowRoutes.Source(entry)
+-- The kind and key of a character's current choice (CharacterRoutes'
+-- { kind, character } shape), or nil.
+local function choice(current)
+    if type(current) ~= "table" then
+        return nil
+    end
+    return current.kind, current.character
+end
+
+-- None, Vendor, AH, Gather and "Craft on ›", the character's current
+-- source (`current`: { kind, character } or nil) checked. characters:
+-- RowRoutes.PickerCharacters' list. set(kind, key, name) changes this
+-- character's source (kind nil clears it).
+function RouteMenus.Source(current, characters, set)
+    local currentKey
+    current, currentKey = choice(current)
     local actions = {
         { "None", function()
             set(nil)
@@ -67,9 +78,12 @@ function RouteMenus.Source(entry, characters, set)
 end
 
 -- Bank (also what no action means), "Mail to ›", Vendor, AH, Craft and
--- Destroy, the row's current one checked.
-function RouteMenus.Action(entry, characters, set)
-    local current, currentKey = RowRoutes.Action(entry)
+-- Destroy, the character's current disposition (`current`: { kind,
+-- character }, or nil for Bank) checked.
+function RouteMenus.Action(current, characters, set)
+    local currentKey
+    current, currentKey = choice(current)
+    current = current or RowRoutes.DEFAULT_ACTION
     local actions = {}
     local index
     for index = 1, #RowRoutes.ACTIONS do

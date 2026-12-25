@@ -48,7 +48,7 @@ test.test("Forever: a second value that's the realm, or missing, gives no full n
     test.assertEqual("Aria Box", whole:GetPlayerFullName(FOREVER), "a name that's already whole stays")
 end)
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/RouteMenus.lua",
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua", "Core/Library.lua")
 
 test.test("logging in saves the full name and keeps it when the client can't say", function()
@@ -93,7 +93,7 @@ test.test("mail goes to the full name; the first name shows unless two character
     test.assertEqual("Aria Box,Aria Lark,Brin", table.concat(names, ","))
 end)
 
-test.test("rekeying moves the record and every row naming it, never over another record", function()
+test.test("rekeying moves the record and every Craft and Mail choice naming it, never over another record", function()
     local saved = { database = nil }
     function saved:GetAccountDatabase()
         return self.database
@@ -107,21 +107,18 @@ test.test("rekeying moves the record and every row naming it, never over another
     local data = store:GetDatabase()
     local aria = store:RecordCharacter("aria", "Aria", "MAGE", 1)
     local brin = store:RecordCharacter("brin", "Brin", "MAGE", 1)
-    table.insert(brin.characterList, { itemID = 1, mode = "carry", count = 1, source = "craft",
-        sourceCharacter = "aria" })
-    table.insert(data.universalList, { itemID = 2, mode = "limit", count = 0, action = "mail",
-        actionCharacter = "aria" })
-    data.lists.l1 = { name = "Raid", items = { { itemID = 3, mode = "limit", count = 0, action = "mail",
-        actionCharacter = "aria" }, { itemID = 4, mode = "limit", count = 0, action = "mail",
-        actionCharacter = "brin" } } }
+    addon.CharacterRoutes.SetSource(brin, 1, "craft", "aria", "Aria")
+    addon.CharacterRoutes.SetAction(brin, 2, "mail", "aria", "Aria")
+    addon.CharacterRoutes.SetAction(brin, 4, "mail", "brin", "Brin")
+    addon.CharacterRoutes.SetSource(aria, 3, "craft", "aria", "Aria")
 
     test.assertTrue(store:RekeyCharacter("aria", "aria box"))
     test.assertEqual(aria, data.characters["aria box"])
     test.assertEqual(nil, data.characters.aria)
-    test.assertEqual("aria box", brin.characterList[1].sourceCharacter)
-    test.assertEqual("aria box", data.universalList[1].actionCharacter)
-    test.assertEqual("aria box", data.lists.l1.items[1].actionCharacter)
-    test.assertEqual("brin", data.lists.l1.items[2].actionCharacter, "others stay")
+    test.assertEqual("aria box", brin.sources[1].character)
+    test.assertEqual("aria box", brin.actions[2].character)
+    test.assertEqual("aria box", aria.sources[3].character, "the moved record's own Craft (self) follows")
+    test.assertEqual("brin", brin.actions[4].character, "others stay")
 
     store:RecordCharacter("aria", "Aria", "MAGE", 2)
     test.assertFalse(store:RekeyCharacter("aria", "aria box"), "never over a record already there")

@@ -1087,7 +1087,7 @@ KitCheck.MAX_HEIGHT = 8 * (KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP)
 -- character.
 function View:RouteLabel(section, item, covered)
     local RowRoutes = addon.RowRoutes
-    local routes = self.state:Routes(item.entry)
+    local routes = self.state:Routes(item.itemID)
     if section == "leave" then
         if routes.actionForgotten then
             return "Bank · " .. tostring(routes.actionName) .. " " .. RowRoutes.FORGOTTEN, true
@@ -1147,7 +1147,7 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
         table.insert(prepared, entry)
     end
     local groups = RowRoutes.Groups(prepared, function(entry)
-        local routes = self.state:Routes(entry.item.entry)
+        local routes = self.state:Routes(entry.item.itemID)
         if section == "need" then
             return RowRoutes.NeedGroup(routes, entry.covered)
         end
@@ -1344,8 +1344,8 @@ end
 
 -- The row menu, on the row's deciding list: "Set Source Location ›"
 -- (Still need) or "Set Disposition ›" (Leave behind), then "Ignore on this
--- character". The submenus are the editor's; changes apply at once, and on
--- a shared list for every character using it.
+-- character". The submenus are the editor's; changes apply at once, to this
+-- character's source or disposition for the item.
 function View:RowMenuActions(row)
     local actions = {}
     local listId, itemID = row.sourceId, row.itemID
@@ -1354,15 +1354,17 @@ function View:RowMenuActions(row)
         local _, _, characters = self.state:RouteCharacters()
         if row.section == "need" then
             table.insert(actions, { addon.RowRoutes.SOURCE_MENU .. " ›", nil, submenu = function()
-                return addon.RouteMenus.Source(row.entry, characters, function(kind, key, name)
-                    editor:SetSource(itemID, kind, key, name)
-                end)
+                return addon.RouteMenus.Source(self.state:SourceChoice(itemID), characters,
+                    function(kind, key, name)
+                        self.state:SetSource(itemID, kind, key, name)
+                    end)
             end })
         else
             table.insert(actions, { addon.RowRoutes.DISPOSITION_MENU .. " ›", nil, submenu = function()
-                return addon.RouteMenus.Action(row.entry, characters, function(kind, key, name)
-                    editor:SetAction(itemID, kind, key, name)
-                end)
+                return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters,
+                    function(kind, key, name)
+                        self.state:SetAction(itemID, kind, key, name)
+                    end)
             end })
         end
     end

@@ -16,8 +16,8 @@ local _, addon = ...
 --
 -- Clicking a row opens the list read-only: ‹ back, its name, category, item
 -- count and users, Use list / Make a copy, and every row with its rule
--- (Carry 5, At most 3, Never) and its source and action tag. Nothing on it
--- can be edited.
+-- (Carry 5, At most 3, Never). Lists hold no sources or dispositions (they
+-- belong to each character), so it shows none. Nothing on it can be edited.
 local Theme = addon.Theme
 
 local LibraryBrowser = {
@@ -243,12 +243,6 @@ function View:ItemRow(index)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
-    -- The same dim source and action tag as the editor, after the name.
-    row.routes = Theme.Text(row, "", "regular", 11, "label")
-    row.routes:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
-    row.routes:SetJustifyH("LEFT")
-    row.routes:SetWordWrap(false)
-    row.routes:Hide()
     row.rule = Theme.Text(row, "", "regular", 12, "label")
     row.rule:SetPoint("RIGHT", row, "RIGHT", -8, 0)
     row.rule:SetJustifyH("RIGHT")
@@ -321,7 +315,6 @@ function View:RefreshViewer()
             end
         end
     end
-    local routeKey, routeNames = self.state:RouteCharacters()
     local y = 0
     for index = 1, #entries do
         local entry = entries[index]
@@ -333,25 +326,9 @@ function View:RefreshViewer()
         row.itemID = entry.itemID
         row.icon:SetTexture(icon)
         row.name:SetText(name)
-        local routeTag, forgotten = addon.RowRoutes.Tag(entry, routeKey, routeNames)
-        local routeWidth = 0
-        if routeTag ~= nil then
-            row.routes:SetText(routeTag)
-            row.routes:SetTextColor(Theme.Color(forgotten and "faint" or "label"))
-            row.routes:Show()
-            -- "Source: … · Disposition: …" can run long: it stops short of
-            -- the name's minimum room, cut off.
-            local measured = row.routes:GetStringWidth()
-            measured = math.min(type(measured) == "number" and measured or 0, LibraryBrowser.NAME_WIDTH - 120)
-            row.routes:SetWidth(measured + 2)
-            routeWidth = measured + 8
-        else
-            row.routes:SetText("")
-            row.routes:Hide()
-        end
-        -- The name is as wide as its text, so the tag follows it, and leaves
-        -- room for the rule at the right.
-        local nameLimit = math.max(120, LibraryBrowser.NAME_WIDTH - routeWidth)
+        -- The name is as wide as its text, and leaves room for the rule at
+        -- the right.
+        local nameLimit = LibraryBrowser.NAME_WIDTH
         local width = row.name:GetStringWidth()
         row.name:SetWidth(math.min(type(width) == "number" and width + 2 or nameLimit, nameLimit))
         row.rule:SetText(LibraryBrowser.RuleText(entry))

@@ -4,7 +4,7 @@ local FakeFrames = require("tests.fake_frames")
 local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
-    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
+    "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RouteMenus.lua",
     "Core/SettingsModel.lua",
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
@@ -388,6 +388,24 @@ local function errandWorld(base, saved)
     local state = addon.CarryState.Create({ base = base, nameOf = function(itemID)
         return "Thing " .. itemID
     end })
+    -- Sources and dispositions belong to the character: the rows' picks
+    -- move onto its record.
+    local record = { displayName = "Aria", linkedLists = {}, ignores = {},
+        profiles = { { id = "custom", name = "Custom", lists = {} } }, selectedProfile = "custom" }
+    state.Character = function()
+        return record
+    end
+    local index
+    for index = 1, #(base or {}) do
+        local row = base[index]
+        if row.source ~= nil then
+            addon.CharacterRoutes.SetSource(record, row.itemID, row.source)
+        end
+        if row.action ~= nil then
+            addon.CharacterRoutes.SetAction(record, row.itemID, row.action)
+        end
+        addon.CharacterRoutes.StripRow(row)
+    end
     local api = fakeApi()
     local places = { listeners = {} }
     function places:Place()

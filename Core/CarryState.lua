@@ -21,6 +21,14 @@ addon.CarryState = CarryState
 local State = {}
 State.__index = State
 
+-- Redraws after an edit that worked; passes its result on.
+local function changedIf(state, ok, reason)
+    if ok ~= nil then
+        state:Changed()
+    end
+    return ok, reason
+end
+
 -- options:
 --   base          the character's saved character list (an item-entry
 --                 array, edited in place so it saves with the character)
@@ -547,10 +555,43 @@ function State:EditorFor(listId)
     return self:ListEditor(listId)
 end
 
--- What a Kit check row's deciding entry means here (RowRoutes.Resolve).
-function State:Routes(entry)
+-- What this character's source and disposition for itemID mean here
+-- (CharacterRoutes.Resolve).
+function State:Routes(itemID)
     local key, names = self:RouteCharacters()
-    return addon.RowRoutes.Resolve(entry, key, names)
+    return addon.CharacterRoutes.Resolve(self:Character(), itemID, key, names)
+end
+
+-- This character's stored choice for itemID ({ kind, character,
+-- characterName }), or nil: what the Source and Disposition menus check.
+function State:SourceChoice(itemID)
+    local record = self:Character()
+    return record ~= nil and type(record.sources) == "table" and record.sources[itemID] or nil
+end
+
+function State:ActionChoice(itemID)
+    local record = self:Character()
+    return record ~= nil and type(record.actions) == "table" and record.actions[itemID] or nil
+end
+
+-- Sets this character's source for itemID on every list that carries it
+-- (CharacterRoutes.SetSource: kind nil clears it). Returns true, or nil and
+-- why.
+function State:SetSource(itemID, kind, key, name)
+    local record = self:Character()
+    if record == nil then
+        return nil, "no character"
+    end
+    return changedIf(self, addon.CharacterRoutes.SetSource(record, itemID, kind, key, name))
+end
+
+-- Sets this character's disposition for itemID (kind nil: back to Bank).
+function State:SetAction(itemID, kind, key, name)
+    local record = self:Character()
+    if record == nil then
+        return nil, "no character"
+    end
+    return changedIf(self, addon.CharacterRoutes.SetAction(record, itemID, kind, key, name))
 end
 
 -- What character `key` has of `itemID` from its last snapshots: bank
@@ -570,7 +611,7 @@ function State:Jobs(bankCount)
     local index
     for index = 1, #summary.leaveBehind do
         local item = summary.leaveBehind[index]
-        local routes = self:Routes(item.entry)
+        local routes = self:Routes(item.itemID)
         table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra, action = routes.action,
             recipient = routes.action == "mail" and routes.actionCharacter or nil,
             recipientName = routes.action == "mail" and routes.actionName or nil })
@@ -580,7 +621,7 @@ function State:Jobs(bankCount)
         table.insert(jobs.stillNeed, {
             itemID = item.itemID,
             shortfall = item.need - (item.have or 0),
-            source = self:Routes(item.entry).source,
+            source = self:Routes(item.itemID).source,
             inBank = bankCount ~= nil and bankCount(item.itemID) or 0,
         })
     end
@@ -629,8 +670,8 @@ end
 
 -- The items whose extras pulse at `place` (PlaceJobs.PulseItems).
 function State:PulseItems(place)
-    return addon.PlaceJobs.PulseItems(place, self:Requirements(), function(entry)
-        return self:Routes(entry).action
+    return addon.PlaceJobs.PulseItems(place, self:Requirements(), function(itemID)
+        return self:Routes(itemID).action
     end)
 end
 
@@ -676,13 +717,6 @@ function State:CopyInstead(id)
     check(copyId)
     self:Changed()
     return copyId
-end
-
-local function changedIf(state, ok, reason)
-    if ok ~= nil then
-        state:Changed()
-    end
-    return ok, reason
 end
 
 function State:AddCategory(name)
