@@ -768,8 +768,39 @@ function State:Supply(now)
     return rows
 end
 
+-- Another character's requirements as its own Kit check sees them: its
+-- lists' requirements with its own Craft (self) reagents added
+-- (DerivedNeeds.Build and Apply), from its saved sources, recipe cache,
+-- recipe ignores and bag and bank snapshots. Only its own kit derives (not
+-- what it crafts for others), so derived needs stay one level deep. With no
+-- recipe cache nothing derives.
+local function altRequirements(key, record, requirements, names, nameOf)
+    local derivation = addon.DerivedNeeds.Build({
+        requirements = requirements,
+        isCraftSelf = function(itemID)
+            return addon.CharacterRoutes.Resolve(record, itemID, key, names).source == "craft"
+        end,
+        stock = function(itemID)
+            local bank, bags = addon.CharacterSnapshot.Stock(record, itemID)
+            return bank + bags
+        end,
+        carried = function(itemID)
+            return addon.CharacterSnapshot.Count(record.bags, itemID)
+        end,
+        recipe = function(itemID)
+            return addon.RecipeBook.Lookup(record.recipes, itemID)
+        end,
+        ignored = function(itemID)
+            return Ignores.IsIgnored(record, Ignores.RECIPES, itemID)
+        end,
+    })
+    return addon.DerivedNeeds.Apply(requirements, derivation.derived, nameOf)
+end
+
 -- The plain Supply rows (SupplyPlan.Build), measured against this
--- character's own kit without the alts' crafts. `requirements` (optional):
+-- character's own kit without the alts' crafts. Each alt's requirements
+-- include its own derived reagents, so a reagent it gets From (or Craft on)
+-- this character is supplied like any list item. `requirements` (optional):
 -- the lists' requirements, when the caller has them.
 function State:SupplyRows(now, requirements)
     if self.library == nil or self.characterKey == nil then
@@ -789,18 +820,19 @@ function State:SupplyRows(now, requirements)
         own = self:OwnRequirements()
     end
     local record = self:Character()
+    local _, names = self:RouteCharacters()
     return addon.SupplyPlan.Build({
         currentKey = self.characterKey,
         characters = characters,
         requirementsFor = function(key, altRecord)
-            return (ActiveRequirements.Build({
+            return altRequirements(key, altRecord, (ActiveRequirements.Build({
                 universal = self.universal,
                 character = altRecord.characterList or {},
                 characterName = altRecord.displayName,
                 library = self.library,
                 characterKey = key,
                 record = altRecord,
-            }))
+            })), names, self.nameOf)
         end,
         ownNeed = function(itemID)
             return own[itemID] ~= nil and own[itemID].min or 0

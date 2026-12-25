@@ -360,3 +360,163 @@ test.test("a recipe EDC can't read says why on the Supply row and derives nothin
         .. "Open the profession window that crafts this item", addon.SupplyPlan.Line(rows[1], names))
     test.assertEqual(0, world.state:Requirements()[RAW].min)
 end)
+
+-- An alt's derived reagents in this character's Supply: Druid crafts Heavy
+-- Linen Bandages itself, and gets the Linen Cloth its recipe derives From
+-- Banker (the maintainer's bandage example, issue #104 / PR #114).
+local BANDAGE, LINEN, THREAD = 60, 70, 80
+NAMES[BANDAGE], NAMES[LINEN], NAMES[THREAD] = "Heavy Linen Bandage", "Linen Cloth", "Coarse Thread"
+
+local function bankerWorld(options)
+    options = options or {}
+    local database = addon.Persistence.NewDatabase()
+    local banker = addon.Persistence.NewCharacter("Banker")
+    banker.characterList = options.base or { carry(FLOUR, 1) }
+    database.characters.banker = banker
+    database.universalList = {}
+    local druid = addon.Persistence.NewCharacter("Druid")
+    druid.characterList = { carry(BANDAGE, options.bandages or 10) }
+    druid.bags = { seenAt = options.seenAt or 100, counts = options.druidBags or {} }
+    if options.druidBank ~= nil then
+        addon.BankSnapshot.Record(druid.bank, options.druidBank, 100)
+    end
+    if options.recipes ~= false then
+        addon.RecipeBook.Record(druid.recipes, { key = "129", name = "First Aid", recipes = {
+            { itemID = BANDAGE, recipeID = 7, minYield = 1,
+                reagents = { { itemIDs = { LINEN }, count = 2 }, { itemIDs = { THREAD }, count = 1 } } },
+        } }, 1)
+    end
+    addon.CharacterRoutes.SetSource(druid, BANDAGE, "craft", "druid", "Druid", "druid")
+    addon.CharacterRoutes.SetSource(druid, LINEN, "from", "banker", "Banker", "druid")
+    addon.CharacterRoutes.SetSource(druid, THREAD, "vendor")
+    database.characters.druid = druid
+    local library = addon.Library.Create(database)
+    local world = { database = database, record = banker, druid = druid }
+    world.state = addon.CarryState.Create({
+        base = banker.characterList,
+        universal = database.universalList,
+        characterName = "Banker",
+        nameOf = function(itemID)
+            return NAMES[itemID] or ("Thing " .. itemID)
+        end,
+        library = library,
+        characterKey = "banker",
+    })
+    world.druidState = addon.CarryState.Create({
+        base = druid.characterList,
+        universal = database.universalList,
+        characterName = "Druid",
+        nameOf = world.state.nameOf,
+        library = library,
+        characterKey = "druid",
+        recipeContext = function()
+            return { { key = "129", name = "First Aid" } }, true
+        end,
+    })
+    return world
+end
+
+local function supplyRow(rows, itemID)
+    local index
+    for index = 1, #rows do
+        if rows[index].itemID == itemID then
+            return rows[index]
+        end
+    end
+end
+
+test.test("walk-through: an alt's derived Linen Cloth From Banker reaches Banker's Supply, mailbox and bank", function()
+    local world = bankerWorld({ druidBags = { [BANDAGE] = 2, [LINEN] = 4 }, druidBank = { [BANDAGE] = 1 } })
+    addon.BankSnapshot.Record(world.record.bank, { [LINEN] = 20 }, 100)
+    world.state:SetCounts({ [FLOUR] = 1, [LINEN] = 3 })
+    world.druidState:SetCounts({ [BANDAGE] = 2, [LINEN] = 4 })
+
+    -- 1. The Druid's own Kit check: 10 - (2 bags + 1 bank) = 7 crafts x 2 = 14
+    -- Linen Cloth, 4 carried, so 10 still from Banker.
+    local druidRow = needRow(world.druidState:Summary(), LINEN)
+    test.assertEqual(14, druidRow.need)
+    test.assertEqual(4, druidRow.have)
+    test.assertEqual("from", world.druidState:Routes(LINEN).source)
+
+    -- 2. Banker's Supply lists it, with the Druid's 10.
+    local rows = world.state:Supply(200)
+    local linen = supplyRow(rows, LINEN)
+    test.assertTrue(linen ~= nil, "the derived reagent is supplied")
+    test.assertEqual(10, linen.need, "matches the Druid's Kit check: 14 less 4 carried")
+    test.assertEqual("from", linen.kind)
+    test.assertEqual(0, linen.craft, "From adds no Craft count")
+    test.assertEqual("Druid", linen.alts[1].name)
+    test.assertEqual(10, linen.alts[1].need)
+    test.assertEqual(nil, supplyRow(rows, BANDAGE), "the Druid crafts the bandages itself")
+    test.assertEqual(nil, supplyRow(rows, THREAD), "Coarse Thread is the Druid's Vendor")
+
+    -- 3. The mailbox: Attach for Druid with the 3 in Banker's bags.
+    local sends = addon.SupplyPlan.Sends(rows)
+    test.assertEqual(1, #sends)
+    test.assertEqual("druid", sends[1].recipient)
+    test.assertEqual("Druid", sends[1].name)
+    test.assertEqual(LINEN, sends[1].items[1].itemID)
+    test.assertEqual(3, sends[1].items[1].count)
+
+    -- 4. The bank's Take brings the other 7.
+    local withdrawals = addon.SupplyPlan.Withdrawals(rows)
+    test.assertEqual(1, #withdrawals)
+    test.assertEqual(LINEN, withdrawals[1].itemID)
+    test.assertEqual(7, withdrawals[1].count)
+
+    -- 5. Only the alt needs it: Banker's own kit isn't short and doesn't glow.
+    local summary = world.state:Summary()
+    test.assertEqual(0, summary.short)
+    test.assertEqual(nil, needRow(summary, LINEN), "no Linen Cloth row on Banker's own Kit check")
+    test.assertTrue(summary.allSet, "nothing to open the Kit check for")
+end)
+
+test.test("an alt's derived reagent need is gone once the alt has crafted its kit", function()
+    local world = bankerWorld({ druidBags = { [BANDAGE] = 10 } })
+    world.state:SetCounts({ [FLOUR] = 1 })
+    test.assertEqual(nil, supplyRow(world.state:Supply(200), LINEN))
+end)
+
+test.test("an alt with no recipe cache adds no derived reagents to Supply and doesn't error", function()
+    local world = bankerWorld({ recipes = false })
+    world.druid.recipes = nil
+    world.state:SetCounts({ [FLOUR] = 1 })
+    local rows = world.state:Supply(200)
+    test.assertEqual(0, #rows)
+    test.assertEqual(0, #addon.SupplyPlan.Sends(rows))
+    test.assertEqual(0, #addon.SupplyPlan.Withdrawals(rows))
+end)
+
+test.test("an alt's derived reagent ignored on its Recipes never reaches Supply", function()
+    local world = bankerWorld()
+    addon.Ignores.Ignore(world.druid, addon.Ignores.RECIPES, LINEN, 0)
+    world.state:SetCounts({ [FLOUR] = 1 })
+    test.assertEqual(nil, supplyRow(world.state:Supply(200), LINEN))
+end)
+
+test.test("a stale alt's derived reagent row is dimmed like any From row, and an unseen alt counts zero", function()
+    local world = bankerWorld({ seenAt = 100 })
+    world.state:SetCounts({ [FLOUR] = 1 })
+    local linen = supplyRow(world.state:Supply(100 + 2 * 86400), LINEN)
+    test.assertEqual(20, linen.need, "10 bandages x 2, from the last saved bags")
+    test.assertTrue(linen.alts[1].stale)
+    test.assertEqual("Druid 20 (Seen 2 days ago)", addon.SupplyPlan.AltText(linen.alts[1], 100 + 2 * 86400))
+
+    world.druid.bags = {}
+    test.assertEqual(0, #world.state:Supply(200), "no bag snapshot: like the existing From rows")
+end)
+
+test.test("an alt's derived reagents stay one level deep", function()
+    local world = bankerWorld()
+    -- Linen Cloth would be craftable from Wool by the Druid, but it's a derived
+    -- reagent (From Banker), so nothing below it derives.
+    local WOOL = 90
+    addon.RecipeBook.Record(world.druid.recipes, { key = "197", name = "Tailoring", recipes = {
+        { itemID = LINEN, recipeID = 8, minYield = 1, reagents = { { itemIDs = { WOOL }, count = 1 } } },
+    } }, 1)
+    addon.CharacterRoutes.SetSource(world.druid, WOOL, "from", "banker", "Banker", "druid")
+    world.state:SetCounts({ [FLOUR] = 1 })
+    local rows = world.state:Supply(200)
+    test.assertEqual(20, supplyRow(rows, LINEN).need)
+    test.assertEqual(nil, supplyRow(rows, WOOL))
+end)
