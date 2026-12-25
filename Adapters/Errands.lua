@@ -156,9 +156,16 @@ function Controller:Plan(first)
             money = self.api:Money(),
         })
     end
+    local withdrawals
+    if place == "bank" and self.state.Supply ~= nil then
+        -- Items the alts' Supply letters need beyond the bags, so the
+        -- mailbox has them to attach.
+        withdrawals = addon.SupplyPlan.Withdrawals(self.state:Supply())
+    end
     return ErrandPlan.Bank({
         extras = extras,
         shortfalls = shortfalls,
+        withdrawals = withdrawals,
         bagSlots = bagSlots,
         bankSlots = self.api:Slots("bank"),
     })

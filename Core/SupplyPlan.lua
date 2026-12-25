@@ -4,12 +4,14 @@ local _, addon = ...
 -- everyone's last saved lists, profiles, ignores, bags and banks.
 --
 -- An alt needs an item from this character when the alt's own source for
--- it (CharacterRoutes, on the alt's record) is Craft on this character. Their
--- need = their shortfall (minimum less their bags) less their own bank, at
--- least 0. An alt not seen since bag snapshots began counts zero.
+-- it (CharacterRoutes, on the alt's record) is Craft on this character or
+-- From this character. Their need = their shortfall (minimum less their
+-- bags) less their own bank, at least 0. An alt not seen since bag snapshots began counts zero.
 --
 -- Spare = this character's bank + bags − their own kit's need for the
--- item (at least 0). Craft = the alts' total need − spare, at least 0.
+-- item (at least 0). Craft = the alts' total need − spare, at least 0,
+-- and never more than the Craft alts' own part: From alts take from what is
+-- there and add no Craft count.
 -- Alt needs never make the launcher glow or open the Kit check by
 -- themselves.
 local SupplyPlan = {
@@ -29,7 +31,9 @@ addon.SupplyPlan = SupplyPlan
 --   nameOf          function(itemID) -> item name (for sorting and text)
 --   now             the time, for ages
 -- Returns rows by item name: { itemID, name, need, bank, bags, have,
--- ownNeed, reserve (own need less what's worn), spare, craft, alts = { { key, name, need, seenAt, stale }, ... } }.
+-- ownNeed, reserve (own need less what's worn), spare, craft, kind ("craft",
+-- "from" or "mixed": which kinds of alt need it), alts = { { key, name, need,
+-- kind, seenAt, stale }, ... } }.
 function SupplyPlan.Build(options)
     local byItem, rows = {}, {}
     local characters = options.characters or {}
@@ -44,7 +48,9 @@ function SupplyPlan.Build(options)
             local itemID, requirement
             for itemID, requirement in pairs(requirements) do
                 local source, sourceKey = addon.CharacterRoutes.Source(record, itemID)
-                if source == "craft" and sourceKey == options.currentKey and (requirement.min or 0) > 0 then
+                if (source == "craft" or source == "from") and sourceKey == options.currentKey
+                    and (requirement.min or 0) > 0
+                then
                     local bank, bags = addon.CharacterSnapshot.Stock(record, itemID)
                     local need = math.max(0, requirement.min - bags - bank)
                     if need > 0 then
@@ -60,6 +66,7 @@ function SupplyPlan.Build(options)
                             key = character.key,
                             name = character.name or character.key,
                             need = need,
+                            kind = source,
                             seenAt = seenAt,
                             stale = options.now ~= nil and options.now - seenAt > SupplyPlan.STALE_SECONDS,
                         })
@@ -83,7 +90,18 @@ function SupplyPlan.Build(options)
         -- keep the rest of it.
         row.reserve = math.max(0, row.ownNeed - worn)
         row.spare = math.max(0, row.have - row.reserve)
-        row.craft = math.max(0, row.need - row.spare)
+        local craftPart, fromPart = 0, 0
+        local altIndex
+        for altIndex = 1, #row.alts do
+            if row.alts[altIndex].kind == "from" then
+                fromPart = fromPart + row.alts[altIndex].need
+            else
+                craftPart = craftPart + row.alts[altIndex].need
+            end
+        end
+        row.kind = fromPart == 0 and "craft" or craftPart == 0 and "from" or "mixed"
+        -- Stock covers the From part first; only Craft alts' part is crafted.
+        row.craft = math.min(craftPart, math.max(0, row.need - row.spare))
         table.sort(row.alts, function(a, b)
             return a.name < b.name
         end)
@@ -134,6 +152,26 @@ function SupplyPlan.Sends(rows, reserved)
         return a.name < b.name
     end)
     return order
+end
+
+-- What the bank's Take adds so the sends have their items in the bags: per
+-- item, what the sends can use (the alts' need, up to this character's
+-- spare) less what the bags already free up for them, capped by the bank.
+-- Returns { { itemID, count } } for the items that need any.
+function SupplyPlan.Withdrawals(rows)
+    local result = {}
+    local index
+    for index = 1, #(rows or {}) do
+        local row = rows[index]
+        local reserve = row.reserve or row.ownNeed or 0
+        local usable = math.min(row.need or 0, row.spare or 0)
+        local inBags = math.max(0, (row.bags or 0) - reserve)
+        local count = math.min(math.max(0, usable - inBags), row.bank or 0)
+        if count > 0 then
+            table.insert(result, { itemID = row.itemID, count = count })
+        end
+    end
+    return result
 end
 
 -- "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8"

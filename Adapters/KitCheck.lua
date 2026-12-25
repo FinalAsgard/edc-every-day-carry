@@ -1053,6 +1053,11 @@ function View:Row(index)
     row.bank = bank
     row:SetScript("OnEnter", function()
         addon.ItemTooltip.Show(self.environment, row, row.itemID)
+        local tooltip = self.environment.GameTooltip
+        if row.sourceAge ~= nil and type(tooltip) == "table" and type(tooltip.AddLine) == "function" then
+            pcall(tooltip.AddLine, tooltip, row.sourceAge, 1, 1, 1)
+            pcall(tooltip.Show, tooltip)
+        end
     end)
     row:SetScript("OnLeave", function()
         addon.ItemTooltip.Hide(self.environment)
@@ -1100,7 +1105,7 @@ function View:RouteLabel(section, item, covered)
     if routes.sourceForgotten then
         return tostring(routes.sourceName) .. " " .. RowRoutes.FORGOTTEN, true
     end
-    if routes.source == "craftedOn" then
+    if routes.source == "craftedOn" or routes.source == "from" then
         local inBank, onHand = self.state:Stock(routes.sourceCharacter, item.itemID)
         return addon.CharacterSnapshot.SourceText(routes.sourceName, inBank, onHand), false
     end
@@ -1186,6 +1191,13 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
                 route = nil
             end
             row.routeForgotten = forgotten
+            row.sourceAge = nil
+            if not covered and section == "need" then
+                local routes = self.state:Routes(item.itemID)
+                if routes.source == "from" then
+                    row.sourceAge = self.state:SourceAge(routes.sourceCharacter, self.now ~= nil and self.now() or nil)
+                end
+            end
             row.count:ClearAllPoints()
             if route ~= nil then
                 row.route:SetText(route)

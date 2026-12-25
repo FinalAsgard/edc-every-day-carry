@@ -6,11 +6,13 @@ local _, addon = ...
 -- one character and crafted by another:
 --
 --   record.sources  itemID -> { kind, character, characterName }
---                   kind: "vendor" | "ah" | "gather" | "craft". character
---                   and characterName go with Craft only: the crafting
---                   character's key, and the name to show if EDC forgets
---                   that character later. Craft naming the record's own
---                   key is Craft (self); any other key is Craft on <name>.
+--                   kind: "vendor" | "ah" | "gather" | "craft" | "from".
+--                   character and characterName go with Craft and From:
+--                   the other character's key, and the name to show if EDC
+--                   forgets that character later. Craft naming the
+--                   record's own key is Craft (self); any other key is
+--                   Craft on <name>. From must name another character
+--                   (never the record itself).
 --   record.actions  itemID -> { kind, character, characterName }
 --                   kind: "bank" | "mail" | "vendor" | "ah" | "craft" |
 --                   "destroy". character and characterName go with Mail
@@ -54,15 +56,15 @@ local function ensure(record, field)
 end
 
 -- The character's source for itemID: kind, character key and name (Craft
--- only), or nil.
+-- and From), or nil.
 function CharacterRoutes.Source(record, itemID)
     local sources = tableOf(record, "sources")
     local source = sources ~= nil and sources[itemID] or nil
     if type(source) ~= "table" or not addon.RowRoutes.IsSource(source.kind) then
         return nil
     end
-    if source.kind == "craft" then
-        return "craft", source.character, source.characterName
+    if source.kind == "craft" or source.kind == "from" then
+        return source.kind, source.character, source.characterName
     end
     return source.kind
 end
@@ -82,10 +84,11 @@ function CharacterRoutes.Action(record, itemID)
 end
 
 -- Sets the character's source for itemID: kind nil clears it. Craft needs a
--- character key (the record's own key for Craft (self)), and takes the name
--- to show if that character is forgotten later. Returns true, or nil and
--- why.
-function CharacterRoutes.SetSource(record, itemID, kind, characterKey, characterName)
+-- character key (the record's own key for Craft (self)), and From needs the
+-- key of another character; both take the name to show if that character
+-- is forgotten later. `ownKey` (optional) is the record's own key, which
+-- From refuses. Returns true, or nil and why.
+function CharacterRoutes.SetSource(record, itemID, kind, characterKey, characterName, ownKey)
     if type(record) ~= "table" then
         return nil, "no character"
     end
@@ -102,9 +105,12 @@ function CharacterRoutes.SetSource(record, itemID, kind, characterKey, character
         return nil, "invalid source"
     end
     local source = { kind = kind }
-    if kind == "craft" then
+    if kind == "craft" or kind == "from" then
         if not validKey(characterKey) then
             return nil, "no character"
+        end
+        if kind == "from" and characterKey == ownKey then
+            return nil, "own character"
         end
         source.character, source.characterName = characterKey, validName(characterName)
     end
@@ -155,9 +161,11 @@ end
 -- (the record's own key), with `names` mapping every character EDC knows
 -- (key -> name). Returns:
 --   source            "vendor" | "ah" | "gather", "craft" (Craft (self)),
---                     "craftedOn" (another character crafts it), or nil (no
---                     source, or a forgotten character)
---   sourceCharacter   the crafting character's key (craft and craftedOn)
+--                     "craftedOn" (another character crafts it), "from"
+--                     (another character's bank), or nil (no source, a
+--                     forgotten character, or From naming this character)
+--   sourceKind        "craft" or "from" when the source names a character
+--   sourceCharacter   that character's key (craft, craftedOn and from)
 --   sourceName        their name
 --   sourceForgotten   true when the source names a forgotten character
 --   action            the kind that applies: Mail to this character, or to
@@ -168,11 +176,17 @@ end
 function CharacterRoutes.Resolve(record, itemID, currentKey, names)
     local routes = {}
     local source, sourceKey, sourceKept = CharacterRoutes.Source(record, itemID)
-    if source == "craft" then
+    if source == "craft" or source == "from" then
         local name, forgotten = characterLabel(sourceKey, sourceKept, names)
+        routes.sourceKind = source
         routes.sourceCharacter, routes.sourceName = sourceKey, name
         if forgotten then
             routes.sourceForgotten = true
+        elseif source == "from" then
+            -- From can't name its own character: that reads as no source.
+            if sourceKey ~= currentKey then
+                routes.source = "from"
+            end
         elseif sourceKey == currentKey then
             routes.source = "craft"
         else
@@ -200,30 +214,35 @@ function CharacterRoutes.Resolve(record, itemID, currentKey, names)
 end
 
 -- Keeps only well-formed sources (a known kind, a whole positive item ID,
--- Craft with a usable key) and dispositions (a known kind, Mail with a
+-- Craft and From with a usable key, From not naming `ownKey` when given) and dispositions (a known kind, Mail with a
 -- usable key). A name that isn't text goes; the choice stays. Never adds a
 -- choice, so missing tables become empty ones.
-function CharacterRoutes.Repair(record)
-    local function repair(field, isKind, keyedKind)
+function CharacterRoutes.Repair(record, ownKey)
+    local function repair(field, isKind, keyedKinds)
         local repaired = {}
         if type(record[field]) == "table" then
             local itemID, choice
             for itemID, choice in pairs(record[field]) do
-                if validItemID(itemID) and type(choice) == "table" and isKind(choice.kind)
-                    and (choice.kind ~= keyedKind or validKey(choice.character))
-                then
-                    local kept = { kind = choice.kind }
-                    if choice.kind == keyedKind then
-                        kept.character, kept.characterName = choice.character, validName(choice.characterName)
+                if validItemID(itemID) and type(choice) == "table" and isKind(choice.kind) then
+                    local isKeyed = keyedKinds[choice.kind] == true
+                    local usable = not isKeyed or validKey(choice.character)
+                    if choice.kind == "from" and ownKey ~= nil and choice.character == ownKey then
+                        usable = false
                     end
-                    repaired[itemID] = kept
+                    if usable then
+                        local kept = { kind = choice.kind }
+                        if isKeyed then
+                            kept.character, kept.characterName = choice.character, validName(choice.characterName)
+                        end
+                        repaired[itemID] = kept
+                    end
                 end
             end
         end
         record[field] = repaired
     end
-    repair("sources", addon.RowRoutes.IsSource, "craft")
-    repair("actions", addon.RowRoutes.IsAction, "mail")
+    repair("sources", addon.RowRoutes.IsSource, { craft = true, from = true })
+    repair("actions", addon.RowRoutes.IsAction, { mail = true })
     return record
 end
 

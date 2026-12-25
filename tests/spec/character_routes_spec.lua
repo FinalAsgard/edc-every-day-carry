@@ -473,3 +473,38 @@ test.test("rekey moves Craft and Mail keys and leaves other characters alone", f
     test.assertEqual("mail:brin", actionText(record, 3))
     CharacterRoutes.Rekey({}, "aria", "x")
 end)
+
+test.test("From: needs another character, never the record's own", function()
+    local record = {}
+    test.assertEqual("no character", select(2, CharacterRoutes.SetSource(record, 100, "from")))
+    test.assertEqual("own character", select(2, CharacterRoutes.SetSource(record, 100, "from", "aria", "Aria", "aria")))
+    test.assertEqual(nil, CharacterRoutes.Source(record, 100))
+    test.assertTrue(CharacterRoutes.SetSource(record, 100, "from", "banker", "Banker", "aria"))
+    local kind, key, name = CharacterRoutes.Source(record, 100)
+    test.assertEqual("from", kind)
+    test.assertEqual("banker", key)
+    test.assertEqual("Banker", name)
+    local routes = CharacterRoutes.Resolve(record, 100, "aria", { aria = "Aria", banker = "Banker" })
+    test.assertEqual("from", routes.source)
+    test.assertEqual("banker", routes.sourceCharacter)
+    test.assertEqual("Banker", routes.sourceName)
+    local gone = CharacterRoutes.Resolve(record, 100, "aria", { aria = "Aria" })
+    test.assertEqual(nil, gone.source, "a forgotten character is no source")
+    test.assertTrue(gone.sourceForgotten)
+    test.assertEqual("Banker", gone.sourceName, "keeps its name")
+    record.sources[100].character = "aria"
+    test.assertEqual(nil, CharacterRoutes.Resolve(record, 100, "aria", { aria = "Aria" }).source,
+        "From naming itself reads as no source")
+end)
+
+test.test("From survives repair and rekey; a From naming the record itself is dropped", function()
+    local record = { sources = { [1] = { kind = "from", character = "banker", characterName = "Banker" },
+        [2] = { kind = "from" }, [3] = { kind = "from", character = "aria" } } }
+    CharacterRoutes.Repair(record, "aria")
+    test.assertEqual("banker", record.sources[1].character)
+    test.assertEqual("Banker", record.sources[1].characterName)
+    test.assertEqual(nil, record.sources[2], "From without a character")
+    test.assertEqual(nil, record.sources[3], "From naming the record itself")
+    CharacterRoutes.Rekey(record, "banker", "banker-realm")
+    test.assertEqual("banker-realm", record.sources[1].character)
+end)

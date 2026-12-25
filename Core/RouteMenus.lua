@@ -45,8 +45,8 @@ local function choice(current)
     return current.kind, current.character
 end
 
--- None, Vendor, AH, Gather, "Craft (self)" and "Craft on ›" (the other
--- characters), the character's current source (`current`: { kind,
+-- None, Vendor, AH, Gather, "Craft (self)", "Craft on ›" and "From ›" (the
+-- other characters), the character's current source (`current`: { kind,
 -- character } or nil) checked. characters: RowRoutes.PickerCharacters'
 -- list (this character first, flagged `current`). set(kind, key, name)
 -- changes this character's source (kind nil clears it).
@@ -71,7 +71,7 @@ function RouteMenus.Source(current, characters, set)
     }
     for index = 1, #RowRoutes.SOURCES do
         local kind = RowRoutes.SOURCES[index]
-        if kind ~= "craft" then
+        if kind ~= "craft" and kind ~= "from" then
             table.insert(actions, { RowRoutes.SOURCE_NAMES[kind], function()
                 set(kind)
             end, current == kind })
@@ -87,6 +87,14 @@ function RouteMenus.Source(current, characters, set)
             return RouteMenus.Characters(others, "Craft", current == "craft" and currentKey or nil,
                 function(character)
                     set("craft", character.key, character.name)
+                end)
+        end })
+    end
+    if #others > 0 then
+        table.insert(actions, { "From ›", nil, current == "from", submenu = function()
+            return RouteMenus.Characters(others, "From", current == "from" and currentKey or nil,
+                function(character)
+                    set("from", character.key, character.name)
                 end)
         end })
     end

@@ -155,6 +155,9 @@ end
 -- options:
 --   extras      { { itemID, extra, action }, ... } (resolved actions)
 --   shortfalls  { { itemID, shortfall }, ... }
+--   withdrawals { { itemID, count }, ... } (optional) more to take for the
+--               alts' Supply letters (SupplyPlan.Withdrawals), added to
+--               the same item's shortfall
 --   bagSlots    the carried stacks ({ bag, slot, itemID, count }); worn
 --               items (isWorn true) are never moved
 --   bankSlots   this character's bank stacks, the same shape
@@ -172,6 +175,21 @@ function ErrandPlan.Bank(options)
     for index = 1, #(options.shortfalls or {}) do
         local short = options.shortfalls[index]
         table.insert(take, { itemID = short.itemID, count = short.shortfall })
+    end
+    for index = 1, #(options.withdrawals or {}) do
+        local extra = options.withdrawals[index]
+        local merged = false
+        local at
+        for at = 1, #take do
+            if take[at].itemID == extra.itemID then
+                take[at] = { itemID = extra.itemID, count = (take[at].count or 0) + extra.count }
+                merged = true
+                break
+            end
+        end
+        if not merged then
+            table.insert(take, { itemID = extra.itemID, count = extra.count })
+        end
     end
     return {
         stash = plan(stash, stacksByItem(options.bagSlots, function(slot)

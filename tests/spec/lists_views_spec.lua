@@ -2058,7 +2058,7 @@ test.test("the editor's right-click sets a row's source, with a Craft on picker 
         editorMenuLabels(editor))
     chooseMenu(editor, "Set Source Location ›")
     test.assertTrue(editor.menuCatcher:IsShown(), "a submenu keeps the menu open")
-    test.assertEqual("None✓,Vendor,AH,Gather,Craft (self),Craft on ›", editorMenuLabels(editor))
+    test.assertEqual("None✓,Vendor,AH,Gather,Craft (self),Craft on ›,From ›", editorMenuLabels(editor))
     chooseMenu(editor, "Craft on ›")
     test.assertEqual("Brin Hollowmere,Zed", editorMenuLabels(editor), "other characters only")
     chooseMenu(editor, "Brin Hollowmere")
@@ -2074,7 +2074,7 @@ test.test("the editor's right-click sets a row's source, with a Craft on picker 
 
     row.scripts.OnMouseUp(row, "RightButton")
     chooseMenu(editor, "Set Source Location ›")
-    test.assertEqual("None,Vendor,AH,Gather,Craft (self),Craft on ›✓", editorMenuLabels(editor))
+    test.assertEqual("None,Vendor,AH,Gather,Craft (self),Craft on ›✓,From ›", editorMenuLabels(editor))
     chooseMenu(editor, "Craft on ›")
     test.assertEqual("Brin Hollowmere✓,Zed", editorMenuLabels(editor))
     editor:CloseMenu()

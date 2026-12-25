@@ -7,12 +7,13 @@ local _, addon = ...
 -- CharacterRoutes.Resolve result:
 --
 --   source   "vendor" | "ah" | "gather" | "craft" (Craft (self)) |
---            "craftedOn" (Craft on another character), or nil
+--            "craftedOn" (Craft on another character), "from" (From
+--            another character's bank), or nil
 --   action   "bank" | "mail" | "vendor" | "ah" | "craft" | "destroy"
 local RowRoutes = {
-    SOURCES = { "vendor", "ah", "gather", "craft" },
+    SOURCES = { "vendor", "ah", "gather", "craft", "from" },
     ACTIONS = { "bank", "mail", "vendor", "ah", "craft", "destroy" },
-    SOURCE_NAMES = { vendor = "Vendor", ah = "AH", gather = "Gather", craft = "Craft" },
+    SOURCE_NAMES = { vendor = "Vendor", ah = "AH", gather = "Gather", craft = "Craft", from = "From" },
     ACTION_NAMES = { bank = "Bank", mail = "Mail", vendor = "Vendor", ah = "AH", craft = "Craft",
         destroy = "Destroy" },
     -- The dim editor tag for an action ("Sell" reads better than "Vendor"
@@ -62,8 +63,10 @@ function RowRoutes.Tag(routes)
     routes = routes or {}
     if routes.sourceForgotten then
         forgotten = true
-        table.insert(parts, RowRoutes.SOURCE_TAG .. "Craft on " .. tostring(routes.sourceName) .. " "
-            .. RowRoutes.FORGOTTEN)
+        table.insert(parts, RowRoutes.SOURCE_TAG .. (routes.sourceKind == "from" and "From " or "Craft on ")
+            .. tostring(routes.sourceName) .. " " .. RowRoutes.FORGOTTEN)
+    elseif routes.source == "from" then
+        table.insert(parts, RowRoutes.SOURCE_TAG .. "From " .. tostring(routes.sourceName))
     elseif routes.source == "craftedOn" then
         table.insert(parts, RowRoutes.SOURCE_TAG .. "Craft on " .. tostring(routes.sourceName))
     elseif routes.source ~= nil and RowRoutes.SOURCE_NAMES[routes.source] ~= nil then
@@ -87,7 +90,8 @@ function RowRoutes.Tag(routes)
 end
 
 -- The characters a picker lists ("Craft on ›", "Mail to ›"): this one
--- first, then every other one alphabetically by name. `characters` is
+-- first, then every other one alphabetically by name ("From ›" leaves this
+-- one out). `characters` is
 -- { { key, name }, ... }. Returns { { key, name, current }, ... }.
 function RowRoutes.PickerCharacters(characters, currentKey)
     local current
@@ -117,7 +121,7 @@ end
 -- The place group a Kit check row sits under, from Resolve's result:
 -- key, label and rank (groups go by rank, then label). Still need groups by
 -- where to get it: "Bank" when this character's own bank covers it
--- (`covered`), then Vendor, AH, Craft, "Crafted on <name>", Gather and
+-- (`covered`), then Vendor, AH, Craft, "Crafted on <name>", "From <name>", Gather and
 -- "No source". Leave behind groups by disposition: Bank, "Mail to <name>",
 -- Sell, AH, Craft, Destroy.
 function RowRoutes.NeedGroup(routes, covered)
@@ -126,6 +130,9 @@ function RowRoutes.NeedGroup(routes, covered)
     end
     if routes.source == "craftedOn" then
         return "craftedOn:" .. tostring(routes.sourceCharacter), "Crafted on " .. tostring(routes.sourceName), 5
+    end
+    if routes.source == "from" then
+        return "from:" .. tostring(routes.sourceCharacter), "From " .. tostring(routes.sourceName), 5.5
     end
     local ranks = { vendor = 2, ah = 3, craft = 4, gather = 6 }
     if routes.source ~= nil and ranks[routes.source] ~= nil then
@@ -173,8 +180,12 @@ function RowRoutes.Groups(items, groupOf)
 end
 
 -- What a Still need row says about where to get the item, from Resolve's
--- result: "Vendor", "AH", "Gather", "Craft", "Crafted on Thrall", or nil.
+-- result: "Vendor", "AH", "Gather", "Craft", "Crafted on Thrall", "From
+-- Banker", or nil.
 function RowRoutes.SourceLabel(routes)
+    if routes.source == "from" then
+        return "From " .. tostring(routes.sourceName)
+    end
     if routes.source == "craftedOn" then
         return "Crafted on " .. tostring(routes.sourceName)
     end

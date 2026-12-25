@@ -70,13 +70,21 @@ test.test("menus check the character's current choice", function()
     local source = RouteMenus.Source(nil, characters, function(kind, key)
         picked = tostring(kind) .. ":" .. tostring(key)
     end)
-    source[#source - 1][2]()
+    source[#source - 2][2]()
     test.assertEqual("craft:aria", picked, "Craft (self) is the character's own key")
-    local craft = source[#source].submenu()
+    local craft = source[#source - 1].submenu()
     test.assertEqual("Thrall", craft[1][1], "other characters only")
     test.assertEqual(1, #craft)
     craft[1][2]()
     test.assertEqual("craft:thrall", picked)
+    test.assertEqual("From ›", source[#source][1])
+    local from = source[#source].submenu()
+    test.assertEqual("Thrall", from[1][1], "From lists other characters only")
+    test.assertEqual(1, #from)
+    from[1][2]()
+    test.assertEqual("from:thrall", picked)
+    test.assertEqual("From ›", checked(RouteMenus.Source({ kind = "from", character = "thrall" }, characters,
+        function() end)))
 end)
 
 test.test("pickers list this character first, then the rest alphabetically", function()
@@ -137,4 +145,28 @@ test.test("Kit check rows group by where to get them, and by disposition", funct
         table.insert(text, groups[index].label .. "=" .. table.concat(ids, "+"))
     end
     test.assertEqual("Bank=5,Vendor=2+4,Crafted on Ash=6,Crafted on Zed=3,No source=1", table.concat(text, ","))
+end)
+
+test.test("From rows: tag, label and group sit after Crafted on and before Gather", function()
+    local from = { source = "from", sourceKind = "from", sourceCharacter = "banker", sourceName = "Banker" }
+    test.assertEqual("Source: From Banker", RowRoutes.Tag(from))
+    test.assertEqual("From Banker", RowRoutes.SourceLabel(from))
+    local tag, forgotten = RowRoutes.Tag({ sourceForgotten = true, sourceKind = "from", sourceName = "Gone" })
+    test.assertEqual("Source: From Gone (forgotten)", tag)
+    test.assertTrue(forgotten)
+    local groups = RowRoutes.Groups({
+        { id = 1, routes = { source = "gather" } },
+        { id = 2, routes = from },
+        { id = 3, routes = { source = "craftedOn", sourceCharacter = "zed", sourceName = "Zed" } },
+        { id = 4, routes = from },
+    }, function(item)
+        return RowRoutes.NeedGroup(item.routes)
+    end)
+    local labels = {}
+    local index
+    for index = 1, #groups do
+        table.insert(labels, groups[index].label .. "=" .. #groups[index].items)
+    end
+    test.assertEqual("Crafted on Zed=1,From Banker=2,Gather=1", table.concat(labels, ","))
+    test.assertEqual("Bank", select(2, RowRoutes.NeedGroup(from, true)), "own bank still comes first")
 end)

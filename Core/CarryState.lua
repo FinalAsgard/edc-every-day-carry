@@ -582,7 +582,8 @@ function State:SetSource(itemID, kind, key, name)
     if record == nil then
         return nil, "no character"
     end
-    return changedIf(self, addon.CharacterRoutes.SetSource(record, itemID, kind, key, name))
+    return changedIf(self, addon.CharacterRoutes.SetSource(record, itemID, kind, key, name,
+        self.characterKey))
 end
 
 -- Sets this character's disposition for itemID (kind nil: back to Bank).
@@ -600,6 +601,14 @@ end
 function State:Stock(key, itemID)
     local record = self.library ~= nil and self.library:Character(key) or nil
     return addon.CharacterSnapshot.Stock(record, itemID)
+end
+
+-- When character `key`'s bags were last seen ("Seen 3 days ago"), or "not
+-- seen yet": shown only in a From or Crafted on row's tooltip, never as
+-- dimming.
+function State:SourceAge(key, now)
+    local record = self.library ~= nil and self.library:Character(key) or nil
+    return addon.CharacterSnapshot.AgeText(record ~= nil and record.bags or nil, now) or "not seen yet"
 end
 
 -- The Kit check's rows with their routes resolved, for PlaceJobs:

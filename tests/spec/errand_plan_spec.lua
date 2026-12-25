@@ -63,3 +63,14 @@ test.test("button words: the job, its progress and a full stop", function()
     test.assertEqual("Bank full · 2 left", ErrandPlan.Full("stash", 2))
     test.assertEqual("Bags full · 4 left", ErrandPlan.Full("take", 4))
 end)
+
+test.test("take adds withdrawals for the alts' letters to the same item's shortfall", function()
+    local plan = ErrandPlan.Bank({
+        shortfalls = { { itemID = 1, shortfall = 5 } },
+        withdrawals = { { itemID = 1, count = 10 }, { itemID = 2, count = 4 } },
+        bagSlots = {},
+        bankSlots = { stack(-1, 1, 1, 20), stack(-1, 2, 2, 9) },
+    })
+    test.assertEqual(19, plan.take.count)
+    test.assertEqual("-1:1×15s,-1:2×4s", movesText(plan.take.moves))
+end)

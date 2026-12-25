@@ -228,3 +228,73 @@ test.test("the Kit | Supply switch has its own row, and a long Supply list scrol
     test.assertEqual(30 * addon.KitCheck.SUPPLY_ROW_HEIGHT, view.supply.scroll.contentHeight)
     test.assertEqual(addon.KitCheck.MAX_HEIGHT, view.contentHeight, "only the viewport counts")
 end)
+
+test.test("From alts need what they lack from this character, with no Craft count or reagents", function()
+    local rows = build({
+        alt("druid", "Druid", { carry(1, 20, "from", "me") }, { [1] = 2 }, { [1] = 3 }, 10 * DAY),
+        alt("rogue", "Rogue", { carry(1, 5, "from", "someoneelse") }, {}, nil, 10 * DAY),
+    }, { bank = { [1] = 36 }, bags = { [1] = 4 } })
+    test.assertEqual(1, #rows)
+    test.assertEqual(15, rows[1].need, "20 − 2 bags − 3 bank")
+    test.assertEqual("from", rows[1].kind)
+    test.assertEqual("from", rows[1].alts[1].kind)
+    test.assertEqual(0, rows[1].craft)
+    test.assertEqual("Root Tea: alts need 15 · you have 40 (36 bank, 4 bags)", SupplyPlan.Line(rows[1]))
+end)
+
+test.test("From and Craft alts share a row; only the Craft part can be crafted", function()
+    local rows = build({
+        alt("druid", "Druid", { carry(1, 10, "from", "me") }, {}, nil, 10 * DAY),
+        alt("paladin", "Paladin", { carry(1, 6, "craft", "me") }, {}, nil, 10 * DAY),
+    }, { bank = { [1] = 12 } })
+    test.assertEqual("mixed", rows[1].kind)
+    test.assertEqual(16, rows[1].need)
+    test.assertEqual(4, rows[1].craft, "12 spare covers the From part first, Craft is the rest")
+    local short = build({
+        alt("druid", "Druid", { carry(1, 10, "from", "me") }, {}, nil, 10 * DAY),
+        alt("paladin", "Paladin", { carry(1, 6, "craft", "me") }, {}, nil, 10 * DAY),
+    }, { bank = { [1] = 2 } })
+    test.assertEqual(6, short[1].craft, "never more than the Craft alts' own part")
+end)
+
+test.test("Sends covers From alts, from the bags", function()
+    local rows = build({
+        alt("druid", "Druid", { carry(1, 10, "from", "me") }, {}, nil, 10 * DAY),
+    }, { bank = { [1] = 50 }, bags = { [1] = 6 } })
+    local sends = SupplyPlan.Sends(rows)
+    test.assertEqual("druid", sends[1].recipient)
+    test.assertEqual(6, sends[1].items[1].count)
+end)
+
+test.test("Withdrawals: what the sends need beyond the bags, less your own kit, capped by the bank", function()
+    local function rowsFor(own, need)
+        return build({ alt("druid", "Druid", { carry(1, need, "from", "me") }, {}, nil, 10 * DAY) }, own)
+    end
+    local function count(rows)
+        local list = SupplyPlan.Withdrawals(rows)
+        return list[1] ~= nil and list[1].count or 0
+    end
+    test.assertEqual(14, count(rowsFor({ bank = { [1] = 40 }, bags = { [1] = 6 } }, 20)), "20 needed, 6 in the bags")
+    test.assertEqual(0, count(rowsFor({ bank = { [1] = 40 }, bags = { [1] = 30 } }, 20)), "the bags already cover it")
+    test.assertEqual(10, count(rowsFor({ bank = { [1] = 10 }, bags = { [1] = 0 } }, 20)), "capped by the bank")
+    test.assertEqual(20, count(rowsFor({ bank = { [1] = 40 }, bags = { [1] = 5 }, need = { [1] = 5 } }, 20)),
+        "your own 5 stay in the bags, so none of them is free to send")
+    test.assertEqual(0, count({}), "no rows")
+end)
+
+test.test("a From source resolves on the state, is never a buying job, and shows its age", function()
+    local state, database = supplyWorld({ [1] = 2 })
+    database.characters.druid.displayName = "Druid"
+    local ok = state:SetSource(1, "from", "druid", "Druid")
+    test.assertTrue(ok)
+    test.assertEqual("from", state:Routes(1).source)
+    test.assertEqual("Druid", state:Routes(1).sourceName)
+    test.assertEqual(nil, state:SetSource(1, "from", "aria", "Aria"), "can't point a character at itself")
+    local jobs = state:Jobs()
+    local index
+    for index = 1, #jobs.stillNeed do
+        test.assertTrue(jobs.stillNeed[index].source ~= "vendor", "From is never bought")
+    end
+    test.assertEqual("Seen just now", state:SourceAge("druid", 100))
+    test.assertEqual("not seen yet", state:SourceAge("nobody", 100))
+end)
