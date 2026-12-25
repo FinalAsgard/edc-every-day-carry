@@ -132,7 +132,7 @@ function State:CraftsForAlts(itemID)
     end
     local key, routeNames = self:RouteCharacters()
     local source = addon.CharacterRoutes.Resolve(record, itemID, key, routeNames).source
-    return source == "craft" or source == nil or source == "none"
+    return source == "craft" or source == nil
 end
 
 -- DerivedNeeds.Build over the lists' requirements, with `supply` (itemID ->
@@ -754,14 +754,14 @@ function State:Supply(now)
     for index = 1, #rows do
         local row = rows[index]
         if row.craft > 0 and record ~= nil and self:CraftsForAlts(row.itemID) then
-            local status, recipe = self:RecipeStatus(row.itemID)
+            local status, recipe, extra = self:RecipeStatus(row.itemID)
             row.status = status
             if status == "known" then
                 row.reagents = addon.DerivedNeeds.Reagents(recipe, row.craft, function(itemID)
                     return Ignores.IsIgnored(record, Ignores.RECIPES, itemID)
                 end)
             else
-                row.statusText = addon.DerivedNeeds.STATUS_TEXT[status]
+                row.statusText = addon.DerivedNeeds.StatusText(status, status == "unscanned" and extra or nil)
             end
         end
     end

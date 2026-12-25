@@ -189,7 +189,7 @@ test.test("unscanned and unknown recipes give their status and derive nothing", 
     local world = newWorld({ recipes = false })
     world.state:SetCounts({})
     local cooked = needRow(world.state:Summary(), COOKED)
-    test.assertEqual("Open the profession window that crafts this item",
+    test.assertEqual("Open Cooking once so EDC can learn this recipe",
         addon.DerivedNeeds.CraftText(cooked.craft))
     test.assertEqual("Cooking", cooked.craft.professionNames[1])
     test.assertEqual(nil, needRow(world.state:Summary(), RAW))
@@ -357,6 +357,6 @@ test.test("a recipe EDC can't read says why on the Supply row and derives nothin
     local rows = world.state:Supply(200)
     test.assertEqual("unscanned", rows[1].status)
     test.assertEqual("Cooked Fish: alts need 8 · you have 0 (0 bank, 0 bags) · Craft 8 · "
-        .. "Open the profession window that crafts this item", addon.SupplyPlan.Line(rows[1], names))
+        .. "Open Cooking once so EDC can learn this recipe", addon.SupplyPlan.Line(rows[1], names))
     test.assertEqual(0, world.state:Requirements()[RAW].min)
 end)

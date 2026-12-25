@@ -217,6 +217,16 @@ DerivedNeeds.STATUS_TEXT = {
     unavailable = "This client can't read recipes yet",
 }
 
+-- Why a recipe can't be used. Unscanned with exactly one profession not
+-- read yet names it ("Open Cooking once so EDC can learn this recipe");
+-- with several (or none known), EDC can't tell which one makes the item.
+function DerivedNeeds.StatusText(status, professionNames)
+    if status == "unscanned" and type(professionNames) == "table" and #professionNames == 1 then
+        return "Open " .. tostring(professionNames[1]) .. " once so EDC can learn this recipe"
+    end
+    return DerivedNeeds.STATUS_TEXT[status]
+end
+
 -- What a Craft (self) Still need row says: "Craft 5" with a known recipe,
 -- else the recipe status line. Nil when there's nothing to craft.
 function DerivedNeeds.CraftText(craft)
@@ -226,7 +236,7 @@ function DerivedNeeds.CraftText(craft)
     if craft.status == "known" then
         return craft.crafts > 0 and ("Craft " .. craft.crafts) or nil
     end
-    return DerivedNeeds.STATUS_TEXT[craft.status]
+    return DerivedNeeds.StatusText(craft.status, craft.professionNames)
 end
 
 -- What a derived reagent row is for, quietly: "for Cooked Fish", or "for 2
