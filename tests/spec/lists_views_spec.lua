@@ -2058,9 +2058,9 @@ test.test("the editor's right-click sets a row's source, with a Craft on picker 
         editorMenuLabels(editor))
     chooseMenu(editor, "Set Source Location ›")
     test.assertTrue(editor.menuCatcher:IsShown(), "a submenu keeps the menu open")
-    test.assertEqual("None✓,Vendor,AH,Gather,Craft on ›", editorMenuLabels(editor))
+    test.assertEqual("None✓,Vendor,AH,Gather,Craft (self),Craft on ›", editorMenuLabels(editor))
     chooseMenu(editor, "Craft on ›")
-    test.assertEqual("Craft (me),Brin Hollowmere,Zed", editorMenuLabels(editor))
+    test.assertEqual("Brin Hollowmere,Zed", editorMenuLabels(editor), "other characters only")
     chooseMenu(editor, "Brin Hollowmere")
 
     local entry = world.database.lists[id].items[1]
@@ -2074,10 +2074,13 @@ test.test("the editor's right-click sets a row's source, with a Craft on picker 
 
     row.scripts.OnMouseUp(row, "RightButton")
     chooseMenu(editor, "Set Source Location ›")
-    test.assertEqual("None,Vendor,AH,Gather,Craft on ›✓", editorMenuLabels(editor))
+    test.assertEqual("None,Vendor,AH,Gather,Craft (self),Craft on ›✓", editorMenuLabels(editor))
     chooseMenu(editor, "Craft on ›")
-    test.assertEqual("Craft (me),Brin Hollowmere✓,Zed", editorMenuLabels(editor))
-    chooseMenu(editor, "Craft (me)")
+    test.assertEqual("Brin Hollowmere✓,Zed", editorMenuLabels(editor))
+    editor:CloseMenu()
+    row.scripts.OnMouseUp(row, "RightButton")
+    chooseMenu(editor, "Set Source Location ›")
+    chooseMenu(editor, "Craft (self)")
     test.assertEqual("Source: Craft", row.routes.text, "Craft on this character reads Craft")
 
     row.scripts.OnMouseUp(row, "RightButton")
@@ -2138,8 +2141,7 @@ test.test("a shared list's characters each keep their own source", function()
     local row = editor.rows[1]
     row.scripts.OnMouseUp(row, "RightButton")
     chooseMenu(editor, "Set Source Location ›")
-    chooseMenu(editor, "Craft on ›")
-    chooseMenu(editor, "Craft (me)")
+    chooseMenu(editor, "Craft (self)")
 
     local bryn = addon.CarryState.Create({ base = world.database.characters.bryn.characterList,
         universal = world.database.universalList, library = world.library, characterKey = "bryn",
@@ -2269,7 +2271,7 @@ test.test("right-clicking a Still need row changes this character's source at on
     test.assertEqual("Set Source Location ›,Ignore on this character", rowMenuLabels(world))
     chooseRowMenu(world, "Set Source Location ›")
     test.assertTrue(world.kitCheck.rowCatcher:IsShown(), "the submenu opens in place")
-    test.assertEqual("None✓,Vendor,AH,Gather,Craft on ›", rowMenuLabels(world))
+    test.assertEqual("None✓,Vendor,AH,Gather,Craft (self)", rowMenuLabels(world))
     chooseRowMenu(world, "AH")
 
     test.assertFalse(world.kitCheck.rowCatcher:IsShown())

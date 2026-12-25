@@ -45,19 +45,30 @@ local function choice(current)
     return current.kind, current.character
 end
 
--- None, Vendor, AH, Gather and "Craft on ›", the character's current
--- source (`current`: { kind, character } or nil) checked. characters:
--- RowRoutes.PickerCharacters' list. set(kind, key, name) changes this
--- character's source (kind nil clears it).
+-- None, Vendor, AH, Gather, "Craft (self)" and "Craft on ›" (the other
+-- characters), the character's current source (`current`: { kind,
+-- character } or nil) checked. characters: RowRoutes.PickerCharacters'
+-- list (this character first, flagged `current`). set(kind, key, name)
+-- changes this character's source (kind nil clears it).
 function RouteMenus.Source(current, characters, set)
     local currentKey
     current, currentKey = choice(current)
+    local me
+    local others = {}
+    local index
+    for index = 1, #characters do
+        if characters[index].current then
+            me = characters[index]
+        else
+            table.insert(others, characters[index])
+        end
+    end
+    local craftSelf = current == "craft" and me ~= nil and currentKey == me.key
     local actions = {
         { "None", function()
             set(nil)
         end, current == nil },
     }
-    local index
     for index = 1, #RowRoutes.SOURCES do
         local kind = RowRoutes.SOURCES[index]
         if kind ~= "craft" then
@@ -66,9 +77,14 @@ function RouteMenus.Source(current, characters, set)
             end, current == kind })
         end
     end
-    if #characters > 0 then
-        table.insert(actions, { "Craft on ›", nil, current == "craft", submenu = function()
-            return RouteMenus.Characters(characters, "Craft", current == "craft" and currentKey or nil,
+    if me ~= nil then
+        table.insert(actions, { "Craft (self)", function()
+            set("craft", me.key, me.name)
+        end, craftSelf })
+    end
+    if #others > 0 then
+        table.insert(actions, { "Craft on ›", nil, current == "craft" and not craftSelf, submenu = function()
+            return RouteMenus.Characters(others, "Craft", current == "craft" and currentKey or nil,
                 function(character)
                     set("craft", character.key, character.name)
                 end)

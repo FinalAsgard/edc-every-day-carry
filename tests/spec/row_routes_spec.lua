@@ -62,15 +62,20 @@ test.test("menus check the character's current choice", function()
     test.assertEqual("AH", checked(RouteMenus.Source({ kind = "ah" }, characters, function() end)))
     test.assertEqual("Craft on ›", checked(RouteMenus.Source({ kind = "craft", character = "thrall" }, characters,
         function() end)))
+    test.assertEqual("Craft (self)", checked(RouteMenus.Source({ kind = "craft", character = "aria" }, characters,
+        function() end)))
     test.assertEqual("Bank", checked(RouteMenus.Action(nil, characters, function() end)), "no entry is Bank")
     test.assertEqual("Destroy", checked(RouteMenus.Action({ kind = "destroy" }, characters, function() end)))
     local picked
     local source = RouteMenus.Source(nil, characters, function(kind, key)
         picked = tostring(kind) .. ":" .. tostring(key)
     end)
+    source[#source - 1][2]()
+    test.assertEqual("craft:aria", picked, "Craft (self) is the character's own key")
     local craft = source[#source].submenu()
-    test.assertEqual("Craft (me)", craft[1][1])
-    craft[2][2]()
+    test.assertEqual("Thrall", craft[1][1], "other characters only")
+    test.assertEqual(1, #craft)
+    craft[1][2]()
     test.assertEqual("craft:thrall", picked)
 end)
 
