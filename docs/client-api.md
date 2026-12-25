@@ -100,6 +100,16 @@ Best guesses, not yet confirmed on either client. Each is found at runtime; when
 | Sell price | `C_Item.GetItemInfo` (else `GetItemInfo`), 11th return |
 | Mailbox | `MailFrameTab_OnClick(nil, 2)` (Send Mail tab), `SendMailNameEditBox:SetText`, `GetSendMailItem`, `ClickSendMailItemButton`, `ATTACHMENTS_MAX_SEND` (else 12). EDC never sends. |
 
+## Trade skills (PRD #104)
+
+**Confirmed on Forever on 2026-12-25**, with Cooking open: `C_TradeSkillUI` is present with `GetAllRecipeIDs` (132 IDs), `GetRecipeInfo` and `GetRecipeSchematic` (the first ID was "Iron Oven", with 3 `reagentSlotSchematics`). Every legacy trade-skill global was nil (`GetNumTradeSkills`, `GetTradeSkillInfo`, `GetTradeSkillNumReagents`, `GetTradeSkillReagentInfo`, `GetTradeSkillReagentItemLink`, `GetTradeSkillNumMade`, `GetCraftNumReagents`). There is one reader, `C_TradeSkillUI`, for both clients, found at runtime rather than by client name. When it or one of its three schematic calls is missing, recipes are `unavailable` and nothing derives from them; nothing raises.
+
+Calls the reader uses: `C_TradeSkillUI.GetAllRecipeIDs`, `GetRecipeInfo` (learned flag), `GetRecipeSchematic` (output item, min/max quantity, reagent slots with item IDs and quantities, basic vs optional or finishing type), `GetBaseProfessionInfo` or `GetChildProfessionInfo` for the profession key, and `IsTradeSkillLinked` / `IsTradeSkillGuild` to skip other players' lists.
+
+Events: `TRADE_SKILL_SHOW`, `TRADE_SKILL_LIST_UPDATE`, `TRADE_SKILL_DATA_SOURCE_CHANGED`, `TRADE_SKILL_CLOSE`, `NEW_RECIPE_LEARNED`, `SKILL_LINES_CHANGED`. Not yet checked as valid on either client; `/edc probe tradeskill` lists them.
+
+Still to confirm (issue #106, run `/edc probe tradeskill` with a profession open): that `GetAllRecipeIDs` includes unlearned recipes (so the reader filters on the learned flag), what `quantityMin` / `quantityMax` hold, how basic reagent slots are told apart from optional and finishing ones, and whether Forever reagents carry quality ranks (a slot with more than one item ID). Until then the reader keeps learned recipes only, uses `quantityMin` as the minimum yield, keeps basic slots only, and treats a slot with one item ID as unranked.
+
 ## Adding items by drag or by typing (PRD #2)
 
 Typed items: an ID is checked with `C_Item.GetItemInfoInstant(id)`, which answers from the client's item table (nil means no such item); a client without it accepts any ID. A name resolves through `GetItemInfoInstant(name)`, then the link from `GetItemInfo(name)`; both only know items the client has loaded, so names are best effort. Not yet confirmed on Forever.
