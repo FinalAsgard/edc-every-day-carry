@@ -203,6 +203,17 @@ local function startInterface(database, characterKey, character)
         end,
     })
     addon.bankWatcher:Start()
+    -- This character's recipes, learned from its own profession windows.
+    character.recipes = type(character.recipes) == "table" and character.recipes or {}
+    addon.recipeScanner = addon.RecipeScanner.Create({
+        environment = environment,
+        recipes = character.recipes,
+        now = epoch,
+        onChange = function()
+            carry:Changed()
+        end,
+    })
+    addon.recipeScanner:Start()
     -- Which town window is open: the bank, a merchant, the mailbox or the
     -- Auction House (glow, and opening by itself where there's a job).
     local places = addon.PlaceWatcher.Create(environment)

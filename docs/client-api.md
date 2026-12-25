@@ -110,6 +110,14 @@ Events: `TRADE_SKILL_SHOW`, `TRADE_SKILL_LIST_UPDATE`, `TRADE_SKILL_DATA_SOURCE_
 
 Still to confirm (issue #106, run `/edc probe tradeskill` with a profession open): that `GetAllRecipeIDs` includes unlearned recipes (so the reader filters on the learned flag), what `quantityMin` / `quantityMax` hold, how basic reagent slots are told apart from optional and finishing ones, and whether Forever reagents carry quality ranks (a slot with more than one item ID). Until then the reader keeps learned recipes only, uses `quantityMin` as the minimum yield, keeps basic slots only, and treats a slot with one item ID as unranked.
 
+Probe findings on Forever (2026-12-25, issue #106), which the reader follows (RecipeScanner, #110):
+
+- `GetAllRecipeIDs` returns only the profession loaded right now (132 IDs with Cooking last loaded, 594 with Leatherworking open). EDC scans only while the player's own profession window is open and files the scan under that profession's ID (`GetBaseProfessionInfo().professionID`, 165 for Leatherworking); with no window open the ID is 0. One scan never covers other professions.
+- Only recipes with `GetRecipeInfo(id).learned` are kept (39 of 594 on Leatherworking).
+- The yield is `quantityMin`.
+- Basic reagent slots are `reagentType` 1; only those are kept.
+- Forever reagent slots held a single item ID each (no quality ranks seen). Retail is still to be probed.
+
 ## Adding items by drag or by typing (PRD #2)
 
 Typed items: an ID is checked with `C_Item.GetItemInfoInstant(id)`, which answers from the client's item table (nil means no such item); a client without it accepts any ID. A name resolves through `GetItemInfoInstant(name)`, then the link from `GetItemInfo(name)`; both only know items the client has loaded, so names are best effort. Not yet confirmed on Forever.

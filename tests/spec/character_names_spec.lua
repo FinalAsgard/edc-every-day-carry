@@ -48,7 +48,7 @@ test.test("Forever: a second value that's the realm, or missing, gives no full n
     test.assertEqual("Aria Box", whole:GetPlayerFullName(FOREVER), "a name that's already whole stays")
 end)
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RouteMenus.lua",
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua", "Core/Library.lua")
 
 test.test("logging in saves the full name and keeps it when the client can't say", function()

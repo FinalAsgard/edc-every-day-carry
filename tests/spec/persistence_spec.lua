@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RouteMenus.lua", "Core/Persistence.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/RouteMenus.lua", "Core/Persistence.lua")
 local Persistence = addon.Persistence
 
 local function newClient(database)
@@ -189,6 +189,32 @@ test.test("every character has a bags snapshot table; a damaged one is reset", f
     Persistence.Repair(database)
     test.assertEqual("table", type(database.characters.aria.bags))
     test.assertEqual(5, database.characters.bryn.bags.seenAt, "a good snapshot is kept")
+end)
+
+test.test("every character has a saved recipe cache; damaged entries are repaired and it survives a rekey", function()
+    test.assertEqual("table", type(Persistence.NewCharacter("Aria").recipes))
+    local good = { recipeID = 11, minYield = 1, reagents = { { itemIDs = { 700 }, count = 2 } } }
+    local database = Persistence.NewDatabase()
+    database.characters.aria = { displayName = "Aria", recipes = "lots" }
+    database.characters.bryn = { displayName = "Bryn", recipes = { ["185"] = { name = "Cooking", scannedAt = 9,
+        recipes = { [500] = good, [501] = { recipeID = 12, minYield = 0, reagents = {} } } } } }
+    Persistence.Repair(database)
+    test.assertEqual("table", type(database.characters.aria.recipes))
+    test.assertEqual(2, database.characters.bryn.recipes["185"].recipes[500].reagents[1].count, "good recipes are kept")
+    test.assertEqual(nil, database.characters.bryn.recipes["185"].recipes[501], "bad ones are dropped")
+    local store = Persistence.Create(newClient(database))
+    test.assertTrue(store:Initialize())
+    test.assertTrue(store:RekeyCharacter("bryn", "bryn box"))
+    test.assertEqual(9, database.characters["bryn box"].recipes["185"].scannedAt, "the cache moves with the record")
+end)
+
+test.test("version 3 data gets an empty recipe cache per character", function()
+    local database = Persistence.NewDatabase()
+    database.schemaVersion = 3
+    database.characters.aria = { displayName = "Aria" }
+    local _, client = initialize(database)
+    test.assertEqual("table", type(client.database.characters.aria.recipes))
+    test.assertEqual(nil, next(client.database.characters.aria.recipes))
 end)
 
 test.test("item lists with holes keep their order", function()

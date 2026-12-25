@@ -107,6 +107,7 @@ function Persistence.NewCharacter(displayName, class)
         ignores = {},
         sources = {},
         actions = {},
+        recipes = {},
         bank = {},
         bags = {},
         settings = {},
@@ -315,6 +316,7 @@ local function repairCharacters(characters, lists)
             repairProfiles(character, lists)
             character.ignores = repairIgnores(character.ignores, lists)
             addon.CharacterRoutes.Repair(character, key)
+            character.recipes = addon.RecipeBook.Repair(character.recipes)
             character.bank = tableOr(character.bank, {})
             character.bags = tableOr(character.bags, {})
             character.settings = tableOr(character.settings, {})
@@ -602,6 +604,9 @@ Persistence.MIGRATIONS[4] = function(database)
         for _, record in pairs(database.characters) do
             if type(record) == "table" then
                 strip(record.characterList)
+                if type(record.recipes) ~= "table" then
+                    record.recipes = {}
+                end
             end
         end
     end

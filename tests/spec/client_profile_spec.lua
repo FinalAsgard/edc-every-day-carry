@@ -117,7 +117,7 @@ test.test("core modules never inspect the client", function()
         "Core/CharacterKey.lua",
         "Core/Profiles.lua",
         "Core/Ignores.lua",
-        "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RouteMenus.lua",
+        "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/RouteMenus.lua",
         "Core/Persistence.lua",
         "Core/Lifecycle.lua",
         "Core/LibraryCheck.lua",

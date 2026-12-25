@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RouteMenus.lua")
+local addon = test.newAddon("Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/RouteMenus.lua")
 local RowRoutes = addon.RowRoutes
 local CharacterRoutes = addon.CharacterRoutes
 local RouteMenus = addon.RouteMenus
