@@ -159,7 +159,8 @@ test.test("the Kit | Supply switch shows only with a plan, with a gray count bad
     supply.scripts.OnClick(supply, "LeftButton")
     test.assertTrue(view.supply:IsShown())
     test.assertFalse(view.need:IsShown())
-    test.assertEqual("Root Tea: alts need 6 · you have 1 (1 bank, 0 bags) · Craft 5", view.supplyRows[1].line.text)
+    test.assertEqual("Root Tea: alts need 6 · you have 1 (1 bank, 0 bags) · Craft 5 · Open the profession window that crafts this item",
+        view.supplyRows[1].line.text)
     test.assertEqual("→ Druid 6", view.supplyRows[1].alts.text)
 
     local other = kitCheck((supplyWorld(nil)))

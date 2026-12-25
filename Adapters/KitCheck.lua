@@ -840,7 +840,7 @@ function View:RefreshSupply(rows)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
         row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
-        row.line:SetText(addon.SupplyPlan.Line(rows[index]))
+        row.line:SetText(addon.SupplyPlan.Line(rows[index], self.state.nameOf))
         row.alts:SetText(KitCheck.SupplyAlts(rows[index], now))
         local lineHeight, altsHeight = row.line:GetStringHeight(), row.alts:GetStringHeight()
         local height = KitCheck.SUPPLY_ROW_HEIGHT

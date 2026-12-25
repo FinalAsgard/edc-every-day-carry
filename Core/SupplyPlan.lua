@@ -174,12 +174,26 @@ function SupplyPlan.Withdrawals(rows)
     return result
 end
 
--- "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8"
-function SupplyPlan.Line(row)
+-- "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8", and with
+-- the recipe's reagents (row.reagents, named by nameOf): "... · Craft 8 · 8
+-- Raw Fish, 8 Mild Spices". A recipe EDC can't use says why instead (row.statusText).
+function SupplyPlan.Line(row, nameOf)
     local line = row.name .. ": alts need " .. row.need .. " · you have " .. row.have .. " (" .. row.bank
         .. " bank, " .. row.bags .. " bags)"
     if row.craft > 0 then
         line = line .. " · Craft " .. row.craft
+        if row.reagents ~= nil and #row.reagents > 0 then
+            local parts = {}
+            local index
+            for index = 1, #row.reagents do
+                local reagent = row.reagents[index]
+                table.insert(parts, reagent.count .. " "
+                    .. tostring(nameOf ~= nil and nameOf(reagent.itemID) or reagent.itemID))
+            end
+            line = line .. " · " .. table.concat(parts, ", ")
+        elseif row.statusText ~= nil then
+            line = line .. " · " .. row.statusText
+        end
     end
     return line
 end

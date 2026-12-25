@@ -34,7 +34,9 @@ end
 -- A Still need item also carries `derived` (the Craft (self) items it's a
 -- reagent for: { { craftedItemID, crafts, perCraft } }), `derivedCount`, and
 -- `sourceDerived` when no list asked for it; a Craft (self) item carries
--- `craft` ({ shortfall, crafts, status, ... }).
+-- `craft` ({ shortfall, crafts, status, ... }). `short` counts the Still need
+-- items the launcher counts: those only the alts' crafts need (`supplyOnly`)
+-- are left out.
 --           allSet, activeLists }.
 -- Leave behind holds every item over its maximum: `extra` is how many to
 -- leave, and `mode` says whether a Carry count or a Limit set the maximum.
@@ -45,11 +47,27 @@ function CarrySummary.Build(options)
         return tostring(itemID)
     end
     local stillNeed, leaveBehind = {}, {}
+    local short = 0
     for itemID, requirement in pairs(options.requirements or {}) do
         local have = carried[itemID] or 0
         local status = Requirement.Status(requirement, have)
         if status == "missing" or status == "short" then
+            -- Reagents only the alts' crafts need are still needed (Take and
+            -- Buy cover them) but never count toward the glow.
+            local supplyOnly = false
+            if (requirement.derivedSupply or 0) > 0 then
+                local own = { min = requirement.min - requirement.derivedSupply, max = requirement.max }
+                if requirement.max ~= Requirement.UNBOUNDED then
+                    own.max = requirement.max - requirement.derivedSupply
+                end
+                local ownStatus = Requirement.Status(own, have)
+                supplyOnly = ownStatus ~= "missing" and ownStatus ~= "short"
+            end
+            if not supplyOnly then
+                short = short + 1
+            end
             table.insert(stillNeed, {
+                supplyOnly = supplyOnly,
                 itemID = itemID,
                 have = have,
                 need = requirement.min,
@@ -87,6 +105,7 @@ function CarrySummary.Build(options)
     table.sort(leaveBehind, byName)
     return {
         stillNeed = stillNeed,
+        short = short,
         leaveBehind = leaveBehind,
         allSet = #stillNeed == 0 and #leaveBehind == 0,
         activeLists = options.activeLists or {},

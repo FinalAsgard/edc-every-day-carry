@@ -38,11 +38,18 @@ end
 --   carried       function(itemID) -> bags only (other ranks; optional)
 --   recipe        function(itemID) -> status, recipe, extra (RecipeBook.Lookup)
 --   ignored       function(reagentItemID) -> ignored on `recipes` (optional)
+--   supply        itemID -> how many of it the alts need crafted (SupplyPlan
+--                 rows' `craft`; optional). Adds to the crafter's crafts.
+--   supplyEligible function(itemID) -> whether this character crafts it for
+--                 the alts: Craft (self), or no source at all (assumed
+--                 Craft (self), never written). Required with `supply`.
 -- Returns {
 --   crafts  = { [craftedItemID] = { shortfall, crafts, status, professionName,
---               professionNames } },
---   derived = { [reagentItemID] = { count, from = { { craftedItemID, crafts,
---               perCraft } } } },
+--               professionNames, ownCrafts, supplyCrafts } },
+--   derived = { [reagentItemID] = { count, own, supply, from = { {
+--               craftedItemID, crafts, perCraft } } } },
+-- `own` is the part this character's own kit needs and `supply` the part
+-- only the alts' crafts need: the glow counts `own` alone.
 -- }
 function DerivedNeeds.Build(options)
     local requirements = options.requirements or {}
@@ -52,24 +59,44 @@ function DerivedNeeds.Build(options)
     local ignored = options.ignored or function()
         return false
     end
-    local crafts, gross, ranks = {}, {}, {}
+    local supply = options.supply or {}
+    local crafts, gross, grossSupply, ranks = {}, {}, {}, {}
     local derived = {}
     local keys = sortedKeys(requirements)
+    local seen = {}
     local index
     for index = 1, #keys do
-        local itemID = keys[index]
+        seen[keys[index]] = true
+    end
+    local itemID
+    for itemID in pairs(supply) do
+        if not seen[itemID] then
+            table.insert(keys, itemID)
+        end
+    end
+    table.sort(keys)
+    for index = 1, #keys do
+        itemID = keys[index]
         local requirement = requirements[itemID]
-        if requirement.min > 0 and options.isCraftSelf(itemID) then
-            local shortfall = math.max(0, requirement.min - (options.stock(itemID) or 0))
+        local own = requirement ~= nil and requirement.min > 0 and options.isCraftSelf(itemID)
+        local forAlts = (supply[itemID] or 0) > 0 and options.supplyEligible ~= nil
+            and options.supplyEligible(itemID) == true
+        if own or forAlts then
+            local shortfall = own and math.max(0, requirement.min - (options.stock(itemID) or 0)) or 0
+            local altCount = forAlts and supply[itemID] or 0
             local status, recipe, extra = options.recipe(itemID)
-            local entry = { shortfall = shortfall, crafts = 0, status = status }
+            local entry = { shortfall = shortfall, crafts = 0, ownCrafts = 0, supplyCrafts = 0, status = status }
             if status == "known" then
                 entry.professionName = extra
-                entry.crafts = math.ceil(shortfall / recipe.minYield)
+                entry.ownCrafts = math.ceil(shortfall / recipe.minYield)
+                entry.crafts = math.ceil((shortfall + altCount) / recipe.minYield)
+                entry.supplyCrafts = entry.crafts - entry.ownCrafts
             elseif status == "unscanned" then
                 entry.professionNames = extra or {}
             end
-            crafts[itemID] = entry
+            if own or entry.crafts > 0 then
+                crafts[itemID] = entry
+            end
             if status == "known" and entry.crafts > 0 then
                 local slot
                 for slot = 1, #recipe.reagents do
@@ -77,7 +104,8 @@ function DerivedNeeds.Build(options)
                     local key = reagent.itemIDs[1]
                     if not ignored(key) then
                         local perCraft = reagent.count
-                        gross[key] = (gross[key] or 0) + entry.crafts * perCraft
+                        gross[key] = (gross[key] or 0) + entry.ownCrafts * perCraft
+                        grossSupply[key] = (grossSupply[key] or 0) + entry.supplyCrafts * perCraft
                         derived[key] = derived[key] or { from = {} }
                         table.insert(derived[key].from, { craftedItemID = itemID, crafts = entry.crafts,
                             perCraft = perCraft })
@@ -91,8 +119,8 @@ function DerivedNeeds.Build(options)
             end
         end
     end
-    local key, need
-    for key, need in pairs(gross) do
+    local key
+    for key in pairs(derived) do
         local credit = 0
         local rankID
         for rankID in pairs(ranks[key]) do
@@ -100,9 +128,14 @@ function DerivedNeeds.Build(options)
                 credit = credit + (carried(rankID) or 0)
             end
         end
-        local count = math.max(0, need - credit)
-        if count > 0 then
-            derived[key].count = count
+        -- Carried ranks cover this character's own kit first.
+        local ownNeed = math.max(0, (gross[key] or 0) - credit)
+        credit = credit - ((gross[key] or 0) - ownNeed)
+        local supplyNeed = math.max(0, (grossSupply[key] or 0) - credit)
+        if ownNeed + supplyNeed > 0 then
+            derived[key].count = ownNeed + supplyNeed
+            derived[key].own = ownNeed
+            derived[key].supply = supplyNeed
         else
             derived[key] = nil
         end
@@ -170,7 +203,8 @@ function DerivedNeeds.Apply(requirements, derived, nameOf)
             end
             result.derived = need.from
             result.derivedCount = d
-            result.derivedOwn = d
+            result.derivedOwn = need.own or d
+            result.derivedSupply = need.supply or 0
             merged[itemID] = result
         end
     end
@@ -217,4 +251,25 @@ function DerivedNeeds.DetailLines(from, nameOf)
             .. part.crafts .. (part.crafts == 1 and " craft" or " crafts") .. " × " .. part.perCraft)
     end
     return lines
+end
+
+-- The reagents a Supply row's Craft count takes: { { itemID, count } } in the
+-- recipe's order, crafts rounded up by the minimum yield. Reagents ignored
+-- on `recipes` are left out. Nil unless the recipe is known and something is
+-- crafted.
+function DerivedNeeds.Reagents(recipe, itemCount, ignored)
+    if type(recipe) ~= "table" or (itemCount or 0) <= 0 then
+        return nil
+    end
+    local crafts = math.ceil(itemCount / recipe.minYield)
+    local reagents = {}
+    local slot
+    for slot = 1, #recipe.reagents do
+        local reagent = recipe.reagents[slot]
+        local itemID = reagent.itemIDs[1]
+        if ignored == nil or not ignored(itemID) then
+            table.insert(reagents, { itemID = itemID, count = crafts * reagent.count })
+        end
+    end
+    return reagents
 end

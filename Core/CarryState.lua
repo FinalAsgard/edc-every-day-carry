@@ -122,19 +122,32 @@ function State:OwnStock(itemID)
     return (self.counts[itemID] or 0) + (bank or 0)
 end
 
--- The lists' requirements, their names, and the Craft (self) derivation
--- (DerivedNeeds.Build) over them.
-function State:Derivation()
-    local requirements, names = ActiveRequirements.Build(self:SourceOptions())
+-- Whether this character crafts itemID for the alts: its own source is Craft
+-- (self), or it has none (Craft (self) is assumed for Supply and its
+-- reagents only; nothing is written). A source the crafter set wins.
+function State:CraftsForAlts(itemID)
     local record = self:Character()
     if record == nil then
-        return requirements, names, { crafts = {}, derived = {} }
+        return false
     end
     local key, routeNames = self:RouteCharacters()
-    local derivation = addon.DerivedNeeds.Build({
+    local source = addon.CharacterRoutes.Resolve(record, itemID, key, routeNames).source
+    return source == "craft" or source == nil or source == "none"
+end
+
+-- DerivedNeeds.Build over the lists' requirements, with `supply` (itemID ->
+-- items the alts need crafted) or without.
+function State:Derive(requirements, supply)
+    local record = self:Character()
+    local key, routeNames = self:RouteCharacters()
+    return addon.DerivedNeeds.Build({
         requirements = requirements,
         isCraftSelf = function(itemID)
             return addon.CharacterRoutes.Resolve(record, itemID, key, routeNames).source == "craft"
+        end,
+        supply = supply,
+        supplyEligible = function(itemID)
+            return self:CraftsForAlts(itemID)
         end,
         stock = function(itemID)
             return self:OwnStock(itemID)
@@ -149,7 +162,38 @@ function State:Derivation()
             return Ignores.IsIgnored(record, Ignores.RECIPES, itemID)
         end,
     })
-    return requirements, names, derivation
+end
+
+-- The requirements with only this character's own derived needs added: what
+-- Supply measures the crafter's own kit by (no alts' crafts, so no loop).
+function State:OwnRequirements()
+    local requirements = ActiveRequirements.Build(self:SourceOptions())
+    if self:Character() == nil then
+        return requirements
+    end
+    return addon.DerivedNeeds.Apply(requirements, self:Derive(requirements).derived, self.nameOf)
+end
+
+-- The lists' requirements, their names, and the Craft (self) derivation
+-- (DerivedNeeds.Build) over them, with the alts' crafts added: what the
+-- alts' Supply needs crafted counts toward the crafts, and its reagents join
+-- the derived needs (marked `supply`, so they never count toward the glow).
+function State:Derivation()
+    local requirements, names = ActiveRequirements.Build(self:SourceOptions())
+    local record = self:Character()
+    if record == nil then
+        return requirements, names, { crafts = {}, derived = {} }
+    end
+    local supply
+    local rows = self:SupplyRows(nil, requirements)
+    local index
+    for index = 1, #rows do
+        if rows[index].craft > 0 then
+            supply = supply or {}
+            supply[rows[index].itemID] = rows[index].craft
+        end
+    end
+    return requirements, names, self:Derive(requirements, supply)
 end
 
 -- What applies right now: the lists' requirements with the derived reagent
@@ -704,6 +748,30 @@ end
 -- characters need, from their last saved lists, profiles, ignores, bags
 -- and banks. Empty without a library.
 function State:Supply(now)
+    local rows = self:SupplyRows(now)
+    local record = self:Character()
+    local index
+    for index = 1, #rows do
+        local row = rows[index]
+        if row.craft > 0 and record ~= nil and self:CraftsForAlts(row.itemID) then
+            local status, recipe = self:RecipeStatus(row.itemID)
+            row.status = status
+            if status == "known" then
+                row.reagents = addon.DerivedNeeds.Reagents(recipe, row.craft, function(itemID)
+                    return Ignores.IsIgnored(record, Ignores.RECIPES, itemID)
+                end)
+            else
+                row.statusText = addon.DerivedNeeds.STATUS_TEXT[status]
+            end
+        end
+    end
+    return rows
+end
+
+-- The plain Supply rows (SupplyPlan.Build), measured against this
+-- character's own kit without the alts' crafts. `requirements` (optional):
+-- the lists' requirements, when the caller has them.
+function State:SupplyRows(now, requirements)
     if self.library == nil or self.characterKey == nil then
         return {}
     end
@@ -712,7 +780,14 @@ function State:Supply(now)
     for index = 1, #characters do
         characters[index].record = self.library:Character(characters[index].key)
     end
-    local own = self:Requirements()
+    local own
+    if self:Character() == nil then
+        own = {}
+    elseif requirements ~= nil then
+        own = addon.DerivedNeeds.Apply(requirements, self:Derive(requirements).derived, self.nameOf)
+    else
+        own = self:OwnRequirements()
+    end
     local record = self:Character()
     return addon.SupplyPlan.Build({
         currentKey = self.characterKey,

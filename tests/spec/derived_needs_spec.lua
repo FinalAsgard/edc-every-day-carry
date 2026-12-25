@@ -198,3 +198,32 @@ test.test("row texts: Craft N, the status lines, and what a reagent is for", fun
     test.assertEqual("Spiced Bread: 2 crafts × 3", DerivedNeeds.DetailLines(two, nameOf)[2])
     test.assertEqual("Craft: Cooked Fish, Spiced Bread", DerivedNeeds.Label(two, nameOf))
 end)
+
+test.test("supply crafts add to the total and are kept apart as supply", function()
+    local requirements = Requirement.Build({ { name = "Base", entries = { carry(COOKED, 2) } } })
+    local result = DerivedNeeds.Build({
+        requirements = requirements,
+        isCraftSelf = function()
+            return true
+        end,
+        supply = { [COOKED] = 8, [BREAD] = 4 },
+        supplyEligible = function(itemID)
+            return itemID == COOKED
+        end,
+        stock = function()
+            return 0
+        end,
+        recipe = function(itemID)
+            return "known", RECIPES[itemID], "Cooking"
+        end,
+    })
+    test.assertEqual(10, result.crafts[COOKED].crafts)
+    test.assertEqual(2, result.crafts[COOKED].ownCrafts)
+    test.assertEqual(10, result.derived[RAW].count)
+    test.assertEqual(2, result.derived[RAW].own)
+    test.assertEqual(8, result.derived[RAW].supply)
+    test.assertEqual(nil, result.crafts[BREAD], "not eligible: nothing derived")
+    local merged = DerivedNeeds.Apply(requirements, result.derived, nameOf)
+    test.assertEqual(2, merged[RAW].derivedOwn)
+    test.assertEqual(8, merged[RAW].derivedSupply)
+end)
