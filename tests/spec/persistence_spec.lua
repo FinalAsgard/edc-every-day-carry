@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/RouteMenus.lua", "Core/Persistence.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/Persistence.lua")
 local Persistence = addon.Persistence
 
 local function newClient(database)
@@ -546,6 +546,7 @@ test.test("damaged ignores are repaired, and ignores for lists that are gone are
             ignores = {
                 universal = { [100] = { locked = true }, [200] = "yes", bad = { locked = true } },
                 tank = { [300] = { locked = false } },
+                recipes = { [600] = { locked = true } },
                 gone = { [400] = { locked = false } },
                 [5] = { [500] = {} },
             },
@@ -560,6 +561,7 @@ test.test("damaged ignores are repaired, and ignores for lists that are gone are
     test.assertFalse(ignores.universal[200].locked, "a damaged ignore becomes unlocked")
     test.assertEqual(nil, ignores.universal.bad)
     test.assertFalse(ignores.tank[300].locked)
+    test.assertTrue(ignores.recipes[600].locked, "ignored derived reagents are kept")
     test.assertEqual(nil, ignores.gone, "a deleted list's ignores go")
     test.assertEqual(nil, ignores[5])
     test.assertEqual("table", type(database.characters.bryn.ignores))

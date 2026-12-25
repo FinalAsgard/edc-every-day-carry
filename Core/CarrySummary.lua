@@ -23,12 +23,18 @@ end
 --   carried       itemID -> count in the bags
 --   nameOf        function(itemID) -> the item's name (for sorting)
 --   activeLists   the names of the active modifier lists
+--   crafts        craftedItemID -> { shortfall, crafts, status, ... } for the
+--                 Craft (self) items (DerivedNeeds; optional)
 -- Returns { stillNeed = { { itemID, have, need, status, source, sourceId,
 --           entry } },
 --           leaveBehind = { { itemID, have, max, extra, mode, source,
 --           sourceId, entry } },
 -- `entry` is the deciding list's row (sources and dispositions come from
 -- the character, by item ID: CarryState:Routes).
+-- A Still need item also carries `derived` (the Craft (self) items it's a
+-- reagent for: { { craftedItemID, crafts, perCraft } }), `derivedCount`, and
+-- `sourceDerived` when no list asked for it; a Craft (self) item carries
+-- `craft` ({ shortfall, crafts, status, ... }).
 --           allSet, activeLists }.
 -- Leave behind holds every item over its maximum: `extra` is how many to
 -- leave, and `mode` says whether a Carry count or a Limit set the maximum.
@@ -52,6 +58,10 @@ function CarrySummary.Build(options)
                 sourceId = requirement.minSourceId,
                 entry = requirement.minEntry,
                 name = nameOf(itemID) or "",
+                derived = requirement.derived,
+                derivedCount = requirement.derivedCount,
+                sourceDerived = requirement.minSourceDerived,
+                craft = (options.crafts or {})[itemID],
             })
         elseif status == "over" then
             table.insert(leaveBehind, {

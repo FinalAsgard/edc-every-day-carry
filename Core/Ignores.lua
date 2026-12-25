@@ -7,9 +7,13 @@ local _, addon = ...
 -- until it's removed. Pure Lua, working on one character's saved record:
 --   character.ignores  list id -> { [itemID] = { locked = true | false } }
 -- The Universal list's id here is UNIVERSAL, the character's own CHARACTER.
+-- RECIPES is the reagents Craft (self) items derive (DerivedNeeds): ignoring
+-- one there removes it from every derived need on this character.
 local Ignores = {
     UNIVERSAL = "universal",
     CHARACTER = "character",
+    RECIPES = "recipes",
+    RECIPES_NAME = "Recipes",
 }
 addon.Ignores = Ignores
 

@@ -141,6 +141,15 @@ local function startInterface(database, characterKey, character)
         end,
         library = library,
         characterKey = characterKey,
+        -- Craft (self): the professions and whether recipes can be read, from
+        -- the recipe scanner (built below).
+        recipeContext = function()
+            local recipeScanner = addon.recipeScanner
+            if recipeScanner == nil then
+                return nil, nil
+            end
+            return recipeScanner:Professions(), recipeScanner:Available()
+        end,
     })
     local scanner = addon.BagScanner.Create(environment)
     -- Every rescan (already debounced) and logout also save these bags

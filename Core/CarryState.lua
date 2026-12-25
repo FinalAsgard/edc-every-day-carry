@@ -39,6 +39,9 @@ end
 --   nameOf        function(itemID) -> name, for sorting
 --   library       the Library (optional: without it, only Base applies)
 --   characterKey  this character's key in the library
+--   recipeContext function() -> professions, available: the character's
+--                 professions ({ { key, name } }, nil when they can't be read)
+--                 and whether this client can read recipes (optional)
 function CarryState.Create(options)
     local state = setmetatable({
         base = options.base,
@@ -47,6 +50,7 @@ function CarryState.Create(options)
         nameOf = options.nameOf,
         library = options.library,
         characterKey = options.characterKey,
+        recipeContext = options.recipeContext,
         counts = {},
         listeners = {},
         editors = {},
@@ -101,17 +105,74 @@ function State:Sources()
     return ActiveRequirements.Sources(self:SourceOptions())
 end
 
+-- How this character makes itemID (RecipeBook.Lookup): status, recipe, extra.
+function State:RecipeStatus(itemID)
+    local record = self:Character()
+    local professions, available
+    if self.recipeContext ~= nil then
+        professions, available = self.recipeContext()
+    end
+    return addon.RecipeBook.Lookup(record ~= nil and record.recipes or nil, itemID, professions, available)
+end
+
+-- This character's own count of itemID: bags plus its last-seen bank.
+function State:OwnStock(itemID)
+    local record = self:Character()
+    local bank = record ~= nil and addon.BankSnapshot ~= nil and addon.BankSnapshot.Count(record.bank, itemID) or 0
+    return (self.counts[itemID] or 0) + (bank or 0)
+end
+
+-- The lists' requirements, their names, and the Craft (self) derivation
+-- (DerivedNeeds.Build) over them.
+function State:Derivation()
+    local requirements, names = ActiveRequirements.Build(self:SourceOptions())
+    local record = self:Character()
+    if record == nil then
+        return requirements, names, { crafts = {}, derived = {} }
+    end
+    local key, routeNames = self:RouteCharacters()
+    local derivation = addon.DerivedNeeds.Build({
+        requirements = requirements,
+        isCraftSelf = function(itemID)
+            return addon.CharacterRoutes.Resolve(record, itemID, key, routeNames).source == "craft"
+        end,
+        stock = function(itemID)
+            return self:OwnStock(itemID)
+        end,
+        carried = function(itemID)
+            return self.counts[itemID] or 0
+        end,
+        recipe = function(itemID)
+            return self:RecipeStatus(itemID)
+        end,
+        ignored = function(itemID)
+            return Ignores.IsIgnored(record, Ignores.RECIPES, itemID)
+        end,
+    })
+    return requirements, names, derivation
+end
+
+-- What applies right now: the lists' requirements with the derived reagent
+-- needs added (DerivedNeeds.Apply).
 function State:Requirements()
-    return (ActiveRequirements.Build(self:SourceOptions()))
+    local requirements, _, derivation = self:Derivation()
+    return addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf)
+end
+
+-- The Craft (self) items with their shortfall, crafts and recipe status.
+function State:Crafts()
+    local _, _, derivation = self:Derivation()
+    return derivation.crafts
 end
 
 function State:Summary()
-    local requirements, names = ActiveRequirements.Build(self:SourceOptions())
+    local requirements, names, derivation = self:Derivation()
     return CarrySummary.Build({
-        requirements = requirements,
+        requirements = addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf),
         carried = self.counts,
         nameOf = self.nameOf,
         activeLists = names,
+        crafts = derivation.crafts,
     })
 end
 
@@ -203,7 +264,7 @@ function State:CanIgnore(listId)
     if self:Character() == nil then
         return false
     end
-    return listId == Ignores.UNIVERSAL or listId == Ignores.CHARACTER
+    return listId == Ignores.UNIVERSAL or listId == Ignores.CHARACTER or listId == Ignores.RECIPES
         or (listId ~= nil and self:IsLinked(listId))
 end
 
@@ -254,12 +315,14 @@ function State:Ignored()
     for index = 1, #all do
         local ignore = all[index]
         local counting = ignore.listId == Ignores.UNIVERSAL or ignore.listId == Ignores.CHARACTER
-            or (self.library ~= nil and self.library:IsActive(self.characterKey, ignore.listId))
+            or ignore.listId == Ignores.RECIPES or (self.library ~= nil and self.library:IsActive(self.characterKey, ignore.listId))
         if counting then
             if ignore.listId == Ignores.UNIVERSAL then
                 ignore.listName = ActiveRequirements.UNIVERSAL
             elseif ignore.listId == Ignores.CHARACTER then
                 ignore.listName = self.characterName or ActiveRequirements.BASE
+            elseif ignore.listId == Ignores.RECIPES then
+                ignore.listName = Ignores.RECIPES_NAME
             else
                 ignore.listName = self:List(ignore.listId).name
             end

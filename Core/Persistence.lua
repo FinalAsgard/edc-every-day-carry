@@ -268,7 +268,7 @@ local function repairProfiles(character, lists)
     end
 end
 
--- Ignores by list id ("universal", "character" or a library list) and item ID,
+-- Ignores by list id ("universal", "character", "recipes" or a library list) and item ID,
 -- each { locked = boolean }. Ignores for lists that are gone are dropped.
 local function repairIgnores(ignores, lists)
     local repaired = {}
@@ -278,7 +278,8 @@ local function repairIgnores(ignores, lists)
     local listId, items
     for listId, items in pairs(ignores) do
         if type(listId) == "string" and type(items) == "table"
-            and (listId == addon.Ignores.UNIVERSAL or listId == addon.Ignores.CHARACTER or lists[listId] ~= nil)
+            and (listId == addon.Ignores.UNIVERSAL or listId == addon.Ignores.CHARACTER
+                or listId == addon.Ignores.RECIPES or lists[listId] ~= nil)
         then
             local kept = {}
             local itemID, ignore

@@ -4,7 +4,7 @@ local FakeFrames = require("tests.fake_frames")
 local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
-    "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/RouteMenus.lua",
+    "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
@@ -2216,7 +2216,8 @@ test.test("Kit check rows show the source on Still need and the action on Leave 
     world.state:SetCounts({ [400] = 2, [500] = 2, [600] = 2, [700] = 2 })
     world.window:Show()
 
-    test.assertEqual("Craft", routeText(world, "Morning Glory Dew"), "crafted here")
+    test.assertEqual("Open the profession window that crafts this item", routeText(world, "Morning Glory Dew"),
+        "crafted here, with no profession read yet")
     test.assertEqual("Brin Hollowmere · 0 in bank, 0 on hand", routeText(world, "Major Healing Potion"), "never seen: zero")
     test.assertEqual("No source", routeText(world, "Elixir of the Mongoose"), "no source: the No source group")
     test.assertEqual("Sell", routeText(world, "Thing 400"))
@@ -2457,4 +2458,63 @@ test.test("an unrelated refresh keeps the profile column's scroll; choosing a pr
     local top = 29 * (addon.MissionProfiles.PROFILE_ROW + 2)
     test.assertTrue(column.offset <= top and top + addon.MissionProfiles.PROFILE_ROW <= column.offset + column.viewHeight,
         "Trip 30 scrolled into view")
+end)
+
+-- Craft (self) on the Kit check (#111): Morning Glory Dew (100) is cooked
+-- from 2 Major Healing Potion (200) and 1 Elixir of the Mongoose (300).
+local function craftWorld()
+    local world = newWorld({ carry(100, 3) })
+    local aria = world.database.characters.aria
+    addon.CharacterRoutes.SetSource(aria, 100, "craft", "aria", "Aria", "aria")
+    addon.RecipeBook.Record(aria.recipes, { key = "185", name = "Cooking", recipes = {
+        { itemID = 100, recipeID = 1, minYield = 1,
+            reagents = { { itemIDs = { 200 }, count = 2 }, { itemIDs = { 300 }, count = 1 } } },
+    } }, 1)
+    world.state:SetCounts({})
+    world.window:Show()
+    return world
+end
+
+test.test("a Craft (self) row reads Craft N and its reagents say what they're for", function()
+    local world = craftWorld()
+
+    test.assertEqual("Craft 3", routeText(world, "Morning Glory Dew"))
+    local potion = kitRow(world, "Major Healing Potion")
+    test.assertEqual("for Morning Glory Dew", potion.source.text)
+    test.assertEqual("0 / 6", potion.count.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    test.assertEqual("Morning Glory Dew: 3 crafts × 2", potion.tooltipLines[1])
+    test.assertEqual("No source", routeText(world, "Elixir of the Mongoose"), "grouped like any Still need row")
+end)
+
+test.test("a derived row offers Set Source Location and Ignore on recipes", function()
+    local world = craftWorld()
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    test.assertEqual("Set Source Location ›,Ignore on this character", rowMenuLabels(world))
+    chooseRowMenu(world, "Set Source Location ›")
+    chooseRowMenu(world, "Vendor")
+    test.assertEqual("vendor", world.database.characters.aria.sources[300].kind)
+    test.assertEqual("Vendor", routeText(world, "Elixir of the Mongoose"))
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    chooseRowMenu(world, "Ignore on this character")
+    test.assertTrue(world.state:IsIgnored(addon.Ignores.RECIPES, 300))
+    test.assertEqual(nil, string.find(texts(world), "Elixir of the Mongoose", 1, true), "only the ignored line keeps it")
+    test.assertContains(texts(world), "Ignoring 1 item")
+end)
+
+test.test("an unscanned or unknown Craft (self) row says why and derives nothing", function()
+    local world = newWorld({ carry(100, 3) })
+    addon.CharacterRoutes.SetSource(world.database.characters.aria, 100, "craft", "aria", "Aria", "aria")
+    world.state:SetCounts({})
+    world.window:Show()
+    test.assertEqual("Open the profession window that crafts this item", routeText(world, "Morning Glory Dew"))
+    test.assertEqual(nil, string.find(texts(world), "Major Healing Potion", 1, true))
+
+    world.state.recipeContext = function()
+        return { { key = "185", name = "Cooking" } }, true
+    end
+    addon.RecipeBook.Record(world.database.characters.aria.recipes, { key = "185", name = "Cooking", recipes = {} }, 1)
+    world.state:Changed()
+    test.assertEqual("You don't know this recipe", routeText(world, "Morning Glory Dew"))
 end)

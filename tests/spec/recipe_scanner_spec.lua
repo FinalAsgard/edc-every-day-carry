@@ -1,7 +1,7 @@
 local test = require("tests.test_helper")
 local FakeFrames = require("tests.fake_frames")
 
-local addon = test.newAddon("Core/RecipeBook.lua", "Adapters/RecipeScanner.lua")
+local addon = test.newAddon("Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Adapters/RecipeScanner.lua")
 local RecipeScanner = addon.RecipeScanner
 
 -- A faked C_TradeSkillUI with Cooking open: one learned recipe with a basic

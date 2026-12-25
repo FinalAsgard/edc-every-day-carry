@@ -1054,9 +1054,21 @@ function View:Row(index)
     row:SetScript("OnEnter", function()
         addon.ItemTooltip.Show(self.environment, row, row.itemID)
         local tooltip = self.environment.GameTooltip
-        if row.sourceAge ~= nil and type(tooltip) == "table" and type(tooltip.AddLine) == "function" then
-            pcall(tooltip.AddLine, tooltip, row.sourceAge, 1, 1, 1)
-            pcall(tooltip.Show, tooltip)
+        if type(tooltip) == "table" and type(tooltip.AddLine) == "function" then
+            local lines = {}
+            if row.sourceAge ~= nil then
+                table.insert(lines, row.sourceAge)
+            end
+            local index
+            for index = 1, #(row.tooltipLines or {}) do
+                table.insert(lines, row.tooltipLines[index])
+            end
+            for index = 1, #lines do
+                pcall(tooltip.AddLine, tooltip, lines[index], 1, 1, 1)
+            end
+            if #lines > 0 then
+                pcall(tooltip.Show, tooltip)
+            end
         end
     end)
     row:SetScript("OnLeave", function()
@@ -1084,6 +1096,33 @@ KitCheck.SECTION_GAP = 14
 KitCheck.GROUP_HEADING = 18
 KitCheck.MAX_HEIGHT = 8 * (KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP)
 
+-- The line under a row's name: the list that set it, and for a derived
+-- reagent what it's for ("Base · for Cooked Fish", or just "for Cooked Fish"
+-- when only a recipe wants it).
+function View.SourceText(item, nameOf)
+    local forText = item.derived ~= nil and addon.DerivedNeeds.ForText(item.derived, nameOf) or nil
+    if forText == nil then
+        return item.source or ""
+    end
+    if item.sourceDerived or item.source == nil then
+        return forText
+    end
+    return tostring(item.source) .. " · " .. forText
+end
+
+-- Extra lines for a row's tooltip: each recipe a derived reagent is for,
+-- and on an unscanned Craft (self) row, the professions not read yet.
+function View.TooltipLines(item, nameOf)
+    local lines = {}
+    if item.derived ~= nil then
+        lines = addon.DerivedNeeds.DetailLines(item.derived, nameOf)
+    end
+    if item.craft ~= nil and item.craft.status == "unscanned" and #(item.craft.professionNames or {}) > 0 then
+        table.insert(lines, "Not read yet: " .. table.concat(item.craft.professionNames, ", "))
+    end
+    return lines
+end
+
 -- The quiet label under a row's count: the source on Still need ("Vendor",
 -- "Craft", "Thrall · 2 in bank, 10 on hand"), unless this character's own
 -- bank covers it; the action on Leave behind ("Bank", "Mail to Thrall").
@@ -1108,6 +1147,13 @@ function View:RouteLabel(section, item, covered)
     if routes.source == "craftedOn" or routes.source == "from" then
         local inBank, onHand = self.state:Stock(routes.sourceCharacter, item.itemID)
         return addon.CharacterSnapshot.SourceText(routes.sourceName, inBank, onHand), false
+    end
+    -- Craft (self): "Craft 5", or why EDC can't work it out.
+    if routes.source == "craft" and item.craft ~= nil then
+        local text = addon.DerivedNeeds.CraftText(item.craft)
+        if text ~= nil then
+            return text, false
+        end
     end
     return RowRoutes.SourceLabel(routes), false
 end
@@ -1177,11 +1223,12 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.sourceId = item.sourceId
             row.icon:SetTexture(icon)
             row.name:SetText(name)
-            row.source:SetText(item.source or "")
+            row.source:SetText(View.SourceText(item, self.state.nameOf))
             row.count:SetText(countText(item))
             local hint, age, covered = entry.hint, entry.age, entry.covered
             row.section = section
             row.entry = item.entry
+            row.derived = item.derived
             row.listName = item.source
             row.group = group.label
             -- Own bank first: when it covers the shortfall, the bank hint says
@@ -1192,6 +1239,7 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             end
             row.routeForgotten = forgotten
             row.sourceAge = nil
+            row.tooltipLines = View.TooltipLines(item, self.state.nameOf)
             if not covered and section == "need" then
                 local routes = self.state:Routes(item.itemID)
                 if routes.source == "from" then
@@ -1278,6 +1326,7 @@ function View:Refresh()
             self.rows[index].itemID = nil
             self.rows[index].sourceId = nil
             self.rows[index].entry = nil
+            self.rows[index].derived = nil
             self.rows[index]:Hide()
         end
         local view = math.min(y, KitCheck.MAX_HEIGHT)
@@ -1362,7 +1411,7 @@ function View:RowMenuActions(row)
     local actions = {}
     local listId, itemID = row.sourceId, row.itemID
     local editor = self.state:EditorFor(listId)
-    if editor ~= nil and row.entry ~= nil then
+    if (editor ~= nil and row.entry ~= nil) or (row.derived ~= nil and self.state:Character() ~= nil) then
         local _, _, characters = self.state:RouteCharacters()
         if row.section == "need" then
             table.insert(actions, { addon.RowRoutes.SOURCE_MENU .. " ›", nil, submenu = function()
@@ -1379,6 +1428,11 @@ function View:RowMenuActions(row)
                     end)
             end })
         end
+    end
+    -- A derived reagent is ignored on `recipes`: that removes it from every
+    -- derived need on this character (a list's own Carry stays).
+    if row.derived ~= nil and row.section == "need" then
+        listId = addon.Ignores.RECIPES
     end
     if listId ~= nil and self.state:CanIgnore(listId) then
         table.insert(actions, { KitCheck.IGNORE, function()
