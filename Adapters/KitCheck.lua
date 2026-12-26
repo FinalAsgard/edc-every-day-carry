@@ -51,6 +51,9 @@ local KitCheck = {
     UNIVERSAL_NOTE = "New: a Universal list that every character shares, always on. It's on the Base loadout page.",
     NOTE_HEIGHT = 52,
     MOVING_OUT = "Moving out",
+    -- The Craft N button sits left of the count.
+    CRAFT_WIDTH = 82,
+    CRAFT_OFFSET = 66,
 }
 addon.KitCheck = KitCheck
 
@@ -86,6 +89,9 @@ function KitCheck.Create(options)
         -- Errands (optional): the one-click buttons for the open town
         -- window.
         errands = options.errands,
+        -- crafter (optional): CraftButton, the Craft N button on own-craft
+        -- rows while a profession window is open.
+        crafter = options.crafter,
         -- now(): the time, for Supply ages (optional).
         now = options.now,
         tab = "kit",
@@ -1109,6 +1115,22 @@ function View:Row(index)
     end)
     warning:Hide()
     row.warning = warning
+    -- "Craft 5": one click crafts the batch (CraftButton); hidden unless the
+    -- profession window is open and the client can craft.
+    local craft = self:CreateFrame("Button", row)
+    craft:SetSize(KitCheck.CRAFT_WIDTH, 22)
+    craft:SetPoint("RIGHT", row, "RIGHT", -KitCheck.CRAFT_OFFSET, 0)
+    craft.fill = Theme.Fill(craft, "raised")
+    craft.edges = Theme.Border(craft, "border")
+    craft.label = Theme.Text(craft, "", "semibold", 11, "text")
+    craft.label:SetPoint("CENTER", craft, "CENTER", 0, 0)
+    craft:SetScript("OnClick", function()
+        if self.crafter ~= nil and row.itemID ~= nil and craft.wanted ~= nil then
+            self.crafter:Craft(row.itemID, craft.wanted)
+        end
+    end)
+    craft:Hide()
+    row.craft = craft
     row:SetScript("OnEnter", function()
         addon.ItemTooltip.Show(self.environment, row, row.itemID)
         local tooltip = self.environment.GameTooltip
@@ -1232,6 +1254,33 @@ function View:RouteLabel(section, item, covered)
     return RowRoutes.SourceLabel(routes), false
 end
 
+-- The Craft N button on a Still need row this character crafts itself,
+-- while the profession window is open (CraftButton decides; hidden where the
+-- client can't craft). N is the crafts the row needs, capped by the reagents
+-- in the bags.
+function View:RefreshCraftButton(row, section, item, covered)
+    local button = row.craft
+    button.wanted = nil
+    local offer
+    if self.crafter ~= nil and section == "need" and not covered and item.craft ~= nil
+        and item.craft.status == "known"
+    then
+        local wanted = item.craft.ownCrafts or item.craft.crafts or 0
+        offer = self.crafter:Offer(item.itemID, wanted)
+        if offer ~= nil then
+            button.wanted = wanted
+        end
+    end
+    if offer ~= nil then
+        button.label:SetText(offer.text)
+        button:Show()
+        row.name:SetPoint("RIGHT", row, "RIGHT", -(KitCheck.CRAFT_OFFSET + KitCheck.CRAFT_WIDTH + 8), 0)
+    else
+        button:Hide()
+        row.name:SetPoint("RIGHT", row, "RIGHT", -96, 0)
+    end
+end
+
 -- A place group's heading inside a section ("Vendor · 3"), from the pool.
 function View:PlaceHeading(index)
     local headings = self.need.groupHeadings
@@ -1331,6 +1380,7 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
                     row.sourceAge = self.state:SourceAge(routes.sourceCharacter, self.now ~= nil and self.now() or nil)
                 end
             end
+            self:RefreshCraftButton(row, section, item, covered)
             row.count:ClearAllPoints()
             if route ~= nil then
                 row.route:SetText(route)

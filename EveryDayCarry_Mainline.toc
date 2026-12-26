@@ -49,6 +49,7 @@ Core/BankSnapshot.lua
 Core/CharacterSnapshot.lua
 Core/SupplyPlan.lua
 Core/SupplyGroups.lua
+Core/CraftPlan.lua
 Core/QuoteDeck.lua
 Core/QuoteTiming.lua
 Data/Quotes.lua
@@ -76,6 +77,7 @@ Adapters/BagOverlay.lua
 Adapters/TooltipHook.lua
 Adapters/BankWatcher.lua
 Adapters/RecipeScanner.lua
+Adapters/CraftButton.lua
 Adapters/QuoteCard.lua
 Adapters/MinimapButton.lua
 Adapters/AddonOptions.lua

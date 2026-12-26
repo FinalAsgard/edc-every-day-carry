@@ -353,6 +353,12 @@ local function startInterface(database, characterKey, character)
                 bankHint = bankHint,
                 onMovingOut = movingOut,
                 errands = addon.errands,
+                crafter = addon.CraftButton.Create({
+                    environment = environment,
+                    scanner = addon.recipeScanner,
+                    state = carry,
+                    clientId = clientProfile.id,
+                }),
                 now = function()
                     return client:GetTime()
                 end,
