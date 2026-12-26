@@ -1014,9 +1014,8 @@ function State:SaveRequests()
     end
 end
 
--- Supply (SupplyPlan): what this character crafts that the other saved
--- characters need, from their last saved lists, profiles, ignores, bags
--- and banks. Empty without a library. A row to craft carries
+-- Supply (SupplyPlan): what the other characters asked this one for (their
+-- saved requests). Empty without a library. A row to craft carries
 -- `craftsForAlts` (CraftsForAlts: whether this character's own source lets
 -- it craft the item for them), and when it does, its recipe status and
 -- reagents.
@@ -1042,35 +1041,6 @@ function State:Supply(now)
     return rows
 end
 
--- Another character's requirements as its own Kit check sees them: its
--- lists' requirements with its own Craft (self) reagents added
--- (DerivedNeeds.Build and Apply), from its saved sources, recipe cache,
--- recipe ignores and bag and bank snapshots. Only its own kit derives (not
--- what it crafts for others); a reagent it crafts itself derives its own
--- reagents in turn. With no recipe cache nothing derives.
-local function altRequirements(key, record, requirements, names, nameOf)
-    local derivation = addon.DerivedNeeds.Build({
-        requirements = requirements,
-        isCraftSelf = function(itemID)
-            return addon.CharacterRoutes.Resolve(record, itemID, key, names).source == "craft"
-        end,
-        stock = function(itemID)
-            local bank, bags = addon.CharacterSnapshot.Stock(record, itemID)
-            return bank + bags
-        end,
-        carried = function(itemID)
-            return addon.CharacterSnapshot.Count(record.bags, itemID)
-        end,
-        recipe = function(itemID)
-            return addon.RecipeBook.Lookup(record.recipes, itemID)
-        end,
-        ignored = function(itemID)
-            return Ignores.IsIgnored(record, Ignores.RECIPES, itemID)
-        end,
-    })
-    return addon.DerivedNeeds.Apply(requirements, derivation.derived, nameOf)
-end
-
 -- Sets the letter credit (CarryState.Create's supplyCredit).
 function State:SetSupplyCredit(credit)
     self.supplyCredit = credit
@@ -1087,11 +1057,11 @@ function State:CreditSupply(rows)
     return self.supplyCredit(rows) or rows
 end
 
--- The plain Supply rows (SupplyPlan.Build), measured against this
--- character's own kit without the alts' crafts. Each alt's requirements
--- include its own derived reagents, so a reagent it gets From (or Craft on)
--- this character is supplied like any list item. `requirements` (optional):
--- the lists' requirements, when the caller has them.
+-- The plain Supply rows (SupplyPlan.Build): the requests the other
+-- characters saved for this one (their derived reagents and storage needs
+-- are already in them), measured against this character's own kit without
+-- the alts' crafts. `requirements` (optional): the lists' requirements,
+-- when the caller has them.
 function State:SupplyRows(now, requirements)
     if self.library == nil or self.characterKey == nil then
         return {}
@@ -1110,41 +1080,9 @@ function State:SupplyRows(now, requirements)
         own = self:OwnRequirements()
     end
     local record = self:Character()
-    local _, names = self:RouteCharacters()
     return addon.SupplyPlan.Build({
         currentKey = self.characterKey,
-        characters = characters,
-        requirementsFor = function(key, altRecord)
-            local wants = altRequirements(key, altRecord, (ActiveRequirements.Build({
-                universal = self.universal,
-                character = altRecord.characterList or {},
-                characterName = altRecord.displayName,
-                library = self.library,
-                characterKey = key,
-                record = altRecord,
-            })), names, self.nameOf)
-            -- The alt's keep amounts are its wants too, once its bank has
-            -- been seen: Build measures them against its bags and bank, so
-            -- what it lacks for storage is supplied like a list need.
-            if type(altRecord.storage) == "table" and addon.BankSnapshot.Seen(altRecord.bank) then
-                local itemID, keep
-                for itemID, keep in pairs(altRecord.storage) do
-                    if type(keep) == "number" and keep > 0 then
-                        local want = wants[itemID]
-                        local merged = {}
-                        if want ~= nil then
-                            local field, value
-                            for field, value in pairs(want) do
-                                merged[field] = value
-                            end
-                        end
-                        merged.min = (merged.min or 0) + keep
-                        wants[itemID] = merged
-                    end
-                end
-            end
-            return wants
-        end,
+        requests = addon.SupplyRequests.AddressedTo(characters, self.characterKey),
         ownNeed = function(itemID)
             return own[itemID] ~= nil and own[itemID].min or 0
         end,

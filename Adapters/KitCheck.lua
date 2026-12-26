@@ -714,16 +714,20 @@ end
 -- "for Druid, Paladin", then " · 8 Raw Fish, 8 Mild Spices" for a craft.
 function KitCheck.SupplyDetail(entry, nameOf, now)
     local text = entry.forWhom ~= "" and ("for " .. entry.forWhom) or ""
-    -- An alt whose bags were last seen long ago keeps its age and is dimmed.
+    -- A request made long ago keeps its age and is dimmed; a part for the
+    -- alt's bank says so.
     if #(entry.whom or {}) > 0 and now ~= nil then
         local names = {}
         local whomIndex
         for whomIndex = 1, #entry.whom do
             local alt = entry.whom[whomIndex]
             local name = alt.name
+            if (alt.storage or 0) > 0 then
+                name = name .. " (for their bank)"
+            end
             if alt.stale and alt.seenAt ~= nil then
-                name = Theme.ColorCode("faint") .. name .. " ("
-                    .. addon.CharacterSnapshot.AgeText({ seenAt = alt.seenAt }, now) .. ")|r"
+                name = Theme.ColorCode("faint") .. name .. " (Asked "
+                    .. addon.BankSnapshot.Ago(alt.seenAt, now) .. ")|r"
             end
             table.insert(names, name)
         end

@@ -1,12 +1,11 @@
 local _, addon = ...
 
--- Supply: what this character crafts that other characters need, from
--- everyone's last saved lists, profiles, ignores, bags and banks.
+-- Supply: what this character crafts or sends for the other characters,
+-- from the requests they saved for it (SupplyRequests). A supplier never
+-- works out another character's needs: it reads what it was asked for.
 --
--- An alt needs an item from this character when the alt's own source for
--- it (CharacterRoutes, on the alt's record) is Craft on this character or
--- From this character. Their need = their shortfall (minimum less their
--- bags) less their own bank, at least 0. An alt not seen since bag snapshots began counts zero.
+-- An alt's need = its request's count, less what is already in the mail to it
+-- from this character, at least 0.
 --
 -- Spare = this character's bank over its keep amount + bags − their own
 -- kit's need for the item (at least 0). Craft = the alts' total need − spare, at least 0,
@@ -20,9 +19,11 @@ addon.SupplyPlan = SupplyPlan
 
 -- options:
 --   currentKey      this character's key
---   characters      { { key, name, record }, ... } every saved character
---   requirementsFor function(key, record) -> that character's requirements
---                   by itemID (Requirement.Build)
+--   requests        { { key, name, items = { [itemID] = { count, kind,
+--                   storage, at } } }, ... } what the other characters
+--                   asked this one for (SupplyRequests.AddressedTo)
+--   inTransit       function(key, itemID) -> how many this character has
+--                   already mailed that alt (optional: none)
 --   ownNeed         function(itemID) -> this character's own minimum
 --   ownStorage      function(itemID) -> this character's keep amount for its
 --                   bank (0 when none), held back even before the bank is seen
@@ -34,45 +35,34 @@ addon.SupplyPlan = SupplyPlan
 -- ownNeed, reserve (own need less what's worn: the bags hold it back), keep
 -- (the bank holds it back), spare, craft, kind ("craft",
 -- "from" or "mixed": which kinds of alt need it), alts = { { key, name, need,
--- kind, seenAt, stale }, ... } }.
+-- kind, storage (the part for their bank), seenAt (when they asked), stale },
+-- ... } }.
 function SupplyPlan.Build(options)
     local byItem, rows = {}, {}
-    local characters = options.characters or {}
     local index
-    for index = 1, #characters do
-        local character = characters[index]
-        local record = character.record
-        if character.key ~= options.currentKey and type(record) == "table"
-            and addon.CharacterSnapshot.Seen(record.bags)
-        then
-            local requirements = options.requirementsFor(character.key, record) or {}
-            local itemID, requirement
-            for itemID, requirement in pairs(requirements) do
-                local source, sourceKey = addon.CharacterRoutes.Source(record, itemID)
-                if (source == "craft" or source == "from") and sourceKey == options.currentKey
-                    and (requirement.min or 0) > 0
-                then
-                    local bank, bags = addon.CharacterSnapshot.Stock(record, itemID)
-                    local need = math.max(0, requirement.min - bags - bank)
-                    if need > 0 then
-                        local row = byItem[itemID]
-                        if row == nil then
-                            row = { itemID = itemID, need = 0, alts = {} }
-                            byItem[itemID] = row
-                            table.insert(rows, row)
-                        end
-                        row.need = row.need + need
-                        local seenAt = record.bags.seenAt
-                        table.insert(row.alts, {
-                            key = character.key,
-                            name = character.name or character.key,
-                            need = need,
-                            kind = source,
-                            seenAt = seenAt,
-                            stale = options.now ~= nil and options.now - seenAt > SupplyPlan.STALE_SECONDS,
-                        })
-                    end
+    for index = 1, #(options.requests or {}) do
+        local requester = options.requests[index]
+        local itemID, request
+        for itemID, request in pairs(requester.items) do
+            local sent = options.inTransit ~= nil and options.inTransit(requester.key, itemID) or 0
+            local need = math.max(0, request.count - sent)
+            if requester.key ~= options.currentKey and need > 0 then
+                local row = byItem[itemID]
+                if row == nil then
+                    row = { itemID = itemID, need = 0, alts = {} }
+                    byItem[itemID] = row
+                    table.insert(rows, row)
                 end
+                row.need = row.need + need
+                table.insert(row.alts, {
+                    key = requester.key,
+                    name = requester.name or requester.key,
+                    need = need,
+                    kind = request.kind,
+                    storage = math.min(request.storage or 0, need),
+                    seenAt = request.at,
+                    stale = options.now ~= nil and options.now - request.at > SupplyPlan.STALE_SECONDS,
+                })
             end
         end
     end
@@ -228,11 +218,11 @@ function SupplyPlan.Withdrawals(rows)
     return result
 end
 
--- "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8", and with
+-- "Root Tea: asked for 15 · you have 12 (8 bank, 4 bags) · Craft 8", and with
 -- the recipe's reagents (row.reagents, named by nameOf): "... · Craft 8 · 8
 -- Raw Fish, 8 Mild Spices". A recipe EDC can't use says why instead (row.statusText).
 function SupplyPlan.Line(row, nameOf)
-    local line = row.name .. ": alts need " .. row.need .. " · you have " .. row.have .. " (" .. row.bank
+    local line = row.name .. ": asked for " .. row.need .. " · you have " .. row.have .. " (" .. row.bank
         .. " bank, " .. row.bags .. " bags)"
     if row.craft > 0 then
         line = line .. " · Craft " .. row.craft
@@ -252,12 +242,15 @@ function SupplyPlan.Line(row, nameOf)
     return line
 end
 
--- "Druid 4": one alt's part, with its age when stale ("Druid 4 (Seen 2
--- days ago)").
+-- "Druid asked for 4": one alt's request, with "for their bank" on a storage
+-- part and its age when stale ("Druid asked for 4 (Asked 2 days ago)").
 function SupplyPlan.AltText(alt, now)
-    local text = alt.name .. " " .. alt.need
+    local text = alt.name .. " asked for " .. alt.need
+    if (alt.storage or 0) > 0 then
+        text = text .. (alt.storage >= alt.need and " for their bank" or (" (" .. alt.storage .. " for their bank)"))
+    end
     if alt.stale then
-        text = text .. " (" .. addon.CharacterSnapshot.AgeText({ seenAt = alt.seenAt }, now) .. ")"
+        text = text .. " (Asked " .. addon.BankSnapshot.Ago(alt.seenAt, now) .. ")"
     end
     return text
 end

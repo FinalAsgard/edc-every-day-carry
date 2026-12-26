@@ -30,15 +30,15 @@ local function forWhom(row, kind)
     return table.concat(names, ", ")
 end
 
--- The alts that need this row's item, as { name, seenAt, stale } (`key`
--- limits it to one alt), so a row can show how old each one's data is.
+-- The alts that asked for this row's item, as { name, seenAt (when they asked), stale, storage } (`key`
+-- limits it to one alt), so a row can show how old each request is.
 local function whomOf(row, key, kind)
     local whom = {}
     local index
     for index = 1, #(row.alts or {}) do
         local alt = row.alts[index]
         if (key == nil or alt.key == key) and (kind == nil or alt.kind == kind) then
-            table.insert(whom, { name = alt.name, seenAt = alt.seenAt, stale = alt.stale })
+            table.insert(whom, { name = alt.name, seenAt = alt.seenAt, stale = alt.stale, storage = alt.storage })
         end
     end
     return whom

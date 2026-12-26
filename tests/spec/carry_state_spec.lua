@@ -1,4 +1,5 @@
 local test = require("tests.test_helper")
+local Support = require("tests.requests_support")
 
 local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/StorageList.lua", "Core/SupplyRequests.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
     "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua", "Core/SupplyPlan.lua", "Core/SupplyGroups.lua", "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua",
@@ -485,6 +486,7 @@ test.test("the keep amount is held back from Supply even before the bank has bee
     local database, aria, thrall = sharedWorld()
     thrall:SetSource(159, "from", "aria", "Aria")
     database.characters.thrall.bags = { seenAt = 1, counts = {} }
+    Support.LogIn(addon, database, "thrall")
     aria:AddStorage(159)
     aria:SetStorageKeep(159, 3)
     test.assertTrue(aria:StorageUnseen())
