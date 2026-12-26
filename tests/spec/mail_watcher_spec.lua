@@ -134,6 +134,97 @@ test.test("a client without hooksecurefunc or SendMail records nothing and says 
     test.assertTrue(watcher:ProbeLines()[1]:find("missing", 1, true) ~= nil)
 end)
 
+-- Aria (playing) opens her mailbox; 12 of item 100 are in the mail from
+-- Alfred, sent at 0. letters: { { sender, items = { { itemID, count } } } }.
+local function inboxWorld(letters, now)
+    local database = addon.Persistence.NewDatabase()
+    database.characters.alfred = addon.Persistence.NewCharacter("Alfred")
+    database.characters.aria = addon.Persistence.NewCharacter("Aria")
+    database.characters.aria.incoming = { { itemID = 100, count = 12, from = "alfred", sentAt = 0 } }
+    local state = addon.CarryState.Create({ base = database.characters.aria.characterList,
+        library = addon.Library.Create(database), characterKey = "aria", characterName = "Aria",
+        clock = function()
+            return now
+        end })
+    local environment = FakeFrames.install({
+        GetInboxNumItems = function()
+            return #letters, #letters
+        end,
+        GetInboxHeaderInfo = function(index)
+            local items = letters[index].items or {}
+            return nil, nil, letters[index].sender, "subject", 0, 0, 30, #items
+        end,
+        GetInboxItem = function(index, attachment)
+            local item = (letters[index].items or {})[attachment]
+            if item == nil then
+                return nil
+            end
+            return "Thing", item[1], 1, item[2], 1, true
+        end,
+        GetInboxItemLink = function(index, attachment)
+            local item = (letters[index].items or {})[attachment]
+            return item ~= nil and ("|Hitem:" .. item[1] .. "::|h[Thing]|h") or nil
+        end,
+    })
+    local watcher = addon.MailWatcher.Create({ environment = environment, state = state })
+    watcher:Start()
+    return database.characters.aria, watcher, environment
+end
+
+test.test("opening the mailbox trims in the mail to what the sender's letters hold", function()
+    local record, watcher = inboxWorld({ { sender = "alfred", items = { { 100, 5 }, { 7, 1 } } },
+        { sender = "Stranger", items = { { 100, 40 } } } }, 10)
+    watcher:OnEvent("MAIL_INBOX_UPDATE")
+    test.assertEqual(12, record.incoming[1].count, "no MAIL_SHOW yet: nothing read")
+    watcher:OnEvent("MAIL_SHOW")
+    test.assertEqual(12, record.incoming[1].count, "the inbox is read once it arrives, not at MAIL_SHOW")
+    watcher:OnEvent("MAIL_INBOX_UPDATE")
+    test.assertEqual(5, record.incoming[1].count, "Alfred's letter holds 5; the stranger's counts for nobody")
+    test.assertEqual(7, watcher.counts.inboxCleared)
+    test.assertTrue(watcher:ProbeLines()[2]:find("read 1 time", 1, true) ~= nil)
+end)
+
+test.test("a young entry with no letter in yet stays; once read, an opening reconciles only once", function()
+    local letters = {}
+    local record, watcher = inboxWorld(letters, 10)
+    watcher:OnEvent("MAIL_SHOW")
+    watcher:OnEvent("MAIL_INBOX_UPDATE")
+    test.assertEqual(12, record.incoming[1].count, "sent 10 seconds ago: still in flight")
+    record.incoming[1].sentAt = -2 * addon.SupplyRequests.MAIL_DELAY_SECONDS
+    watcher:OnEvent("MAIL_INBOX_UPDATE")
+    test.assertEqual(12, record.incoming[1].count, "the same opening is not read twice")
+    watcher:OnEvent("MAIL_CLOSED")
+    watcher:OnEvent("MAIL_SHOW")
+    watcher:OnEvent("MAIL_INBOX_UPDATE")
+    test.assertEqual(0, #record.incoming, "past the mail delay with no letter: it was taken")
+end)
+
+test.test("an inbox that can't be read in full is left alone", function()
+    local letters = { { sender = nil } }
+    local record, watcher, environment = inboxWorld(letters, 1e9)
+    watcher:OnEvent("MAIL_SHOW")
+    watcher:OnEvent("MAIL_INBOX_UPDATE")
+    test.assertEqual(1, #record.incoming, "a sender not loaded yet")
+    letters[1] = { sender = "Alfred", items = { { 100, 12 } } }
+    environment.GetInboxNumItems = function()
+        return 1, 60
+    end
+    watcher:OnEvent("MAIL_INBOX_UPDATE")
+    test.assertEqual(1, #record.incoming, "more letters than the inbox shows")
+    environment.GetInboxNumItems = function()
+        return 1, 1
+    end
+    environment.GetInboxItem = function()
+        return "Thing", "texture", 3
+    end
+    watcher:OnEvent("MAIL_INBOX_UPDATE")
+    test.assertEqual(1, #record.incoming, "an attachment it can't parse")
+    environment.GetInboxItem = nil
+    watcher:OnEvent("MAIL_INBOX_UPDATE")
+    test.assertEqual(1, #record.incoming, "no inbox calls on this client")
+    test.assertEqual(0, watcher.counts.inboxReads)
+end)
+
 test.test("the mail probe reports whether SendMail and its events exist", function()
     local probes = test.newAddon("Adapters/Probes.lua")
     local lines = probes.Probes.Mail({ SendMail = function() end, C_EventUtils = {
@@ -144,4 +235,11 @@ test.test("the mail probe reports whether SendMail and its events exist", functi
     test.assertTrue(lines[1]:find("hooksecurefunc missing", 1, true) ~= nil, lines[1])
     test.assertTrue(lines[2]:find("MAIL_SEND_SUCCESS=yes", 1, true) ~= nil, lines[2])
     test.assertTrue(lines[2]:find("MAIL_FAILED=no", 1, true) ~= nil, lines[2])
+    test.assertTrue(lines[3]:find("GetInboxNumItems missing", 1, true) ~= nil, lines[3])
+    lines = probes.Probes.Mail({ GetInboxNumItems = function() end, GetInboxItemLink = function() end,
+        ATTACHMENTS_MAX_RECEIVE = 16 })
+    test.assertTrue(lines[3]:find("GetInboxNumItems yes", 1, true) ~= nil, lines[3])
+    test.assertTrue(lines[3]:find("GetInboxItemLink yes", 1, true) ~= nil, lines[3])
+    test.assertTrue(lines[3]:find("ATTACHMENTS_MAX_RECEIVE 16", 1, true) ~= nil, lines[3])
+    test.assertTrue(lines[4]:find("MAIL_INBOX_UPDATE", 1, true) ~= nil, lines[4])
 end)

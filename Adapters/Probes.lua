@@ -603,13 +603,19 @@ function Probes.Errands(environment)
     }
 end
 
--- The mail send hooks supply requests rely on: whether SendMail,
--- hooksecurefunc and the send events exist on this client.
+-- The mail calls supply requests rely on: whether SendMail, hooksecurefunc
+-- and the send events exist on this client, and the inbox calls and events
+-- the in-the-mail check reads when the mailbox opens.
 function Probes.Mail(environment)
     return {
         "Mail send: SendMail " .. has(environment.SendMail) .. ", hooksecurefunc " .. has(environment.hooksecurefunc)
             .. ", GetSendMailItem " .. has(environment.GetSendMailItem),
         eventLine(environment, { "MAIL_SEND_SUCCESS", "MAIL_FAILED", "MAIL_CLOSED" }),
+        "Mail inbox: GetInboxNumItems " .. has(environment.GetInboxNumItems) .. ", GetInboxHeaderInfo "
+            .. has(environment.GetInboxHeaderInfo) .. ", GetInboxItem " .. has(environment.GetInboxItem)
+            .. ", GetInboxItemLink " .. has(environment.GetInboxItemLink) .. ", ATTACHMENTS_MAX_RECEIVE "
+            .. tostring(environment.ATTACHMENTS_MAX_RECEIVE),
+        eventLine(environment, { "MAIL_SHOW", "MAIL_INBOX_UPDATE" }),
     }
 end
 
@@ -780,7 +786,7 @@ function Probes.RegisterAll(probe, environment)
     probe:Register("errands", "the container, merchant and mail calls errands use", function()
         return Probes.With(Probes.Errands(environment), addon.errands)
     end)
-    probe:Register("mail", "the mail send hooks supply requests use (SendMail, MAIL_SEND_SUCCESS, MAIL_FAILED)",
+    probe:Register("mail", "the mail send hooks and inbox calls supply requests use",
         function()
             return Probes.With(Probes.Mail(environment), addon.mailWatcher)
         end)

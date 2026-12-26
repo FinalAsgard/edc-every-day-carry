@@ -26,6 +26,7 @@ One package for WoW Forever and WoW Retail.
 - A character's requests refresh only while it is logged in. If you change a shared list on another character, Supply can show the old request until that character logs in again.
 - Supply no longer works out other characters' needs from saved copies of their lists and bags, so stale or wrong copies can't make it ask you to send things a character doesn't need. Bag and bank copies still show on From and Crafted on rows.
 - **In the mail.** When you send a letter carrying requested items, EDC records them as in the mail to that character, up to what they asked for. Your Supply stops asking for them, and the other character's Kit check reads "20 in mail" (hover for "20 in the mail from Alfred · check your mail") instead of short, on For Storage rows too, with no Buy or Craft for that part. It clears when they take the items from the mailbox or their bags cover the need, and after 30 days in any case.
+- When you open your mailbox, EDC checks what's in the mail against the letters there, so items you already took, or that aren't in your mailbox an hour after they were sent, stop showing as in the mail.
 - `/edc probe mail` reports whether the mail send calls EDC relies on exist on your client.
 - **Log in each character once after updating** so it can send its requests. Until then a character has none, so your Supply shows nothing for it.
 

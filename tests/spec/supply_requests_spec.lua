@@ -535,3 +535,68 @@ test.test("saving requests works out the own requirements and storage needs once
     test.assertEqual(1, calls.storage)
     test.assertEqual(1, calls.own - baseline.own, "once, besides what one Summary needs")
 end)
+
+local HOUR = SupplyRequests.MAIL_DELAY_SECONDS
+
+local function mailEntries()
+    return { { itemID = 10, count = 8, from = "alfred", sentAt = 0 },
+        { itemID = 10, count = 4, from = "alfred", sentAt = 100 } }
+end
+
+test.test("Reconcile keeps what a visible letter from the sender still holds", function()
+    local incoming = mailEntries()
+    test.assertEqual(0, SupplyRequests.Reconcile(incoming, { alfred = { [10] = 12 } }, 200, HOUR))
+    test.assertEqual(12, SupplyRequests.InTransit(incoming, 10, "alfred"))
+end)
+
+test.test("Reconcile drops what was taken: no letter from the sender past the mail delay", function()
+    local incoming = mailEntries()
+    test.assertEqual(12, SupplyRequests.Reconcile(incoming, {}, 100 + HOUR, HOUR))
+    test.assertEqual(0, #incoming)
+    incoming = mailEntries()
+    test.assertEqual(12, SupplyRequests.Reconcile(incoming, { alfred = {} }, 200, HOUR),
+        "the sender's letter is in but holds none of it")
+end)
+
+test.test("Reconcile trims a partial pickup down to what the letters hold, oldest first", function()
+    local incoming = mailEntries()
+    test.assertEqual(7, SupplyRequests.Reconcile(incoming, { alfred = { [10] = 5 } }, 200, HOUR))
+    test.assertEqual(5, SupplyRequests.InTransit(incoming, 10, "alfred"))
+    test.assertEqual(1, incoming[1].count, "the 7 came off the oldest letter")
+    test.assertEqual(4, incoming[2].count, "the newer letter is untouched")
+end)
+
+test.test("Reconcile leaves a young entry with no visible letter: it is still in flight", function()
+    local incoming = mailEntries()
+    test.assertEqual(8, SupplyRequests.Reconcile(incoming, {}, HOUR, HOUR), "only the hour-old entry is judged")
+    test.assertEqual(1, #incoming)
+    test.assertEqual(4, incoming[1].count)
+    test.assertEqual(100, incoming[1].sentAt)
+end)
+
+test.test("Reconcile ignores letters from unknown senders and judges each sender on its own", function()
+    local incoming = mailEntries()
+    table.insert(incoming, { itemID = 10, count = 3, from = "bram", sentAt = 150 })
+    test.assertEqual(0, SupplyRequests.Reconcile(incoming, { stranger = { [10] = 50 }, alfred = { [10] = 12 } },
+        200, HOUR), "bram is young and unseen; a stranger's letter counts for nobody")
+    test.assertEqual(3, SupplyRequests.InTransit(incoming, 10, "bram"))
+    test.assertEqual(3, SupplyRequests.Reconcile(incoming, { alfred = { [10] = 12 } }, 150 + HOUR, HOUR),
+        "alfred's letter does not cover bram's")
+    test.assertEqual(12, SupplyRequests.InTransit(incoming, 10))
+end)
+
+test.test("opening the mailbox matches the requester's in the mail to the inbox and redraws", function()
+    local database, aria, setNow = mailWorld(12)
+    local record = database.characters.aria
+    local redraws = 0
+    aria:OnChange(function()
+        redraws = redraws + 1
+    end)
+    test.assertEqual(0, aria:ReconcileInbox({}), "sent at 900, now 1000: still in flight")
+    test.assertEqual(0, redraws)
+    setNow(900 + HOUR)
+    test.assertEqual(12, aria:ReconcileInbox({}))
+    test.assertEqual(0, #record.incoming)
+    test.assertEqual(nil, needOf(aria, 100).inMail, "no longer in the mail")
+    test.assertTrue(redraws > 0)
+end)

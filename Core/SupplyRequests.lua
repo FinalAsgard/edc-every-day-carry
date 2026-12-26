@@ -351,3 +351,68 @@ function SupplyRequests.Mail(incoming, itemID, now)
     end
     return { count = count, from = from }
 end
+
+-- How long a letter may take to arrive: what is in the mail is only judged
+-- missing from the mailbox once it is older than this.
+SupplyRequests.MAIL_DELAY_SECONDS = 3600
+
+-- Matches what is in the mail to what the open mailbox actually holds (the
+-- player may have taken a letter faster than the pickup was seen).
+-- inboxCounts: { [supplierKey] = { [itemID] = count } }, one table for each
+-- known sender with a letter in the inbox (empty when its letters carry
+-- none of these items). An entry is judged when it is older than `delay` or
+-- a letter from its sender is visible; for each sender and item, the judged
+-- entries come down, oldest first, until the total from that sender is no
+-- more than its letters hold. Younger entries with no visible letter are
+-- still on their way and stay. Returns how many items came off.
+function SupplyRequests.Reconcile(incoming, inboxCounts, now, delay)
+    inboxCounts = inboxCounts or {}
+    delay = delay or SupplyRequests.MAIL_DELAY_SECONDS
+    local function judged(entry)
+        return inboxCounts[entry.from] ~= nil or now - entry.sentAt >= delay
+    end
+    -- Per sender and item: the total in the mail and what may come off.
+    local groups = {}
+    local index
+    for index = 1, #incoming do
+        local entry = incoming[index]
+        groups[entry.from] = groups[entry.from] or {}
+        local group = groups[entry.from][entry.itemID] or { total = 0, judged = 0 }
+        groups[entry.from][entry.itemID] = group
+        group.total = group.total + entry.count
+        if judged(entry) then
+            group.judged = group.judged + entry.count
+        end
+    end
+    local excess = {}
+    local from, items
+    for from, items in pairs(groups) do
+        local itemID, group
+        for itemID, group in pairs(items) do
+            local held = inboxCounts[from] ~= nil and inboxCounts[from][itemID] or 0
+            local cut = math.min(group.judged, group.total - held)
+            if cut > 0 then
+                excess[from] = excess[from] or {}
+                excess[from][itemID] = cut
+            end
+        end
+    end
+    local taken = 0
+    index = 1
+    while index <= #incoming do
+        local entry = incoming[index]
+        local cut = excess[entry.from] ~= nil and excess[entry.from][entry.itemID] or 0
+        if cut > 0 and judged(entry) then
+            local off = math.min(cut, entry.count)
+            entry.count = entry.count - off
+            excess[entry.from][entry.itemID] = cut - off
+            taken = taken + off
+        end
+        if entry.count <= 0 then
+            table.remove(incoming, index)
+        else
+            index = index + 1
+        end
+    end
+    return taken
+end

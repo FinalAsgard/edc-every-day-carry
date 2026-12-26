@@ -1277,6 +1277,24 @@ function State:RecordSent(key, sends)
     return recorded
 end
 
+-- The mailbox opened and its inbox was read: inboxCounts = { [supplierKey]
+-- = { [itemID] = count } } for each known sender with a letter there. What
+-- is in the mail to this character comes down to what those letters hold
+-- (SupplyRequests.Reconcile), past the mail delay or once the sender's
+-- letter is in. Returns how many items came off.
+function State:ReconcileInbox(inboxCounts)
+    local record = self:Character()
+    if record == nil or self.clock == nil or type(record.incoming) ~= "table" or #record.incoming == 0 then
+        return 0
+    end
+    local taken = addon.SupplyRequests.Reconcile(record.incoming, inboxCounts, self.clock(),
+        addon.SupplyRequests.MAIL_DELAY_SECONDS)
+    if taken > 0 then
+        self:Changed()
+    end
+    return taken
+end
+
 -- The items whose extras pulse at `place` (PlaceJobs.PulseItems): itemID ->
 -- true for the red stacks, or "stored" when any of its stacks may go (what
 -- tops up the bank pulses there whatever its disposition, and a stored item
