@@ -1073,17 +1073,19 @@ end
 -- What this character asks the other characters for (SupplyRequests.Build),
 -- from its own live needs, bags and bank: the Kit check's needs (its own
 -- derived reagents included, not what it crafts for others) and its storage
--- needs, whose source is Craft on or From another character.
-function State:BuildRequests(now, previous)
+-- needs, whose source is Craft on or From another character. requirements
+-- and storageNeeds (optional) are OwnRequirements and StorageNeeds already
+-- worked out.
+function State:BuildRequests(now, previous, requirements, storageNeeds)
     return addon.SupplyRequests.Build({
-        requirements = self:OwnRequirements(),
+        requirements = requirements or self:OwnRequirements(),
         stock = function(itemID)
             return self:OwnStock(itemID)
         end,
         routes = function(itemID)
             return self:Routes(itemID)
         end,
-        storageNeeds = self:StorageNeeds(),
+        storageNeeds = storageNeeds or self:StorageNeeds(),
         previous = previous,
         now = now,
     })
@@ -1094,15 +1096,16 @@ end
 -- whether or not the pickup was seen: each item's total in the mail is
 -- trimmed down to its live need, the excess off the oldest letters first
 -- (SupplyRequests.Trim). A need is the Kit check's shortfall in the bags
--- plus a storage need.
-function State:ClearIncoming(record)
+-- plus a storage need. requirements and needs (optional) are
+-- OwnRequirements and StorageNeeds already worked out.
+function State:ClearIncoming(record, requirements, needs)
     if type(record.incoming) ~= "table" or #record.incoming == 0 then
         return
     end
     addon.SupplyRequests.Expire(record.incoming, self.clock())
-    local requirements = self:OwnRequirements()
+    requirements = requirements or self:OwnRequirements()
     local storage = {}
-    local needs = self:StorageNeeds()
+    needs = needs or self:StorageNeeds()
     local index
     for index = 1, #needs do
         storage[needs[index].itemID] = needs[index].need
@@ -1123,8 +1126,11 @@ function State:SaveRequests()
         return
     end
     self.savingRequests = true
-    self:ClearIncoming(record)
-    local built = self:BuildRequests(self.clock(), record.requests)
+    -- Worked out once for both: neither depends on what is in the mail.
+    local requirements = self:OwnRequirements()
+    local needs = self:StorageNeeds()
+    self:ClearIncoming(record, requirements, needs)
+    local built = self:BuildRequests(self.clock(), record.requests, requirements, needs)
     self.savingRequests = nil
     if not addon.SupplyRequests.Same(record.requests, built) then
         record.requests = built

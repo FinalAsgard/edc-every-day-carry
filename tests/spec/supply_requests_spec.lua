@@ -472,3 +472,24 @@ test.test("For Storage need rows show what is in the mail, and their errands lea
     test.assertEqual(0, storage[300], "nothing to buy for storage: it is all in the mail")
     test.assertEqual(5, storage[100])
 end)
+
+test.test("saving requests works out the own requirements and storage needs once per change", function()
+    local _, aria = mailWorld(12)
+    local calls = { own = 0, storage = 0 }
+    local State = getmetatable(aria).__index
+    aria.OwnRequirements = function(self)
+        calls.own = calls.own + 1
+        return State.OwnRequirements(self)
+    end
+    aria.StorageNeeds = function(self)
+        calls.storage = calls.storage + 1
+        return State.StorageNeeds(self)
+    end
+    local baseline = { own = 0, storage = 0 }
+    aria:Summary()
+    baseline.own, baseline.storage = calls.own, calls.storage
+    calls.own, calls.storage = 0, 0
+    aria:SaveRequests()
+    test.assertEqual(1, calls.storage)
+    test.assertEqual(1, calls.own - baseline.own, "once, besides what one Summary needs")
+end)
