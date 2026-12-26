@@ -274,6 +274,11 @@ local function startInterface(database, characterKey, character)
             return addon.BankSnapshot.Count(bank, itemID)
         end,
     })
+    -- The one credited plan: the Supply view, the glow, Attach and the
+    -- craft derivation all count what the open letter already holds.
+    carry:SetSupplyCredit(function(rows)
+        return addon.errands:CreditLetter(rows)
+    end)
     addon.tooltipHook = addon.TooltipHook.Create({
         environment = environment,
         state = carry,
@@ -432,11 +437,10 @@ local function startInterface(database, characterKey, character)
         exclusions = exclusions,
         supplyJob = function()
             local place = places:Place()
-            -- The open letter is credited as the Supply view and Attach do,
-            -- so the glow stops once Attach has nothing left.
-            return place ~= nil and next(carry:SupplyPulseItems(place, function(rows)
-                return addon.errands:CreditLetter(rows)
-            end)) ~= nil
+            -- The open letter is credited (CarryState:CreditSupply) as the
+            -- Supply view and Attach do, so the glow stops once Attach has
+            -- nothing left.
+            return place ~= nil and next(carry:SupplyPulseItems(place)) ~= nil
         end,
         now = function()
             return client:GetTime()

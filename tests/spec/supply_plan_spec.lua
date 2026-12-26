@@ -616,11 +616,11 @@ test.test("a Craft click plans again and crafts no more than the button showed",
     test.assertEqual(2, #crafted, "nothing left: no craft")
 end)
 
-test.test("the view credits the open letter through the errands' CreditLetter", function()
+test.test("the view credits the open letter through the state's shared letter credit", function()
     local state = supplyWorld({})
     local credited
     local view = kitCheck(state)
-    view.errands = { CreditLetter = function(_, rows) credited = rows return rows end, Buttons = function() return {} end }
+    state:SetSupplyCredit(function(rows) credited = rows return rows end)
     view:Refresh()
     test.assertEqual(1, #credited, "the plan rows went through CreditLetter")
 end)
@@ -689,4 +689,103 @@ test.test("Supply rows keep a stale alt's age and dim it, on Bank, Mailbox and C
     test.assertTrue(text:find(addon.Theme.ColorCode("faint"), 1, true) ~= nil, "dimmed")
     local fresh = addon.KitCheck.SupplyDetail(kinds.bank.rows[1], nil, 10 * DAY)
     test.assertTrue(fresh:find("Paladin", 1, true) ~= nil and fresh:find("Paladin (", 1, true) == nil, fresh)
+end)
+
+-- CodeRabbit on PR #126, round on 056573d.
+test.test("Supply groups: a From need the open letter fully holds is done, not Waiting", function()
+    local rows = build({ alt("druid", "Druid", { carry(1, 6, "from", "me") }, {}, nil, 10 * DAY) },
+        { need = {}, bank = { [1] = 0 }, bags = { [1] = 0 } })
+    test.assertEqual(0, rows[1].craft, "a From row has no Craft count")
+    local groups = addon.SupplyGroups.Build(rows, nil, creditRows(rows, 6))
+    test.assertEqual("", groupSummary(groups), "all six are in the letter")
+    test.assertEqual(0, addon.SupplyGroups.Count(groups), "and the badge says so")
+end)
+
+test.test("the Craft button offers own Kit work before a deeper Supply-only intermediate", function()
+    local crafter = {
+        Offer = function(_, itemID, wanted)
+            return { count = wanted }
+        end,
+        OfferForItems = function()
+            return nil
+        end,
+        Craft = function() end,
+    }
+    local view = supplyWithCrafter(crafter)
+    view.supplyPlan = {}
+    local own = { status = "known", crafts = 3, ownCrafts = 3, depth = 0 }
+    view.summary = {
+        stillNeed = {
+            { itemID = 100, name = "Mystic", need = 3, have = 0, craft = own },
+            -- Listed only for the alts' crafts.
+            { itemID = 140, name = "Dye", need = 2, have = 0, supplyOnly = true,
+                craft = { status = "known", crafts = 2, ownCrafts = 0, depth = 2 } },
+        },
+        crafts = { [100] = own, [110] = { status = "known", crafts = 2, ownCrafts = 0, depth = 1 } },
+    }
+    test.assertEqual("Craft 3 Thing 100", view:CraftSpec().label, "own work first")
+    crafter.Offer = function(_, itemID, wanted)
+        return itemID ~= 100 and { count = wanted } or nil
+    end
+    test.assertEqual("Craft 2 Thing 140", view:CraftSpec().label, "then Supply-only work, deepest first")
+end)
+
+test.test("Supply-only crafts leave the bag stock the credited plan sends to an alt", function()
+    local reserved = {}
+    local crafter = {
+        Offer = function(_, itemID, wanted, held)
+            reserved[itemID] = held or false
+            return nil
+        end,
+        OfferForItems = function(_, itemID, items, held)
+            reserved[itemID] = held or false
+            return nil
+        end,
+        Craft = function() end,
+    }
+    local view = supplyWithCrafter(crafter)
+    local build = addon.SupplyGroups.Build
+    addon.SupplyGroups.Build = function()
+        return { { kind = "craft", label = "Craft", rows = {
+            { itemID = 2, name = "Two", count = 3, forWhom = "", eligible = true } } } }
+    end
+    local ok, err = pcall(function()
+        -- Another alt needs 3 of item 7 straight from the bags (none banked).
+        view.supplyPlan = { { itemID = 7, spare = 3, bank = 0, bags = 3,
+            alts = { { key = "paladin", name = "Paladin", need = 3 } } } }
+        view.summary = { stillNeed = {
+            { itemID = 100, name = "Mystic", need = 1, have = 0,
+                craft = { status = "known", crafts = 1, ownCrafts = 1, depth = 0 } } },
+            crafts = { [110] = { status = "known", crafts = 2, ownCrafts = 0, depth = 1 } } }
+        view:CraftSpec()
+        test.assertEqual(3, reserved[2] and reserved[2][7], "the finished Supply craft leaves Paladin's 3")
+        test.assertEqual(3, reserved[110] and reserved[110][7], "so does a Supply-only intermediate")
+        test.assertEqual(false, reserved[100], "own work comes first and may use them")
+    end)
+    addon.SupplyGroups.Build = build
+    test.assertTrue(ok, tostring(err))
+end)
+
+test.test("Supply cards grow to fit a wrapped detail, and the next card starts below", function()
+    local state, database = supplyWorld({})
+    table.insert(database.characters.druid.characterList, carry(2, 1, "craft", "aria"))
+    routed(database.characters.druid)
+    local view = kitCheck(state)
+    local supply = view.supplySwitch.buttons.supply
+    supply.scripts.OnClick(supply, "LeftButton")
+    -- Rows 2 and 3 are both in the Craft group.
+    local first = view.supplyRows[2]
+    first.name.GetStringHeight = function()
+        return 14
+    end
+    first.detail.GetStringHeight = function()
+        return 39
+    end
+    view:Refresh()
+    local tall = 8 + 14 + 3 + 39 + 8
+    test.assertEqual(tall, first.height, "three wrapped detail lines fit the card")
+    local top = -view.supplyRows[3].points[1][5]
+    local firstTop = -first.points[1][5]
+    test.assertEqual(firstTop + tall + addon.KitCheck.ROW_GAP, top, "the next card starts below the tall one")
+    test.assertEqual(addon.KitCheck.ROW_HEIGHT, view.supplyRows[3].height, "a one-line card keeps the usual height")
 end)

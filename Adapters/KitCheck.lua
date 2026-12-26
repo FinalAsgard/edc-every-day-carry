@@ -751,12 +751,12 @@ end
 
 -- The Supply groups for the plan's rows: Mailbox sends are shared out from
 -- the rows with the open letter's items credited, as the Attach plan does
--- (Errands:CreditLetter), so after an Attach the leftovers go to the next alt.
+-- (CarryState:CreditSupply), so after an Attach the leftovers go to the next alt.
 function View:BuildSupplyGroups(rows)
     local reserved = self.state.MailPromised ~= nil and self.state:MailPromised() or nil
     local credited
-    if self.errands ~= nil and self.errands.CreditLetter ~= nil then
-        credited = self.errands:CreditLetter(rows)
+    if self.state.CreditSupply ~= nil then
+        credited = self.state:CreditSupply(rows)
     end
     local reagentsFor
     if self.state.SupplyReagents ~= nil then
@@ -831,7 +831,9 @@ function View:SupplyRow(index)
     Theme.Border(row, "divider")
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(30, 30)
-    row.icon:SetPoint("LEFT", row, "LEFT", 8, 0)
+    -- Pinned to the top (where a 44-pixel card centers it), so a card that
+    -- grows for a long detail keeps its name and icon in place.
+    row.icon:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -7)
     row.name = Theme.Text(row, "", "semibold", 12, "text")
     row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -1)
     row.name:SetPoint("RIGHT", row, "RIGHT", -70, 0)
@@ -881,6 +883,20 @@ function KitCheck.SupplyDetail(entry, nameOf, now)
     return text
 end
 
+-- A Supply card's height: ROW_HEIGHT, or taller when the name and the
+-- wrapped detail (many recipients or reagents) need more, so the whole
+-- detail shows and the next card starts below it.
+function KitCheck.SupplyRowHeight(row)
+    local nameHeight = type(row.name.GetStringHeight) == "function" and row.name:GetStringHeight() or nil
+    local detailHeight = type(row.detail.GetStringHeight) == "function" and row.detail:GetStringHeight() or nil
+    if type(nameHeight) ~= "number" or type(detailHeight) ~= "number" then
+        return KitCheck.ROW_HEIGHT
+    end
+    -- The name starts 8 from the top, the detail 3 below it, and 8 more
+    -- pad the bottom.
+    return math.max(KitCheck.ROW_HEIGHT, math.ceil(8 + nameHeight + 3 + detailHeight + 8))
+end
+
 -- Draws the Supply list, grouped Bank / Mail to <name> / Craft / Waiting; returns its
 -- height.
 function View:RefreshSupply(groups)
@@ -914,10 +930,12 @@ function View:RefreshSupply(groups)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
             row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+            local height = KitCheck.SupplyRowHeight(row)
+            row:SetHeight(height)
             row.itemID = entry.itemID
             row.group = group.kind
             row:Show()
-            y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
+            y = y + height + KitCheck.ROW_GAP
             rowIndex = rowIndex + 1
         end
     end
@@ -996,11 +1014,12 @@ function View:HeaderHeight()
 end
 
 -- The one Craft button for the errand bar, or nil: the next craftable item in
--- the open profession, own Kit crafts first (intermediate crafts before the
--- items that use them, including an intermediate with no Still need row,
--- such as one whose carried stock the Supply rows already hand out) and then
--- Supply crafts for others this character crafts for (craftsForAlts), in
--- list order. The game needs one hardware click per batch, so a click
+-- the open profession, own Kit work first (intermediate crafts before the
+-- items that use them, deepest first, including an own intermediate with no
+-- Still need row) and then Supply-only work: intermediates only the alts'
+-- crafts need (deepest first), then Supply crafts for others this character
+-- crafts for (craftsForAlts), in list order. Supply-only work never uses the
+-- bag stock the credited plan already sends to an alt (SupplyPlan.BagsHeld). The game needs one hardware click per batch, so a click
 -- crafts this item's capped batch; when that finishes (or the reagents run
 -- out) the next item takes its place on the refresh. Same on either tab.
 -- Returns { job, label, primary, onClick, itemID, count, wanted }.
@@ -1023,8 +1042,9 @@ function View:CraftSpec()
             end,
         }
     end
-    -- Intermediate crafts come before the items that use them (deepest
-    -- first), then list order.
+    -- Own work first, then Supply-only work; inside each, intermediate
+    -- crafts come before the items that use them (deepest first), then list
+    -- order.
     local candidates, listed = {}, {}
     local index
     for index = 1, #(self.summary.stillNeed or {}) do
@@ -1037,7 +1057,8 @@ function View:CraftSpec()
         listed[item.itemID] = true
         if not covered and item.craft ~= nil and item.craft.status == "known" then
             seen[item.itemID] = true
-            table.insert(candidates, { item = item, order = index, depth = item.craft.depth or 0 })
+            table.insert(candidates, { item = item, order = index, depth = item.craft.depth or 0,
+                own = item.supplyOnly ~= true })
         end
     end
     -- Intermediates the derivation crafts that have no Still need row, by
@@ -1052,27 +1073,36 @@ function View:CraftSpec()
     table.sort(extra)
     for index = 1, #extra do
         seen[extra[index]] = true
-        table.insert(candidates, { item = { itemID = extra[index], craft = self.summary.crafts[extra[index]] },
-            order = #candidates + index, depth = self.summary.crafts[extra[index]].depth })
+        local craft = self.summary.crafts[extra[index]]
+        table.insert(candidates, { item = { itemID = extra[index], craft = craft },
+            order = #candidates + index, depth = craft.depth, own = (craft.ownCrafts or 0) > 0 })
     end
     table.sort(candidates, function(a, b)
+        if a.own ~= b.own then
+            return a.own
+        end
         if a.depth ~= b.depth then
             return a.depth > b.depth
         end
         return a.order < b.order
     end)
+    -- The bag stock the credited plan sends to the alts: Supply-only crafts
+    -- leave it (own work comes first and may use it).
+    local plan = self.supplyPlan or {}
+    local held = addon.SupplyPlan.BagsHeld(self.state.CreditSupply ~= nil and self.state:CreditSupply(plan) or plan)
     for index = 1, #candidates do
         local item = candidates[index].item
         -- An intermediate's whole count goes into the crafts that use it,
         -- the alts' share included.
         local wanted = candidates[index].depth > 0 and item.craft.crafts
             or item.craft.ownCrafts or item.craft.crafts or 0
-        local offer = self.crafter:Offer(item.itemID, wanted)
+        local offer = wanted > 0 and self.crafter:Offer(item.itemID, wanted, not candidates[index].own and held or nil)
+            or nil
         if offer ~= nil then
             return spec(item.itemID, offer, wanted, item.name)
         end
     end
-    local groups = self:BuildSupplyGroups(self.supplyPlan or {})
+    local groups = self:BuildSupplyGroups(plan)
     local groupNumber
     for groupNumber = 1, #groups do
         if groups[groupNumber].kind == "craft" then
@@ -1081,7 +1111,7 @@ function View:CraftSpec()
                 -- Only what this character's own source lets it craft for
                 -- the alts (not Vendor, AH or From).
                 if not seen[entry.itemID] and entry.eligible then
-                    local offer, wanted = self.crafter:OfferForItems(entry.itemID, entry.count)
+                    local offer, wanted = self.crafter:OfferForItems(entry.itemID, entry.count, held)
                     if offer ~= nil then
                         return spec(entry.itemID, offer, wanted, entry.name)
                     end

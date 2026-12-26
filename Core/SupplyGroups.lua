@@ -99,9 +99,10 @@ function SupplyGroups.Build(rows, reserved, sendRows, reagentsFor)
     for index = 1, #(rows or {}) do
         local row = rows[index]
         local count, reagents = row.craft or 0, row.reagents
-        if count > 0 and credited[row.itemID] ~= nil and credited[row.itemID] ~= row then
+        if credited[row.itemID] ~= nil and credited[row.itemID] ~= row then
             -- Items already in the open letter for their alt aren't crafted
-            -- again.
+            -- again, and a row the letter covers for every alt (Craft or
+            -- From, with a Craft count or none) is done.
             local left, craftPart, fromPart = addon.SupplyPlan.CraftCount(credited[row.itemID])
             count = math.min(count, left)
             inLetter[row.itemID] = craftPart + fromPart == 0

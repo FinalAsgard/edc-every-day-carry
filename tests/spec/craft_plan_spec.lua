@@ -303,3 +303,15 @@ test.test("OfferForItems follows the same gate and safety as the Kit button", fu
     test.assertFalse(button:Craft(10, 5))
     test.assertEqual(0, #calls)
 end)
+
+-- CodeRabbit on PR #126 (architecture): a Supply-only craft leaves the bag
+-- stock the plan already sends to an alt.
+test.test("Offer keeps reserved bag stock out of the cap, even over the client's numAvailable", function()
+    local options = open({ have = bags({ [FISH] = 10, [SPICE] = 10 }), numAvailable = 5,
+        reserved = { [FISH] = 6 } })
+    test.assertEqual(2, CraftPlan.Offer(options).count, "10 Raw Fish less 6 sent: 2 crafts of 2")
+    options.reserved = { [FISH] = 10 }
+    test.assertEqual(nil, CraftPlan.Offer(options), "every Raw Fish is spoken for")
+    options.reserved = { [99] = 10 }
+    test.assertEqual(5, CraftPlan.Offer(options).count, "a reagent the recipe doesn't use changes nothing")
+end)

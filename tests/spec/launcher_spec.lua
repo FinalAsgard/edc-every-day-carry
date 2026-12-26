@@ -68,6 +68,7 @@ local function newWorld(options)
         PlaySound = function(sound)
             rest.sounds = (rest.sounds or 0) + 1
         end,
+        SendMailNameEditBox = options.mailBox,
     })
     environment.UIParent.GetCenter = function()
         return 800, 450
@@ -94,6 +95,7 @@ local function newWorld(options)
         state = state,
         window = window,
         exclusions = exclusions,
+        supplyJob = options.supplyJob,
         now = function()
             return clock.now
         end,
@@ -655,4 +657,38 @@ test.test("a town window never opens the Kit check in combat, unfolded or with t
 
     setResting(world, false)
     test.assertFalse(world.launcher:TryPlaceOpen(true), "not folded: the button isn't there")
+end)
+
+-- CodeRabbit on PR #126: the open letter's credit decides the Supply glow, so
+-- a recipient edit or an attachment change works it out again.
+test.test("the Supply glow follows the letter: its attachments and its recipient", function()
+    local job = { value = true }
+    local hooks = {}
+    local box = { HookScript = function(_, name, handler)
+        hooks[name] = handler
+    end }
+    local world = newWorld({ resting = true, mailBox = box, supplyJob = function()
+        return job.value
+    end })
+    test.assertTrue(world.button.glow:IsShown(), "Supply work: glowing")
+    test.assertTrue(world.launcher.eventFrame.events.MAIL_SEND_INFO_UPDATE, "listens for attachment changes")
+
+    job.value = false
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "MAIL_SEND_INFO_UPDATE")
+    test.assertFalse(world.button.glow:IsShown(), "the attachments cover it: no glow")
+
+    job.value = true
+    hooks.OnTextChanged(box)
+    test.assertTrue(world.button.glow:IsShown(), "another recipient: the bags are Supply work again")
+end)
+
+test.test("the To box is hooked at the mailbox when it wasn't there at the start, and only once", function()
+    local world = newWorld({ resting = true })
+    local hooked = 0
+    world.environment.SendMailNameEditBox = { HookScript = function()
+        hooked = hooked + 1
+    end }
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "MAIL_SHOW")
+    world.launcher.eventFrame.scripts.OnEvent(world.launcher.eventFrame, "MAIL_SHOW")
+    test.assertEqual(1, hooked)
 end)

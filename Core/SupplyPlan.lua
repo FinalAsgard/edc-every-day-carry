@@ -123,6 +123,40 @@ function SupplyPlan.CraftCount(row)
     return math.min(craftPart, math.max(0, craftPart + fromPart - (row.spare or 0))), craftPart, fromPart
 end
 
+-- What of this character's stock each row already hands to the alts: its
+-- spare up to their need (Derive's supplySent), by itemID. From credited
+-- rows, what the open letter holds is not handed over again.
+function SupplyPlan.Sent(rows)
+    local sent = {}
+    local index
+    for index = 1, #(rows or {}) do
+        local row = rows[index]
+        local need = 0
+        local altIndex
+        for altIndex = 1, #(row.alts or {}) do
+            need = need + (row.alts[altIndex].need or 0)
+        end
+        sent[row.itemID] = math.min(row.spare or 0, need)
+    end
+    return sent
+end
+
+-- The bag items the alts' Supply sends hold, by itemID: Sent less what the
+-- bank can still give them. A craft for the alts must not use these up.
+function SupplyPlan.BagsHeld(rows)
+    local held = {}
+    local sent = SupplyPlan.Sent(rows)
+    local index
+    for index = 1, #(rows or {}) do
+        local row = rows[index]
+        local count = math.max(0, (sent[row.itemID] or 0) - (row.bank or 0))
+        if count > 0 then
+            held[row.itemID] = count
+        end
+    end
+    return held
+end
+
 -- What to mail each alt now, from the bags only (the mailbox can't reach
 -- the bank) and never what this character's own kit needs: per item, the
 -- bags less the own need, shared out to the alts by name up to each one's

@@ -42,6 +42,9 @@ end
 --   recipeContext function() -> professions, available: the character's
 --                 professions ({ { key, name } }, nil when they can't be read)
 --                 and whether this client can read recipes (optional)
+--   supplyCredit  function(rows) -> the Supply rows with the open letter's
+--                 items credited (Errands:CreditLetter; optional, also
+--                 SetSupplyCredit)
 function CarryState.Create(options)
     local state = setmetatable({
         base = options.base,
@@ -51,6 +54,7 @@ function CarryState.Create(options)
         library = options.library,
         characterKey = options.characterKey,
         recipeContext = options.recipeContext,
+        supplyCredit = options.supplyCredit,
         counts = {},
         listeners = {},
         editors = {},
@@ -185,19 +189,19 @@ function State:Derivation()
     if record == nil then
         return requirements, names, { crafts = {}, derived = {} }
     end
+    -- The credited plan: what the open letter already holds for an alt is
+    -- neither crafted again nor counted as stock handed over.
+    local rows = self:CreditSupply(self:SupplyRows(nil, requirements))
     local supply
-    local sent = {}
-    local rows = self:SupplyRows(nil, requirements)
     local index
     for index = 1, #rows do
-        -- The stock these rows already hand over (spare up to the need).
-        sent[rows[index].itemID] = math.min(rows[index].spare or 0, rows[index].need or 0)
-        if rows[index].craft > 0 then
+        local craft = addon.SupplyPlan.CraftCount(rows[index])
+        if craft > 0 then
             supply = supply or {}
-            supply[rows[index].itemID] = rows[index].craft
+            supply[rows[index].itemID] = craft
         end
     end
-    return requirements, names, self:Derive(requirements, supply, sent)
+    return requirements, names, self:Derive(requirements, supply, addon.SupplyPlan.Sent(rows))
 end
 
 -- What applies right now: the lists' requirements with the derived reagent
@@ -818,6 +822,22 @@ local function altRequirements(key, record, requirements, names, nameOf)
     return addon.DerivedNeeds.Apply(requirements, derivation.derived, nameOf)
 end
 
+-- Sets the letter credit (CarryState.Create's supplyCredit).
+function State:SetSupplyCredit(credit)
+    self.supplyCredit = credit
+end
+
+-- The credited plan every Supply consumer shares (the Supply view, the
+-- glow, Attach and the craft derivation): `rows` with the open letter's
+-- items credited to their alt, or `rows` as they are with no letter credit.
+-- The Bank group and the withdrawals keep reading the plain rows.
+function State:CreditSupply(rows)
+    if self.supplyCredit == nil then
+        return rows
+    end
+    return self.supplyCredit(rows) or rows
+end
+
 -- The plain Supply rows (SupplyPlan.Build), measured against this
 -- character's own kit without the alts' crafts. Each alt's requirements
 -- include its own derived reagents, so a reagent it gets From (or Craft on)
@@ -879,14 +899,15 @@ end
 -- at the bank, sends at the mailbox. Nothing elsewhere. credit (optional):
 -- function(rows) -> rows with the open letter credited
 -- (Errands:CreditLetter), so the mailbox sends match the Supply view and
--- Attach; the bank's withdrawals always read the plain rows.
+-- Attach; default the state's own (CreditSupply). The bank's withdrawals
+-- always read the plain rows.
 function State:SupplyPulseItems(place, credit)
     if place ~= "bank" and place ~= "mailbox" then
         return {}
     end
     local rows = self:SupplyRows()
-    if place == "mailbox" and credit ~= nil then
-        rows = credit(rows)
+    if place == "mailbox" then
+        rows = credit ~= nil and credit(rows) or self:CreditSupply(rows)
     end
     return addon.PlaceJobs.SupplyItems(place, rows, self:MailPromised())
 end

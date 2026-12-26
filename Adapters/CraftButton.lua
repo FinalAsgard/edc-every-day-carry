@@ -61,8 +61,9 @@ local function numAvailable(api, recipeID)
 end
 
 -- The button for a row: { count, wanted, capped, text, recipeID } or nil.
--- wanted: the crafts the row still needs.
-function Button:Offer(itemID, wanted)
+-- wanted: the crafts the row still needs. reserved (optional): itemID ->
+-- bag items the craft must leave (CraftPlan.ReservedCap).
+function Button:Offer(itemID, wanted, reserved)
     if not self:Enabled() then
         return nil
     end
@@ -72,6 +73,7 @@ function Button:Offer(itemID, wanted)
     end
     local api = self:Api()
     context.wanted = wanted
+    context.reserved = reserved
     if type(api.GetRecipeInfo) == "function" then
         context.numAvailable = numAvailable(api, context.recipe.recipeID)
     end
@@ -84,14 +86,14 @@ end
 
 -- The button for a Supply row, which counts items rather than crafts: the
 -- crafts are the items over the recipe's yield. Returns the offer and the
--- crafts wanted (what a click passes to Craft), or nil.
-function Button:OfferForItems(itemID, items)
+-- crafts wanted (what a click passes to Craft), or nil. reserved: as Offer.
+function Button:OfferForItems(itemID, items, reserved)
     local status, recipe = self.state:RecipeStatus(itemID)
     if status ~= "known" or recipe == nil then
         return nil
     end
     local wanted = CraftPlan.CraftsFor(items, recipe.minYield)
-    local offer = self:Offer(itemID, wanted)
+    local offer = self:Offer(itemID, wanted, reserved)
     if offer == nil then
         return nil
     end

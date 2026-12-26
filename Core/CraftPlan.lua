@@ -119,10 +119,37 @@ function CraftPlan.Gate(options)
     return true
 end
 
+-- How many crafts the bags allow once `reserved` (itemID -> bag items
+-- spoken for elsewhere) is kept back, or nil when the recipe uses none of
+-- it. Always counts the bags: the client's numAvailable can't leave stock out.
+function CraftPlan.ReservedCap(recipe, have, reserved)
+    if type(reserved) ~= "table" or type(recipe) ~= "table" or type(recipe.reagents) ~= "table" then
+        return nil
+    end
+    local touched = false
+    local slot
+    for slot = 1, #recipe.reagents do
+        local reagent = recipe.reagents[slot]
+        local index
+        for index = 1, #(type(reagent) == "table" and type(reagent.itemIDs) == "table" and reagent.itemIDs or {}) do
+            if (reserved[reagent.itemIDs[index]] or 0) > 0 then
+                touched = true
+            end
+        end
+    end
+    if not touched then
+        return nil
+    end
+    return CraftPlan.MaxCrafts(recipe, function(itemID)
+        return math.max(0, (have(itemID) or 0) - (reserved[itemID] or 0))
+    end)
+end
+
 -- The button for one row, or nil when it must not show (gate closed, nothing
 -- wanted, or the reagents allow none, which is how it vanishes at 0).
 -- options: the Gate fields plus wanted (crafts still needed), recipe, have,
--- numAvailable.
+-- numAvailable, reserved (optional: itemID -> bag items the craft must leave,
+-- ReservedCap).
 -- Returns { count (the capped number the click crafts), wanted, capped, text }.
 function CraftPlan.Offer(options)
     if not CraftPlan.Gate(options) then
@@ -133,6 +160,10 @@ function CraftPlan.Offer(options)
         return nil
     end
     local cap = CraftPlan.MaxCrafts(options.recipe, options.have, options.numAvailable)
+    local reservedCap = CraftPlan.ReservedCap(options.recipe, options.have, options.reserved)
+    if reservedCap ~= nil then
+        cap = math.min(cap, reservedCap)
+    end
     local count = math.min(wanted, cap)
     if count <= 0 then
         return nil

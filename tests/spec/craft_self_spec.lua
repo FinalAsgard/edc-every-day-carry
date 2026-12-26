@@ -604,3 +604,50 @@ test.test("a Craft (self) item with partial bank stock: the bank covers part, th
     test.assertEqual(shortfall - banked, row.craft.shortfall, "Craft counts the remainder: need - bags - bank")
     test.assertEqual(3, row.craft.crafts, "6 left, 2 per craft")
 end)
+
+-- CodeRabbit on PR #126, round on 056573d: one credited plan.
+local function letterCredits(rows)
+    local credited = {}
+    local index
+    for index = 1, #rows do
+        local copy = {}
+        local key, value
+        for key, value in pairs(rows[index]) do
+            copy[key] = value
+        end
+        copy.alts = {}
+        local alt
+        for _, alt in ipairs(rows[index].alts) do
+            table.insert(copy.alts, { key = alt.key, name = alt.name, kind = alt.kind, need = 0 })
+        end
+        credited[index] = copy
+    end
+    return credited
+end
+
+test.test("finished items already in the open letter derive no intermediate crafts for the alt", function()
+    -- Cooked Fish takes 1 Spiced Bread, which Aria bakes from 1 Flour.
+    local world = newWorld({ base = {}, junk = {}, recipes = {
+        { itemID = COOKED, recipeID = 1, minYield = 1, reagents = { { itemIDs = { BREAD }, count = 1 } } },
+        { itemID = BREAD, recipeID = 2, minYield = 1, reagents = { { itemIDs = { FLOUR }, count = 1 } } },
+    } })
+    addon.CharacterRoutes.SetSource(world.record, BREAD, "craft", "aria", "Aria", "aria")
+    addDruid(world, 6)
+    world.state:SetCounts({ [FLOUR] = 6 })
+    test.assertEqual(6, world.state:Crafts()[BREAD].crafts, "uncredited: 6 Spiced Bread for the Druid's 6")
+
+    -- All six Cooked Fish are attached to the Druid's letter.
+    world.state:SetSupplyCredit(letterCredits)
+    local crafts = world.state:Crafts()
+    test.assertEqual(nil, crafts[BREAD], "the letter covers the Druid: no Spiced Bread")
+    test.assertEqual(nil, crafts[COOKED], "and no Cooked Fish")
+    test.assertEqual(nil, needRow(world.state:Summary(), FLOUR), "nor Flour to take")
+end)
+
+test.test("Supply glow items read the state's letter credit when none is passed", function()
+    local world = bankerWorld()
+    world.state:SetCounts({ [FLOUR] = 1, [LINEN] = 20 })
+    test.assertTrue(world.state:SupplyPulseItems("mailbox")[LINEN], "no credit: still a send")
+    world.state:SetSupplyCredit(letterCredits)
+    test.assertEqual(nil, next(world.state:SupplyPulseItems("mailbox")), "the shared credit holds it all")
+end)
