@@ -1,0 +1,169 @@
+local _, addon = ...
+
+-- Supply by requests: each character saves what it needs from the other
+-- characters, and a supplier reads only what it was asked for. Pure.
+--
+-- characters[key].requests = { [supplierKey] = { [itemID] = { count, kind
+-- ("craft" or "from"), storage (the part of count for this character's
+-- bank, 0 when none), at (when the requester last wrote it) } } }. Only the
+-- requester writes its own requests.
+local SupplyRequests = {}
+addon.SupplyRequests = SupplyRequests
+
+local function isWhole(value)
+    return type(value) == "number" and value == math.floor(value)
+end
+
+local function validKey(key)
+    return type(key) == "string" and key ~= ""
+end
+
+-- Builds the requests a character makes of the others.
+-- options:
+--   requirements  itemID -> requirement (the Kit check's applied ones, with
+--                 the character's own derived reagents; crafts for others
+--                 are not in them)
+--   stock         function(itemID) -> bags plus own bank
+--   routes        function(itemID) -> CharacterRoutes.Resolve for the item
+--   storageNeeds  { { itemID, need } } (CarryState:StorageNeeds)
+--   previous      the saved requests: an ask that is unchanged keeps its `at`
+--   now           the time stamped as `at` on a new or changed ask
+-- An item is asked of its source character when the source is Craft on
+-- another character ("craft") or From another character ("from"), and that
+-- character is not forgotten (Resolve leaves such a source out). Kit part =
+-- max(0, min - stock); the storage part is the storage need. Items with
+-- nothing to ask are left out. Returns { [supplierKey] = { [itemID] = {
+-- count, kind, storage, at } } }.
+function SupplyRequests.Build(options)
+    local requests = {}
+    local function add(itemID, kit, storage)
+        if kit + storage <= 0 then
+            return
+        end
+        local routes = options.routes(itemID)
+        local kind
+        if routes.source == "craftedOn" then
+            kind = "craft"
+        elseif routes.source == "from" then
+            kind = "from"
+        end
+        local supplier = routes.sourceCharacter
+        if kind == nil or not validKey(supplier) then
+            return
+        end
+        requests[supplier] = requests[supplier] or {}
+        local at = options.now
+        local before = type(options.previous) == "table" and options.previous[supplier] ~= nil
+            and options.previous[supplier][itemID] or nil
+        if before ~= nil and before.count == kit + storage and before.kind == kind
+            and (before.storage or 0) == storage and type(before.at) == "number"
+        then
+            at = before.at
+        end
+        requests[supplier][itemID] = { count = kit + storage, kind = kind, storage = storage, at = at }
+    end
+    local storage = {}
+    local index
+    for index = 1, #(options.storageNeeds or {}) do
+        local need = options.storageNeeds[index]
+        storage[need.itemID] = (storage[need.itemID] or 0) + (need.need or 0)
+    end
+    local itemID, requirement
+    for itemID, requirement in pairs(options.requirements or {}) do
+        local kit = math.max(0, (requirement.min or 0) - (options.stock(itemID) or 0))
+        add(itemID, kit, storage[itemID] or 0)
+        storage[itemID] = nil
+    end
+    -- A storage need on an item no list carries.
+    for itemID in pairs(storage) do
+        add(itemID, 0, storage[itemID])
+    end
+    return requests
+end
+
+-- Whether two request tables ask for the same things, ignoring `at`.
+function SupplyRequests.Same(a, b)
+    a, b = a or {}, b or {}
+    local function covered(x, y)
+        local supplier, items
+        for supplier, items in pairs(x) do
+            local itemID, entry
+            for itemID, entry in pairs(items) do
+                local other = y[supplier] ~= nil and y[supplier][itemID] or nil
+                if other == nil or other.count ~= entry.count or other.kind ~= entry.kind
+                    or (other.storage or 0) ~= (entry.storage or 0)
+                then
+                    return false
+                end
+            end
+        end
+        return true
+    end
+    return covered(a, b) and covered(b, a)
+end
+
+-- Keeps only well-formed requests: a text supplier key, a whole positive
+-- item ID, a whole positive count, a known kind, a whole storage part
+-- (missing reads 0) and a numeric time. Missing or damaged tables become empty.
+function SupplyRequests.Repair(requests)
+    local repaired = {}
+    if type(requests) ~= "table" then
+        return repaired
+    end
+    local supplier, items
+    for supplier, items in pairs(requests) do
+        if validKey(supplier) and type(items) == "table" then
+            local kept = {}
+            local itemID, entry
+            for itemID, entry in pairs(items) do
+                if isWhole(itemID) and itemID > 0 and type(entry) == "table" and isWhole(entry.count)
+                    and entry.count > 0 and (entry.kind == "craft" or entry.kind == "from")
+                    and type(entry.at) == "number"
+                    and (entry.storage == nil or (isWhole(entry.storage) and entry.storage >= 0))
+                then
+                    kept[itemID] = { count = entry.count, kind = entry.kind, storage = entry.storage or 0,
+                        at = entry.at }
+                end
+            end
+            if next(kept) ~= nil then
+                repaired[supplier] = kept
+            end
+        end
+    end
+    return repaired
+end
+
+-- Points the supplier keys of a record's requests at `newKey`.
+function SupplyRequests.Rekey(record, oldKey, newKey)
+    local requests = type(record.requests) == "table" and record.requests or nil
+    if requests ~= nil and requests[oldKey] ~= nil and requests[newKey] == nil then
+        requests[newKey] = requests[oldKey]
+        requests[oldKey] = nil
+    end
+end
+
+-- Drops a record's requests addressed to `key`.
+function SupplyRequests.Forget(record, key)
+    if type(record.requests) == "table" then
+        record.requests[key] = nil
+    end
+end
+
+-- What every other record asks of `currentKey`, from `characters` ({ { key,
+-- name, record } }): { { key, name, items = { [itemID] = { count, kind,
+-- storage, at } } } }, only the requesters that ask for anything.
+function SupplyRequests.AddressedTo(characters, currentKey)
+    local result = {}
+    local index
+    for index = 1, #(characters or {}) do
+        local character = characters[index]
+        local record = character.record
+        if character.key ~= currentKey and type(record) == "table" and type(record.requests) == "table"
+            and type(record.requests[currentKey]) == "table" and next(record.requests[currentKey]) ~= nil
+        then
+            table.insert(result, { key = character.key, name = character.name or character.key,
+                items = record.requests[currentKey] })
+        end
+    end
+    return result
+end

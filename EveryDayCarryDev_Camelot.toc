@@ -23,6 +23,7 @@ Core/RecipeBook.lua
 Core/DerivedNeeds.lua
 Core/RouteMenus.lua
 Core/StorageList.lua
+Core/SupplyRequests.lua
 Core/Persistence.lua
 Core/Lifecycle.lua
 Core/LibraryCheck.lua

@@ -160,6 +160,9 @@ local function startInterface(database, characterKey, character)
         end,
         library = library,
         characterKey = characterKey,
+        clock = function()
+            return type(environment.time) == "function" and environment.time() or 0
+        end,
         -- Craft (self): the professions and whether recipes can be read, from
         -- the recipe scanner (built below).
         recipeContext = function()

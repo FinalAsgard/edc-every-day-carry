@@ -110,6 +110,7 @@ function Persistence.NewCharacter(displayName, class)
         recipes = {},
         bank = {},
         storage = {},
+        requests = {},
         bags = {},
         settings = {},
     }
@@ -322,6 +323,8 @@ local function repairCharacters(characters, lists)
             character.bank = tableOr(character.bank, {})
             -- Items to keep in the bank, with amounts; added in 1.5.0, no conversion.
             character.storage = addon.StorageList.Repair(character.storage)
+            -- What it asks the other characters for; added in 1.5.0, no conversion.
+            character.requests = addon.SupplyRequests.Repair(character.requests)
             character.bags = tableOr(character.bags, {})
             character.settings = tableOr(character.settings, {})
             if character.lastSeen ~= nil and type(character.lastSeen) ~= "number" then
@@ -671,6 +674,7 @@ function Store:RekeyCharacter(oldKey, newKey)
     local _, character
     for _, character in pairs(characters) do
         addon.CharacterRoutes.Rekey(character, oldKey, newKey)
+        addon.SupplyRequests.Rekey(character, oldKey, newKey)
     end
     return true
 end

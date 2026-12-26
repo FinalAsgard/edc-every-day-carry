@@ -42,6 +42,8 @@ end
 --   recipeContext function() -> professions, available: the character's
 --                 professions ({ { key, name } }, nil when they can't be read)
 --                 and whether this client can read recipes (optional)
+--   clock         function() -> the time in seconds, stamped on the requests
+--                 this character saves (optional: without it none are saved)
 --   supplyCredit  function(rows) -> the Supply rows with the open letter's
 --                 items credited (Errands:CreditLetter; optional, also
 --                 SetSupplyCredit)
@@ -55,6 +57,7 @@ function CarryState.Create(options)
         characterKey = options.characterKey,
         recipeContext = options.recipeContext,
         supplyCredit = options.supplyCredit,
+        clock = options.clock,
         counts = {},
         listeners = {},
         editors = {},
@@ -73,6 +76,7 @@ function State:OnChange(listener)
 end
 
 function State:Changed()
+    self:SaveRequests()
     local index
     for index = 1, #self.listeners do
         self.listeners[index](self)
@@ -85,6 +89,7 @@ end
 function State:SetCounts(counts, worn)
     self.counts = counts or {}
     self.worn = worn or {}
+    self.countsSeen = true
     local record = self:Character()
     if record ~= nil then
         Ignores.OnCarriedCounts(record, self.counts)
@@ -971,6 +976,42 @@ function State:SupplyReagents(itemID, count)
     return addon.DerivedNeeds.Reagents(recipe, count, function(reagentID)
         return Ignores.IsIgnored(record, Ignores.RECIPES, reagentID)
     end)
+end
+
+-- What this character asks the other characters for (SupplyRequests.Build),
+-- from its own live needs, bags and bank: the Kit check's needs (its own
+-- derived reagents included, not what it crafts for others) and its storage
+-- needs, whose source is Craft on or From another character.
+function State:BuildRequests(now, previous)
+    return addon.SupplyRequests.Build({
+        requirements = self:OwnRequirements(),
+        stock = function(itemID)
+            return self:OwnStock(itemID)
+        end,
+        routes = function(itemID)
+            return self:Routes(itemID)
+        end,
+        storageNeeds = self:StorageNeeds(),
+        previous = previous,
+        now = now,
+    })
+end
+
+-- Saves this character's requests in its record when the asks changed (an
+-- unchanged ask keeps its time). Only the logged-in character ever writes
+-- its own requests, and only once its bags have been counted (before that
+-- every need would read short) and it knows the time.
+function State:SaveRequests()
+    local record = self:Character()
+    if record == nil or self.clock == nil or self.savingRequests or not self.countsSeen then
+        return
+    end
+    self.savingRequests = true
+    local built = self:BuildRequests(self.clock(), record.requests)
+    self.savingRequests = nil
+    if not addon.SupplyRequests.Same(record.requests, built) then
+        record.requests = built
+    end
 end
 
 -- Supply (SupplyPlan): what this character crafts that the other saved

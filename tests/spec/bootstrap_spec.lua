@@ -9,7 +9,7 @@ local MANIFEST_FILES = {
     "Core/Profiles.lua",
     "Core/Ignores.lua",
     "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
-    "Core/StorageList.lua", "Core/Persistence.lua",
+    "Core/StorageList.lua", "Core/SupplyRequests.lua", "Core/Persistence.lua",
     "Core/Lifecycle.lua",
     "Core/LibraryCheck.lua",
     "Core/SettingsModel.lua",

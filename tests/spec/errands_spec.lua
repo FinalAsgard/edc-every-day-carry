@@ -15,7 +15,7 @@ local addon = test.newAddon(
     "Core/SupplyPlan.lua",
     "Core/SupplyGroups.lua",
     "Core/BankSnapshot.lua",
-    "Core/StorageList.lua",
+    "Core/StorageList.lua", "Core/SupplyRequests.lua",
     "Core/CharacterSnapshot.lua",
     "Core/PlaceJobs.lua",
     "Core/ErrandPlan.lua",
