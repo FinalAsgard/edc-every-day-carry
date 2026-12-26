@@ -22,6 +22,7 @@ local addon = test.newAddon(
     "Adapters/Theme.lua",
     "Adapters/ItemInfo.lua",
     "Adapters/ItemTooltip.lua",
+    "Adapters/ListsMenu.lua",
     "Adapters/KitCheck.lua",
     "Adapters/BaseEditor.lua",
     "Adapters/EdcWindow.lua"

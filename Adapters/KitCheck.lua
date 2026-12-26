@@ -24,9 +24,9 @@ local KitCheck = {
     SQUARED_HEIGHT = 230,
     LISTS_CHIP_WIDTH = 84,
     PROFILE_WIDTH = 210,
-    MENU_WIDTH = 260,
-    MENU_ROW = 32,
-    MENU_HEADING = 24,
+    MENU_WIDTH = addon.ListsMenu.MENU_WIDTH,
+    MENU_ROW = addon.ListsMenu.MENU_ROW,
+    MENU_HEADING = addon.ListsMenu.MENU_HEADING,
     PLACE_HEADING = "DON'T OPEN HERE BY ITSELF",
     FOOTER_HEIGHT = 48,
     IGNORED_LINE = 26,
@@ -57,14 +57,8 @@ addon.KitCheck = KitCheck
 local View = {}
 View.__index = View
 
-local function drawCheckbox(box, on)
-    box.fill:SetVertexColor(Theme.Color(on and "soft" or "input"))
-    if on then
-        box.check:Show()
-    else
-        box.check:Hide()
-    end
-end
+local ListsMenu = addon.ListsMenu
+local drawCheckbox = ListsMenu.DrawCheckbox
 
 -- options: environment, state (CarryState), itemInfo (ItemInfo),
 -- onNewList (function: open the New list dialog), exclusions (Exclusions
@@ -335,72 +329,26 @@ function View:RefreshChips()
     end
 end
 
--- The Lists dropdown: under the chip, closed by clicking elsewhere or
--- Escape. Checking a list on or off keeps it open.
+-- The Lists dropdown is the shared ListsMenu widget, built on first open;
+-- self.menu and self.menuCatcher point at its frames once it exists.
 function View:BuildListsMenu()
-    local environment = self.environment
-    local catcher = self:CreateFrame("Button", environment.UIParent)
-    catcher:SetAllPoints(environment.UIParent)
-    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
-    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    catcher:SetScript("OnClick", function()
-        self:CloseListsMenu()
-    end)
-    catcher:Hide()
-    local menu = self:CreateFrame("Frame", catcher)
-    menu:SetWidth(KitCheck.MENU_WIDTH)
-    menu:SetFrameStrata("FULLSCREEN_DIALOG")
-    menu:EnableMouse(true)
-    menu:EnableKeyboard(true)
-    menu:SetScript("OnKeyDown", function(_, key)
-        if key == "ESCAPE" then
-            self:CloseListsMenu()
-        end
-    end)
-    Theme.Fill(menu, "menu")
-    Theme.Border(menu, "iconEdge")
-    menu.headings, menu.items = {}, {}
-    menu.separator = Theme.Texture(menu, "ARTWORK", nil, "border")
-    menu.separator:SetHeight(1)
-    menu.newList = self:MenuButton(menu)
-    menu.newList.label:SetText("New list…")
-    menu.newList.box:Hide()
-    menu.newList.plus = Theme.Texture(menu.newList, "ARTWORK", Theme.TEXTURES.plus, "soft")
-    menu.newList.plus:SetSize(14, 14)
-    menu.newList.plus:SetPoint("LEFT", menu.newList, "LEFT", 8, 0)
-    menu.newList:SetScript("OnClick", function()
-        self:CloseListsMenu()
-        self.onNewList()
-    end)
-    self.menu, self.menuCatcher = menu, catcher
+    self.listsMenu = ListsMenu.Create({
+        environment = self.environment,
+        groups = function()
+            return self.state:Groups()
+        end,
+        onToggle = function(listId, active)
+            self.state:SetChecked(addon.Profiles.CUSTOM_ID, listId, active)
+        end,
+        onNewList = self.onNewList,
+    })
+    self.listsMenu:Build()
+    self.menu, self.menuCatcher = self.listsMenu.menu, self.listsMenu.catcher
 end
 
 -- A dropdown row: a checkbox, the name and the item count.
 function View:MenuButton(menu)
-    local item = self:CreateFrame("Button", menu)
-    item:SetHeight(KitCheck.MENU_ROW)
-    item.fill = Theme.Fill(item, "selected")
-    item.fill:Hide()
-    item:SetScript("OnEnter", function()
-        item.fill:Show()
-    end)
-    item:SetScript("OnLeave", function()
-        item.fill:Hide()
-    end)
-    local box = self:CreateFrame("Frame", item)
-    box:SetSize(16, 16)
-    box:SetPoint("LEFT", item, "LEFT", 8, 0)
-    box.fill = Theme.Fill(box, "input")
-    box.edges = Theme.Border(box, "highlight")
-    box.check = Theme.Texture(box, "ARTWORK", Theme.TEXTURES.check, "background")
-    box.check:SetSize(12, 12)
-    box.check:SetPoint("CENTER", box, "CENTER", 0, 0)
-    item.box = box
-    item.label = Theme.Text(item, "", "regular", 12, "text")
-    item.label:SetPoint("LEFT", item, "LEFT", 34, 0)
-    item.items = Theme.Text(item, "", "regular", 11, "label")
-    item.items:SetPoint("RIGHT", item, "RIGHT", -8, 0)
-    return item
+    return ListsMenu.MenuButton(self.environment, menu)
 end
 
 -- ⋯ at the end of the chips row: "Don't open here by itself", for this
@@ -527,109 +475,20 @@ function View:ClosePlaceMenu()
 end
 
 
--- A category heading with a checkbox: every list under it, on or off in
--- Custom. Mixed (some on) turns them all on.
--- A category or subcategory heading in the Lists dropdown: just its name.
-function View:GroupHeading(menu)
-    local heading = self:CreateFrame("Frame", menu)
-    heading:SetHeight(KitCheck.MENU_HEADING)
-    heading.label = Theme.Text(heading, "", "semibold", 11, "label")
-    heading.label:SetPoint("LEFT", heading, "LEFT", 8, 0)
-    return heading
-end
-
--- Lays the dropdown out: a heading per category, a row per list.
 function View:FillListsMenu()
-    local menu = self.menu
-    local groups = self.state:Groups()
-    local y = 6
-    local headingIndex, itemIndex = 1, 1
-    local groupIndex
-    for groupIndex = 1, #groups do
-        local group = groups[groupIndex]
-        local heading = menu.headings[headingIndex]
-        if heading == nil then
-            heading = self:GroupHeading(menu)
-            menu.headings[headingIndex] = heading
-        end
-        heading.label:SetText(string.upper(group.name))
-        heading:ClearAllPoints()
-        -- A subcategory's heading sits a step in, under its category's.
-        heading:SetPoint("TOPLEFT", menu, "TOPLEFT", 6 + 12 * (group.depth or 0), -y)
-        heading:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
-        heading:Show()
-        headingIndex = headingIndex + 1
-        y = y + KitCheck.MENU_HEADING
-        local index
-        for index = 1, #group.lists do
-            local entry = group.lists[index]
-            local item = menu.items[itemIndex]
-            if item == nil then
-                item = self:MenuButton(menu)
-                item:SetScript("OnClick", function()
-                    if item.listId ~= nil then
-                        self.state:SetChecked(addon.Profiles.CUSTOM_ID, item.listId, not item.active)
-                    end
-                end)
-                menu.items[itemIndex] = item
-            end
-            item.listId, item.active = entry.id, entry.active
-            item.label:SetText(entry.list.name)
-            local count = #entry.list.items
-            item.items:SetText(count .. (count == 1 and " item" or " items"))
-            drawCheckbox(item.box, entry.active)
-            item:ClearAllPoints()
-            -- A step in from its heading: under a subcategory, two.
-            item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6 + 12 * ((group.depth or 0) + 1), -y)
-            item:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
-            item:Show()
-            y = y + KitCheck.MENU_ROW
-            itemIndex = itemIndex + 1
-        end
-    end
-    local index
-    for index = headingIndex, #menu.headings do
-        menu.headings[index]:Hide()
-    end
-    for index = itemIndex, #menu.items do
-        menu.items[index].listId = nil
-        menu.items[index]:Hide()
-    end
-    if #groups > 0 then
-        menu.separator:ClearAllPoints()
-        menu.separator:SetPoint("TOPLEFT", menu, "TOPLEFT", 8, -y - 6)
-        menu.separator:SetPoint("RIGHT", menu, "RIGHT", -8, 0)
-        menu.separator:Show()
-        y = y + 12
-    else
-        menu.separator:Hide()
-    end
-    menu.newList:ClearAllPoints()
-    menu.newList:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
-    menu.newList:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
-    menu.newList.label:ClearAllPoints()
-    menu.newList.label:SetPoint("LEFT", menu.newList.plus, "RIGHT", 10, 0)
-    y = y + KitCheck.MENU_ROW + 6
-    menu:SetHeight(y)
+    self.listsMenu:Fill()
 end
 
 function View:ToggleListsMenu()
-    if self.menu ~= nil and self.menuCatcher:IsShown() then
-        self:CloseListsMenu()
-        return
-    end
-    if self.menu == nil then
+    if self.listsMenu == nil then
         self:BuildListsMenu()
     end
-    self:FillListsMenu()
-    self.menu:ClearAllPoints()
-    self.menu:SetPoint("TOPLEFT", self.listsChip, "BOTTOMLEFT", 0, -4)
-    self.menuCatcher:Show()
+    self.listsMenu:Toggle(self.listsChip)
 end
 
 function View:CloseListsMenu()
-    if self.menuCatcher ~= nil then
-        self.menuCatcher:Hide()
+    if self.listsMenu ~= nil then
+        self.listsMenu:Close()
     end
 end
 

@@ -25,6 +25,7 @@ local addon = test.newAddon(
     "Adapters/Theme.lua",
     "Adapters/ItemInfo.lua",
     "Adapters/ItemTooltip.lua",
+    "Adapters/ListsMenu.lua",
     "Adapters/KitCheck.lua",
     "Adapters/BaseEditor.lua",
     "Adapters/MyLists.lua",
@@ -2603,4 +2604,15 @@ test.test("icons take room off the name's right end, so a long name truncates be
     addon.KitCheck.PlaceIcon(row, warning, {}, "Short", 0)
     addon.KitCheck.PlaceIcon(row, info, {}, "Short", 0)
     test.assertEqual(-96, nameRight(), "no icon: nothing reserved")
+end)
+
+test.test("the Kit check's Lists dropdown is the shared ListsMenu widget", function()
+    local world = newWorld()
+    world.window:Show()
+    click(world.kitCheck.listsChip)
+
+    test.assertTrue(world.kitCheck.listsMenu:IsShown())
+    test.assertEqual(world.kitCheck.listsMenu.menu, world.kitCheck.menu)
+    click(world.kitCheck.listsChip)
+    test.assertFalse(world.kitCheck.listsMenu:IsShown(), "the chip toggles it closed")
 end)

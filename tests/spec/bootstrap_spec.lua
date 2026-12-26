@@ -46,6 +46,7 @@ local MANIFEST_FILES = {
     "Adapters/BagScanner.lua",
     "Adapters/ItemInfo.lua",
     "Adapters/ItemTooltip.lua",
+    "Adapters/ListsMenu.lua",
     "Adapters/KitCheck.lua",
     "Adapters/BaseEditor.lua",
     "Adapters/MyLists.lua",

@@ -6,7 +6,7 @@ local addon = test.newAddon(
     "Core/SettingsModel.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
     "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
     "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/SupplyPlan.lua", "Core/SupplyGroups.lua",
-    "Adapters/Theme.lua", "Adapters/ItemInfo.lua", "Adapters/ItemTooltip.lua", "Adapters/KitCheck.lua"
+    "Adapters/Theme.lua", "Adapters/ItemInfo.lua", "Adapters/ItemTooltip.lua", "Adapters/ListsMenu.lua", "Adapters/KitCheck.lua"
 )
 local SupplyPlan = addon.SupplyPlan
 local DAY = 86400
