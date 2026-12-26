@@ -749,9 +749,23 @@ function View:SelectTab(tab)
     self:Refresh()
 end
 
-function View:RefreshSupplySwitch(rows)
+-- The Supply groups for the plan's rows: Mailbox sends are shared out from
+-- the rows with the open letter's items credited, as the Attach plan does
+-- (Errands:CreditLetter), so after an Attach the leftovers go to the next alt.
+function View:BuildSupplyGroups(rows)
+    local reserved = self.state.MailPromised ~= nil and self.state:MailPromised() or nil
+    local credited
+    if self.errands ~= nil and self.errands.CreditLetter ~= nil then
+        credited = self.errands:CreditLetter(rows)
+    end
+    return addon.SupplyGroups.Build(rows, reserved, credited)
+end
+
+-- groups: what the Supply tab shows; the badge counts its items.
+function View:RefreshSupplySwitch(groups)
     local switch = self.supplySwitch
-    if #rows == 0 then
+    local count = addon.SupplyGroups.Count(groups)
+    if count == 0 then
         switch:Hide()
         self.tab = "kit"
         self.switchHeight = 0
@@ -759,7 +773,7 @@ function View:RefreshSupplySwitch(rows)
     end
     switch:Show()
     self.switchHeight = KitCheck.SUPPLY_SWITCH_ROW
-    switch.badge.count:SetText(tostring(#rows))
+    switch.badge.count:SetText(tostring(count))
     local key, button
     for key, button in pairs(switch.buttons) do
         if key == self.tab then
@@ -827,8 +841,26 @@ function View:SupplyRow(index)
 end
 
 -- "for Druid, Paladin", then " · 8 Raw Fish, 8 Mild Spices" for a craft.
-function KitCheck.SupplyDetail(entry, nameOf)
+function KitCheck.SupplyDetail(entry, nameOf, now)
     local text = entry.forWhom ~= "" and ("for " .. entry.forWhom) or ""
+    -- An alt whose bags were last seen long ago keeps its age and is dimmed.
+    if #(entry.whom or {}) > 0 and now ~= nil then
+        local names = {}
+        local whomIndex
+        for whomIndex = 1, #entry.whom do
+            local alt = entry.whom[whomIndex]
+            local name = alt.name
+            if alt.stale and alt.seenAt ~= nil then
+                name = Theme.ColorCode("faint") .. name .. " ("
+                    .. addon.CharacterSnapshot.AgeText({ seenAt = alt.seenAt }, now) .. ")|r"
+            end
+            table.insert(names, name)
+        end
+        text = "for " .. table.concat(names, ", ")
+    end
+    if entry.line ~= nil then
+        return text .. (text ~= "" and " · " or "") .. entry.line
+    end
     local parts = {}
     local index
     for index = 1, #(entry.reagents or {}) do
@@ -843,19 +875,16 @@ function KitCheck.SupplyDetail(entry, nameOf)
     return text
 end
 
--- Draws the Supply list, grouped Bank / Mail to <name> / Craft; returns its
+-- Draws the Supply list, grouped Bank / Mail to <name> / Craft / Waiting; returns its
 -- height.
-function View:RefreshSupply(rows)
+function View:RefreshSupply(groups)
     local top = self:HeaderHeight() + 12
     self.supply:ClearAllPoints()
     self.supply:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -top)
     self.supply:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
     local content = self.supply.scroll.content
-    -- Bag items promised to Mail extras stay out of the Mailbox groups, as
-    -- they do for the glow and the Attach errand.
-    local reserved = self.state.MailPromised ~= nil and self.state:MailPromised() or nil
-    local groups = addon.SupplyGroups.Build(rows, reserved)
     self.supplyGroups = groups
+    local now = self.now ~= nil and self.now() or nil
     local y, rowIndex, headingIndex = 0, 1, 1
     local groupNumber
     for groupNumber = 1, #groups do
@@ -874,7 +903,7 @@ function View:RefreshSupply(rows)
             local name, icon = self.itemInfo:Get(entry.itemID)
             row.icon:SetTexture(icon)
             row.name:SetText(name or entry.name)
-            row.detail:SetText(KitCheck.SupplyDetail(entry, self.state.nameOf))
+            row.detail:SetText(KitCheck.SupplyDetail(entry, self.state.nameOf, now))
             row.count:SetText(tostring(entry.count))
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
@@ -1015,8 +1044,7 @@ function View:CraftSpec()
             return spec(item.itemID, offer, wanted, item.name)
         end
     end
-    local reserved = self.state.MailPromised ~= nil and self.state:MailPromised() or nil
-    local groups = addon.SupplyGroups.Build(self.supplyPlan or {}, reserved)
+    local groups = self:BuildSupplyGroups(self.supplyPlan or {})
     local groupNumber
     for groupNumber = 1, #groups do
         if groups[groupNumber].kind == "craft" then
@@ -1138,6 +1166,9 @@ function View:Row(index)
     row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -1)
     row.name:SetPoint("RIGHT", row, "RIGHT", -96, 0)
     row.name:SetJustifyH("LEFT")
+    if row.name.SetWordWrap ~= nil then
+        row.name:SetWordWrap(false)
+    end
     row.source = Theme.Text(row, "", "regular", 11, "label")
     row.source:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
     row.count = Theme.Text(row, "", "regular", 13, "label")
@@ -1232,6 +1263,10 @@ end
 -- end (so a second icon sits clear of the first), or hides it when it has no
 -- lines. Returns the offset for the next icon.
 function View.PlaceIcon(row, button, lines, name, offset)
+    if offset == 0 then
+        -- The first icon call of a row's pass: nothing reserved yet.
+        View.ReserveName(row, 0)
+    end
     if lines == nil or #lines == 0 then
         button.lines = nil
         button:Hide()
@@ -1239,10 +1274,35 @@ function View.PlaceIcon(row, button, lines, name, offset)
     end
     button.lines = lines
     button:ClearAllPoints()
+    -- The icons take room off the name's right end, so the name truncates
+    -- before them and they sit after the visible text.
+    local reserve = offset + 18 + 4
+    View.ReserveName(row, reserve)
     local width = tonumber((row.name:GetStringWidth())) or (#tostring(name) * 6)
-    button:SetPoint("LEFT", row.name, "LEFT", math.min(width, 150) + 4 + offset, 0)
+    local rowWidth = type(row.GetWidth) == "function" and tonumber((row:GetWidth())) or nil
+    if rowWidth ~= nil and rowWidth > 0 then
+        width = math.min(width, math.max(0, rowWidth - KitCheck.NAME_LEFT - KitCheck.NAME_RIGHT - reserve))
+    else
+        width = math.min(width, 150)
+    end
+    button:SetPoint("LEFT", row.name, "LEFT", width + 4 + offset, 0)
     button:Show()
     return offset + 18
+end
+
+-- Name's left start (icon tile + gaps) and right margin (the count) in a Kit row.
+KitCheck.NAME_LEFT = 48
+KitCheck.NAME_RIGHT = 96
+
+-- Pulls the name's right edge in by `reserve` pixels (icons sit there).
+function View.ReserveName(row, reserve)
+    if row.nameReserve == reserve then
+        return
+    end
+    row.nameReserve = reserve
+    row.name:ClearAllPoints()
+    row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -1)
+    row.name:SetPoint("RIGHT", row, "RIGHT", -(KitCheck.NAME_RIGHT + reserve), 0)
 end
 
 KitCheck.PlaceIcon = View.PlaceIcon
@@ -1498,14 +1558,15 @@ function View:Refresh()
     self:RefreshChips()
     local supplyRows = self.state.Supply ~= nil and self.state:Supply(self.now ~= nil and self.now() or nil) or {}
     self.supplyPlan = supplyRows
-    self:RefreshSupplySwitch(supplyRows)
+    local supplyGroups = self:BuildSupplyGroups(supplyRows)
+    self:RefreshSupplySwitch(supplyGroups)
     self:RefreshErrands()
     local need = self.need
     if self.tab == "supply" then
         need:Hide()
         self.squared:Hide()
         self.supply:Show()
-        self.contentHeight = self:RefreshSupply(supplyRows)
+        self.contentHeight = self:RefreshSupply(supplyGroups)
     elseif summary.allSet then
         self.supply:Hide()
         need:Hide()

@@ -128,7 +128,7 @@ function SupplyPlan.Sends(rows, reserved)
         local held = (row.reserve or row.ownNeed or 0) + ((reserved or {})[row.itemID] or 0)
         local left = math.max(0, (row.bags or 0) - held)
         local altIndex
-        for altIndex = 1, #row.alts do
+        for altIndex = 1, #(row.alts or {}) do
             if left <= 0 then
                 break
             end

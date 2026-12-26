@@ -466,3 +466,98 @@ test.test("the Craft button offers an intermediate craft before the item that us
     end
     test.assertEqual("Craft 3 Thing 100", view:CraftSpec().label, "then the item that uses it")
 end)
+
+test.test("Supply groups: sends credit the open letter, so leftovers go to the next alt", function()
+    local rows = build({
+        alt("druid", "Druid", { carry(1, 6, "from", "me") }, {}, nil, 10 * DAY),
+        alt("paladin", "Paladin", { carry(1, 4, "from", "me") }, {}, nil, 10 * DAY),
+    }, { need = {}, bank = { [1] = 0 }, bags = { [1] = 6 } })
+    test.assertEqual("Mail to Druid: 1×6 (Druid)", groupSummary(addon.SupplyGroups.Build(rows)))
+    local credited = {}
+    local index
+    for index = 1, #rows do
+        credited[index] = {}
+        local key, value
+        for key, value in pairs(rows[index]) do
+            credited[index][key] = value
+        end
+        credited[index].alts = { { key = "druid", name = "Druid", need = 0 }, rows[index].alts[2] }
+    end
+    test.assertEqual("Mail to Paladin: 1×4 (Paladin)", groupSummary(addon.SupplyGroups.Build(rows, nil, credited)),
+        "the letter already holds Druid's 6: the bags go to Paladin")
+end)
+
+test.test("the view credits the open letter through the errands' CreditLetter", function()
+    local state = supplyWorld({})
+    local credited
+    local view = kitCheck(state)
+    view.errands = { CreditLetter = function(_, rows) credited = rows return rows end, Buttons = function() return {} end }
+    view:Refresh()
+    test.assertEqual(1, #credited, "the plan rows went through CreditLetter")
+end)
+
+test.test("Supply groups: a plan nothing else shows lands in Waiting, and the badge counts displayed items", function()
+    local rows = build({ alt("druid", "Druid", { carry(1, 6, "from", "me") }, {}, nil, 10 * DAY) },
+        { need = {}, bank = { [1] = 0 }, bags = { [1] = 0 } })
+    local groups = addon.SupplyGroups.Build(rows)
+    test.assertEqual(1, #groups)
+    test.assertEqual("Waiting", groups[1].label)
+    test.assertEqual("Root Tea: alts need 6 · you have 0 (0 bank, 0 bags)", groups[1].rows[1].line)
+    test.assertEqual(1, addon.SupplyGroups.Count(groups))
+    -- An item in both Bank and Mailbox counts once.
+    local both = build({ alt("druid", "Druid", { carry(1, 10, "from", "me") }, {}, nil, 10 * DAY) },
+        { need = {}, bank = { [1] = 20 }, bags = { [1] = 4 } })
+    local bothGroups = addon.SupplyGroups.Build(both)
+    test.assertEqual(2, #bothGroups)
+    test.assertEqual(1, addon.SupplyGroups.Count(bothGroups))
+    test.assertEqual(0, addon.SupplyGroups.Count({}))
+end)
+
+test.test("the Supply tab shows Waiting rows with their old text instead of an empty tab", function()
+    local database = addon.Persistence.NewDatabase()
+    database.characters.aria = addon.Persistence.NewCharacter("Aria")
+    database.characters.druid = addon.Persistence.NewCharacter("Druid")
+    database.characters.druid.characterList = { carry(1, 6, "from", "aria") }
+    routed(database.characters.druid)
+    database.characters.druid.bags = { seenAt = 100, counts = {} }
+    local library = addon.Library.Create(database)
+    local state = addon.CarryState.Create({ base = database.characters.aria.characterList, library = library,
+        characterKey = "aria", characterName = "Aria", nameOf = function(itemID)
+            return "Root Tea"
+        end })
+    local view = kitCheck(state)
+    test.assertTrue(view.supplySwitch:IsShown())
+    test.assertEqual("1", view.supplySwitch.badge.count.text)
+    local supply = view.supplySwitch.buttons.supply
+    supply.scripts.OnClick(supply, "LeftButton")
+    test.assertEqual("Waiting", view.supplyGroups[1].label)
+    test.assertTrue(view.supplyRows[1]:IsShown())
+    test.assertTrue(view.supplyRows[1].detail.text:find("alts need 6", 1, true) ~= nil, view.supplyRows[1].detail.text)
+end)
+
+test.test("Supply rows keep a stale alt's age and dim it, on Bank, Mailbox and Craft rows", function()
+    local rows = build({
+        alt("druid", "Druid", { carry(1, 10, "from", "me"), carry(2, 3, "craft", "me") }, {}, nil, 8 * DAY),
+        alt("paladin", "Paladin", { carry(1, 2, "from", "me") }, {}, nil, 10 * DAY),
+    }, { need = {}, bank = { [1] = 20, [2] = 0 }, bags = { [1] = 4, [2] = 0 } })
+    local groups = addon.SupplyGroups.Build(rows)
+    local kinds = {}
+    local groupIndex
+    for groupIndex = 1, #groups do
+        kinds[groups[groupIndex].kind] = groups[groupIndex]
+    end
+    test.assertTrue(kinds.bank ~= nil and kinds.mailbox ~= nil and kinds.craft ~= nil)
+    local druid
+    for groupIndex = 1, #groups do
+        local entry = groups[groupIndex].rows[1]
+        druid = entry.whom[1]
+        test.assertEqual("Druid", druid.name)
+        test.assertTrue(druid.stale, groups[groupIndex].kind .. " keeps the stale flag")
+        test.assertEqual(8 * DAY, druid.seenAt)
+    end
+    local text = addon.KitCheck.SupplyDetail(kinds.craft.rows[1], nil, 10 * DAY)
+    test.assertTrue(text:find("Druid (Seen 2 days ago)", 1, true) ~= nil, text)
+    test.assertTrue(text:find(addon.Theme.ColorCode("faint"), 1, true) ~= nil, "dimmed")
+    local fresh = addon.KitCheck.SupplyDetail(kinds.bank.rows[1], nil, 10 * DAY)
+    test.assertTrue(fresh:find("Paladin", 1, true) ~= nil and fresh:find("Paladin (", 1, true) == nil, fresh)
+end)

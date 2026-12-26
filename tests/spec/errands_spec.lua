@@ -484,8 +484,8 @@ end)
 
 -- Supply at the bank: the alts' letters (CodeRabbit round 2 on PR #114).
 local function supplyRow(itemID, need, bank, bags)
-    return { itemID = itemID, need = need, bank = bank, bags = bags, ownNeed = 0, reserve = 0,
-        spare = bank + bags, craft = 0, kind = "from" }
+    return { itemID = itemID, name = "Item " .. itemID, need = need, bank = bank, bags = bags, have = bank + bags,
+        ownNeed = 0, reserve = 0, spare = bank + bags, craft = 0, kind = "from", alts = {} }
 end
 
 test.test("a Supply withdrawal waits for settled counts, like any shortfall", function()

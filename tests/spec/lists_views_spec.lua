@@ -2583,3 +2583,24 @@ test.test("a From row shows a blue info icon with the stock and age, clear of th
     addon.KitCheck.PlaceIcon(both, both.info, { "info" }, "Major Healing Potion", nextOffset)
     test.assertEqual(both.warning.points[1][4] + 18, both.info.points[1][4], "side by side, no overlap")
 end)
+
+test.test("icons take room off the name's right end, so a long name truncates before them", function()
+    local row = { name = { points = {}, GetStringWidth = function() return 400 end,
+        ClearAllPoints = function(self) self.points = {} end,
+        SetPoint = function(self, ...) table.insert(self.points, { ... }) end }, icon = {} }
+    local function button()
+        return { SetPoint = function(self, ...) self.point = { ... } end, ClearAllPoints = function() end,
+            Show = function() end, Hide = function() end }
+    end
+    local warning, info = button(), button()
+    local function nameRight()
+        return row.name.points[#row.name.points][4]
+    end
+    local offset = addon.KitCheck.PlaceIcon(row, warning, { "warn" }, "A very long name", 0)
+    addon.KitCheck.PlaceIcon(row, info, { "info" }, "A very long name", offset)
+    test.assertEqual(-(96 + 18 + 18 + 4), nameRight(), "both icons reserved")
+    test.assertEqual(150 + 4 + 18, info.point[4], "icons sit after the (capped) visible text")
+    addon.KitCheck.PlaceIcon(row, warning, {}, "Short", 0)
+    addon.KitCheck.PlaceIcon(row, info, {}, "Short", 0)
+    test.assertEqual(-96, nameRight(), "no icon: nothing reserved")
+end)
