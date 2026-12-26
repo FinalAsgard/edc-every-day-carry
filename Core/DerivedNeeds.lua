@@ -65,7 +65,19 @@ local function derivePass(options, extraOwn, extraSupply, ancestors, depths)
     local supply = options.supply or {}
     local crafts, gross, grossSupply, ranks = {}, {}, {}, {}
     local cyclicOwn, cyclicSupply = {}, {}
+    -- Ancestors only grow from pass to pass, so a cycle once found stays a
+    -- cycle (otherwise two listed items that use each other flip between
+    -- two answers until the pass cap).
     local nextAncestors, nextDepths = {}, {}
+    local known, set
+    for known, set in pairs(ancestors) do
+        local copy = {}
+        local ancestor
+        for ancestor in pairs(set) do
+            copy[ancestor] = true
+        end
+        nextAncestors[known] = copy
+    end
     local derived = {}
     local keys, seen = {}, {}
     local itemID
@@ -103,7 +115,11 @@ local function derivePass(options, extraOwn, extraSupply, ancestors, depths)
         local shortfall = own and math.max(0, ownNeed - stock) or 0
         -- What the alts' crafts need of it past this character's own need,
         -- less the stock left over once the own need is covered.
-        local supplyShortfall = craftSelf and math.max(0, ownNeed + derivedSupply - stock) - shortfall or 0
+        -- Stock the Supply rows already send to the alts (or count against
+        -- their crafts) is spoken for too.
+        local sent = craftSelf and derivedSupply > 0 and (options.supplySent or {})[itemID] or 0
+        local supplyShortfall = craftSelf and math.max(0, ownNeed + sent + derivedSupply - stock)
+            - math.max(0, ownNeed + sent - stock) or 0
         local altCount = (forAlts and supply[itemID] or 0) + supplyShortfall
         if own or altCount > 0 then
             local status, recipe, extra = options.recipe(itemID)
@@ -253,6 +269,9 @@ end
 --   supplyEligible function(itemID) -> whether this character crafts it for
 --                 the alts: Craft (self), or no source at all (assumed
 --                 Craft (self), never written). Required with `supply`.
+--   supplySent    itemID -> how much of this character's stock the Supply
+--                 rows already hand to the alts (optional): it can't also
+--                 cover the reagents of the alts' crafts.
 -- Returns {
 --   crafts  = { [craftedItemID] = { shortfall, crafts, status, professionName,
 --               professionNames, ownCrafts, supplyCrafts, depth } },

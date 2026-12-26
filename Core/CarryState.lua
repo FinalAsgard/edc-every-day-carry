@@ -137,7 +137,7 @@ end
 
 -- DerivedNeeds.Build over the lists' requirements, with `supply` (itemID ->
 -- items the alts need crafted) or without.
-function State:Derive(requirements, supply)
+function State:Derive(requirements, supply, supplySent)
     local record = self:Character()
     local key, routeNames = self:RouteCharacters()
     return addon.DerivedNeeds.Build({
@@ -146,6 +146,7 @@ function State:Derive(requirements, supply)
             return addon.CharacterRoutes.Resolve(record, itemID, key, routeNames).source == "craft"
         end,
         supply = supply,
+        supplySent = supplySent,
         supplyEligible = function(itemID)
             return self:CraftsForAlts(itemID)
         end,
@@ -185,15 +186,18 @@ function State:Derivation()
         return requirements, names, { crafts = {}, derived = {} }
     end
     local supply
+    local sent = {}
     local rows = self:SupplyRows(nil, requirements)
     local index
     for index = 1, #rows do
+        -- The stock these rows already hand over (spare up to the need).
+        sent[rows[index].itemID] = math.min(rows[index].spare or 0, rows[index].need or 0)
         if rows[index].craft > 0 then
             supply = supply or {}
             supply[rows[index].itemID] = rows[index].craft
         end
     end
-    return requirements, names, self:Derive(requirements, supply)
+    return requirements, names, self:Derive(requirements, supply, sent)
 end
 
 -- What applies right now: the lists' requirements with the derived reagent

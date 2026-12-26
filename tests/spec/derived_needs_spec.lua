@@ -313,3 +313,49 @@ test.test("supply crafts add to the total and are kept apart as supply", functio
     test.assertEqual(2, merged[RAW].derivedOwn)
     test.assertEqual(8, merged[RAW].derivedSupply)
 end)
+
+test.test("two listed items that use each other settle on one answer, whatever the pass cap", function()
+    local A, B = 200, 210
+    local recipes = {
+        [A] = { recipeID = 20, minYield = 1, reagents = { reagent(B, 1) } },
+        [B] = { recipeID = 21, minYield = 1, reagents = { reagent(A, 1) } },
+    }
+    local saved = DerivedNeeds.MAX_PASSES
+    local passes
+    for passes = 4, 6 do
+        DerivedNeeds.MAX_PASSES = passes
+        local result = build({ entries = { carry(A, 2), carry(B, 2) }, craftSelf = { [A] = true, [B] = true },
+            recipes = recipes })
+        test.assertEqual(2, result.crafts[A].crafts, "A at a cap of " .. passes)
+        test.assertEqual(2, result.crafts[B].crafts, "B at a cap of " .. passes)
+    end
+    DerivedNeeds.MAX_PASSES = saved
+end)
+
+test.test("stock a Supply row already hands over doesn't also cover an alt craft's intermediate", function()
+    -- One alt gets the 5 Heavy Armor Kits in stock; another wants 2 Mystic
+    -- kits crafted, which takes 2 more Heavy Armor Kits.
+    local result = DerivedNeeds.Build({
+        requirements = {},
+        isCraftSelf = function(itemID)
+            return itemID == MYSTIC or itemID == KIT
+        end,
+        supply = { [MYSTIC] = 2 },
+        supplySent = { [KIT] = 5 },
+        supplyEligible = function(itemID)
+            return itemID == MYSTIC
+        end,
+        stock = function(itemID)
+            return itemID == KIT and 5 or 0
+        end,
+        recipe = function(itemID)
+            if CHAIN[itemID] ~= nil then
+                return "known", CHAIN[itemID], "Leatherworking"
+            end
+            return "unknown"
+        end,
+    })
+    test.assertEqual(2, result.crafts[KIT].crafts)
+    test.assertEqual(2, result.crafts[KIT].supplyCrafts)
+    test.assertEqual(10, result.derived[LEATHER].supply)
+end)
