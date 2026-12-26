@@ -1500,6 +1500,12 @@ function View:InfoLines(section, item, covered)
     return lines
 end
 
+-- "20 in the mail from Alfred · check your mail" for an item with letters on
+-- their way (item.inMail = { count, from = { names } }).
+function KitCheck.MailText(inMail)
+    return inMail.count .. " in the mail from " .. table.concat(inMail.from, ", ") .. " · check your mail"
+end
+
 -- A place group's heading inside a section ("Vendor · 3"), from the pool.
 function View:PlaceHeading(index)
     local headings = self.need.groupHeadings
@@ -1549,11 +1555,20 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
                 entry = { item = item, remainder = true, countHave = have + banked, countNeed = item.need }
             end
         end
+        -- What is in the mail: the hint says so; a row it covers whole sits
+        -- under "In the mail" (it is not carried yet, so the Kit stays short).
+        if entry.hint == nil and item.inMail ~= nil then
+            entry.hint = KitCheck.MailText(item.inMail)
+            entry.mailed = (item.have or 0) + item.inMail.count >= (item.need or 0)
+        end
         table.insert(prepared, entry)
     end
     local groups = RowRoutes.Groups(prepared, function(entry)
         local routes = self.state:Routes(entry.item.itemID)
         if section == "need" then
+            if entry.mailed and not entry.covered then
+                return RowRoutes.MAIL_GROUP, RowRoutes.MAIL_LABEL, RowRoutes.MAIL_RANK
+            end
             return RowRoutes.NeedGroup(routes, entry.covered)
         end
         if (entry.item.extra or 0) <= 0 then

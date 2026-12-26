@@ -313,3 +313,98 @@ test.test("Supply asks again once the mail is past its 30 days", function()
     setNow(1000 + SupplyRequests.EXPIRY_SECONDS + 1)
     test.assertEqual(20, alfred:SupplyRows()[1].need)
 end)
+
+test.test("Take removes items from what is in the mail, oldest first; Covered drops met needs; Mail lists senders", function()
+    local incoming = { { itemID = 10, count = 4, from = "alfred", sentAt = 1 },
+        { itemID = 10, count = 6, from = "bram", sentAt = 2 }, { itemID = 11, count = 2, from = "alfred", sentAt = 3 } }
+    local mail = SupplyRequests.Mail(incoming, 10)
+    test.assertEqual(10, mail.count)
+    test.assertEqual("alfred,bram", table.concat(mail.from, ","))
+    test.assertEqual(nil, SupplyRequests.Mail(incoming, 99))
+    test.assertEqual(6, SupplyRequests.Take(incoming, 10, 6), "all 4 of the oldest, then 2 of the next")
+    test.assertEqual(2, #incoming)
+    test.assertEqual(4, incoming[1].count)
+    test.assertEqual("bram", incoming[1].from)
+    test.assertEqual(4, SupplyRequests.Take(incoming, 10, 9), "only what is there comes off")
+    test.assertEqual(1, #incoming)
+    test.assertEqual(1, SupplyRequests.Covered(incoming, function()
+        return 0
+    end))
+    test.assertEqual(0, #incoming)
+    local kept = { { itemID = 10, count = 1, from = "a", sentAt = 1 } }
+    test.assertEqual(0, SupplyRequests.Covered(kept, function()
+        return 3
+    end))
+end)
+
+-- Aria (playing) needs 20 of item 100 From Alfred and has 5; 12 are in the mail.
+local function mailWorld(inMail)
+    local database, aria, setNow = requesterWorld()
+    local record = database.characters.aria
+    database.characters.alfred = addon.Persistence.NewCharacter("Alfred")
+    aria:SetCounts({ [100] = 5 })
+    aria:SetSource(100, "from", "alfred", "Alfred")
+    record.incoming = { { itemID = 100, count = inMail, from = "alfred", sentAt = 900 } }
+    aria:Changed()
+    return database, aria, setNow
+end
+
+local function needOf(state, itemID)
+    for _, item in ipairs(state:Summary().stillNeed) do
+        if item.itemID == itemID then
+            return item
+        end
+    end
+end
+
+test.test("the Kit check keeps the need short but marks what is in the mail, and errands leave it out", function()
+    local _, aria = mailWorld(12)
+    local item = needOf(aria, 100)
+    test.assertEqual(5, item.have, "in the mail is not carried")
+    test.assertEqual(20, item.need)
+    test.assertEqual(12, item.inMail.count)
+    test.assertEqual("Alfred", item.inMail.from[1])
+    test.assertEqual(1, aria:Summary().short, "the Kit is not ready")
+    test.assertEqual(3, aria:Jobs().stillNeed[1].shortfall, "20 - 5 carried - 12 in the mail")
+    local full = select(2, mailWorld(15))
+    test.assertEqual(0, full:Jobs().stillNeed[1].shortfall, "fully covered: nothing to buy or craft")
+    test.assertEqual(1, full:Summary().short)
+    local over = select(2, mailWorld(40))
+    test.assertEqual(0, over:Jobs().stillNeed[1].shortfall, "never negative")
+end)
+
+test.test("taking items at the mailbox clears them from the mail, oldest first", function()
+    local database, aria = mailWorld(12)
+    local record = database.characters.aria
+    table.insert(record.incoming, { itemID = 100, count = 3, from = "alfred", sentAt = 950 })
+    aria:SetCounts({ [100] = 9 })
+    test.assertEqual(15, SupplyRequests.InTransit(record.incoming, 100), "mailbox closed: bags rising proves nothing")
+    aria:SetMailboxOpen(true)
+    aria:SetCounts({ [100] = 14 })
+    test.assertEqual(10, SupplyRequests.InTransit(record.incoming, 100), "5 taken off the oldest letter")
+    test.assertEqual(900, record.incoming[1].sentAt)
+    test.assertEqual(7, record.incoming[1].count)
+    aria:SetCounts({ [100] = 12 })
+    test.assertEqual(10, SupplyRequests.InTransit(record.incoming, 100), "a fall takes nothing off")
+    aria:SetMailboxOpen(false)
+    aria:SetCounts({ [100] = 19 })
+    test.assertEqual(10, SupplyRequests.InTransit(record.incoming, 100), "closed again: nothing taken")
+end)
+
+test.test("a missed pickup clears once the need is met", function()
+    local database, aria = mailWorld(12)
+    aria:SetCounts({ [100] = 20 })
+    test.assertEqual(0, #database.characters.aria.incoming, "the live count covers the need")
+end)
+
+test.test("the requester drops mail older than 30 days when its needs recompute", function()
+    local database, aria, setNow = mailWorld(12)
+    local record = database.characters.aria
+    setNow(900 + SupplyRequests.EXPIRY_SECONDS)
+    aria:Changed()
+    test.assertEqual(1, #record.incoming, "exactly 30 days is still in the mail")
+    setNow(900 + SupplyRequests.EXPIRY_SECONDS + 1)
+    aria:Changed()
+    test.assertEqual(0, #record.incoming)
+    test.assertEqual(nil, needOf(aria, 100).inMail)
+end)

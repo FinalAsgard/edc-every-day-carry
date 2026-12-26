@@ -87,7 +87,9 @@ end
 -- part alone (optional: for Supply, which mails from the bags only). An
 -- unlocked ignore whose item is now carried ends.
 function State:SetCounts(counts, worn)
+    local before = self.counts
     self.counts = counts or {}
+    self:TakeFromMailbox(before)
     self.worn = worn or {}
     self.countsSeen = true
     local record = self:Character()
@@ -95,6 +97,28 @@ function State:SetCounts(counts, worn)
         Ignores.OnCarriedCounts(record, self.counts)
     end
     self:Changed()
+end
+
+-- Whether the mailbox is open (PlaceWatcher): a rise in an item's bag count
+-- then is the player taking it from a letter.
+function State:SetMailboxOpen(open)
+    self.mailboxOpen = open == true
+end
+
+-- With the mailbox open, a rise in an item's bag count from `before` is
+-- taken off what is in the mail to this character, oldest first.
+function State:TakeFromMailbox(before)
+    local record = self:Character()
+    if not self.mailboxOpen or record == nil or type(record.incoming) ~= "table" or #record.incoming == 0 then
+        return
+    end
+    local itemID, count
+    for itemID, count in pairs(self.counts) do
+        local rise = count - ((before or {})[itemID] or 0)
+        if rise > 0 then
+            addon.SupplyRequests.Take(record.incoming, itemID, rise)
+        end
+    end
 end
 
 function State:SourceOptions()
@@ -222,6 +246,31 @@ function State:Crafts()
     return derivation.crafts
 end
 
+-- Marks each Still need item with what is in the mail to this character for
+-- it: `inMail` = { count, from = { names } }. In the mail is not carried (the
+-- Kit stays short), but the errands leave out the part it covers.
+function State:AnnotateMail(summary)
+    local record = self:Character()
+    if record == nil or type(record.incoming) ~= "table" or #record.incoming == 0 then
+        return
+    end
+    local _, names = self:RouteCharacters()
+    local now = self.clock ~= nil and self.clock() or nil
+    local index
+    for index = 1, #summary.stillNeed do
+        local item = summary.stillNeed[index]
+        local mail = addon.SupplyRequests.Mail(record.incoming, item.itemID, now)
+        if mail ~= nil then
+            local from = {}
+            local at
+            for at = 1, #mail.from do
+                table.insert(from, names[mail.from[at]] or mail.from[at])
+            end
+            item.inMail = { count = mail.count, from = from }
+        end
+    end
+end
+
 function State:Summary()
     local requirements, names, derivation = self:Derivation()
     local applied = addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf)
@@ -232,6 +281,7 @@ function State:Summary()
         activeLists = names,
         crafts = derivation.crafts,
     })
+    self:AnnotateMail(summary)
     -- The bags' surplus tops up the bank to its keep amounts first.
     if addon.StorageList == nil or addon.BankSnapshot == nil then
         return summary
@@ -895,7 +945,7 @@ function State:Jobs(bankCount)
         local item = summary.stillNeed[index]
         table.insert(jobs.stillNeed, {
             itemID = item.itemID,
-            shortfall = item.need - (item.have or 0),
+            shortfall = math.max(0, item.need - (item.have or 0) - (item.inMail ~= nil and item.inMail.count or 0)),
             source = self:Routes(item.itemID).source,
             inBank = bankCount ~= nil and bankCount(item.itemID) or 0,
         })
@@ -997,6 +1047,28 @@ function State:BuildRequests(now, previous)
     })
 end
 
+-- Drops what is no longer in the mail to this character: past its 30 days
+-- (SupplyRequests.Expire), and for items it no longer lacks, whether or not
+-- the pickup was seen (SupplyRequests.Covered). A need is the Kit check's
+-- shortfall in the bags plus a storage need.
+function State:ClearIncoming(record)
+    if type(record.incoming) ~= "table" or #record.incoming == 0 then
+        return
+    end
+    addon.SupplyRequests.Expire(record.incoming, self.clock())
+    local requirements = self:OwnRequirements()
+    local storage = {}
+    local needs = self:StorageNeeds()
+    local index
+    for index = 1, #needs do
+        storage[needs[index].itemID] = needs[index].need
+    end
+    addon.SupplyRequests.Covered(record.incoming, function(itemID)
+        local min = requirements[itemID] ~= nil and requirements[itemID].min or 0
+        return math.max(0, min - (self.counts[itemID] or 0)) + (storage[itemID] or 0)
+    end)
+end
+
 -- Saves this character's requests in its record when the asks changed (an
 -- unchanged ask keeps its time). Only the logged-in character ever writes
 -- its own requests, and only once its bags have been counted (before that
@@ -1007,6 +1079,7 @@ function State:SaveRequests()
         return
     end
     self.savingRequests = true
+    self:ClearIncoming(record)
     local built = self:BuildRequests(self.clock(), record.requests)
     self.savingRequests = nil
     if not addon.SupplyRequests.Same(record.requests, built) then

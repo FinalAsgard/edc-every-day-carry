@@ -265,3 +265,61 @@ function SupplyRequests.RepairIncoming(incoming)
     end)
     return repaired
 end
+
+-- Takes `count` of itemID off what is in the mail, oldest first (the player
+-- picked items up at the mailbox). Returns how many came off.
+function SupplyRequests.Take(incoming, itemID, count)
+    local left = count
+    local index = 1
+    while index <= #incoming and left > 0 do
+        local entry = incoming[index]
+        if entry.itemID == itemID then
+            local taken = math.min(entry.count, left)
+            entry.count = entry.count - taken
+            left = left - taken
+            if entry.count <= 0 then
+                table.remove(incoming, index)
+                index = index - 1
+            end
+        end
+        index = index + 1
+    end
+    return count - left
+end
+
+-- Drops what is in the mail for items whose live need is gone (the player
+-- has them, whether or not the pickup was seen). needOf: function(itemID)
+-- -> how many the character still lacks. Returns how many entries went.
+function SupplyRequests.Covered(incoming, needOf)
+    local dropped = 0
+    local index
+    for index = #incoming, 1, -1 do
+        if needOf(incoming[index].itemID) <= 0 then
+            table.remove(incoming, index)
+            dropped = dropped + 1
+        end
+    end
+    return dropped
+end
+
+-- What is in the mail to a character for itemID, with who sent it:
+-- { count, from = { supplierKey, ... } } (oldest first, each once), or nil
+-- when nothing is.
+function SupplyRequests.Mail(incoming, itemID, now)
+    local count, from, seen = 0, {}, {}
+    local index
+    for index = 1, #(incoming or {}) do
+        local entry = incoming[index]
+        if entry.itemID == itemID and live(entry, now) then
+            count = count + entry.count
+            if not seen[entry.from] then
+                seen[entry.from] = true
+                table.insert(from, entry.from)
+            end
+        end
+    end
+    if count == 0 then
+        return nil
+    end
+    return { count = count, from = from }
+end

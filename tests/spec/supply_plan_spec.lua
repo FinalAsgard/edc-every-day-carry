@@ -975,3 +975,27 @@ test.test("a request for a character's bank says so, on the row and in the alt t
     local detail = addon.KitCheck.SupplyDetail(groups[1].rows[1], nil, 10 * DAY)
     test.assertTrue(detail:find("Druid (for their bank)", 1, true) ~= nil, detail)
 end)
+
+test.test("the Kit check says what is in the mail, under its own group when it covers the whole need", function()
+    local state, database = supplyWorld(nil)
+    table.insert(database.characters.aria.characterList, carry(1, 20))
+    state:SetSource(1, "from", "druid", "Druid")
+    state:SetCounts({ [1] = 5 })
+    local text = addon.KitCheck.MailText({ count = 20, from = { "Alfred", "Bram" } })
+    test.assertEqual("20 in the mail from Alfred, Bram · check your mail", text)
+
+    local function rowTexts(count)
+        database.characters.aria.incoming = { { itemID = 1, count = count, from = "druid", sentAt = 100 } }
+        state:SetCounts({ [1] = 5 })
+        local view = kitCheck(state)
+        local shown = table.concat(FakeFrames.visibleTexts(view.environment, view.page), "\n")
+        return shown, view
+    end
+    local shown = rowTexts(15)
+    test.assertTrue(shown:find("In the mail", 1, true) ~= nil, shown)
+    test.assertTrue(shown:find("15 in the mail from Druid · check your mail", 1, true) ~= nil, shown)
+    shown = rowTexts(4)
+    test.assertTrue(shown:find("In the mail", 1, true) == nil, "part covered: it stays under its source")
+    test.assertTrue(shown:find("4 in the mail from Druid", 1, true) ~= nil, shown)
+    test.assertTrue(shown:find("From Druid", 1, true) ~= nil, shown)
+end)

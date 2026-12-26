@@ -242,6 +242,11 @@ local function startInterface(database, characterKey, character)
     -- Which town window is open: the bank, a merchant, the mailbox or the
     -- Auction House (glow, and opening by itself where there's a job).
     local places = addon.PlaceWatcher.Create(environment)
+    -- With the mailbox open, items arriving in the bags are letters being
+    -- taken: they come off what is in the mail to this character.
+    places:OnChange(function(place)
+        carry:SetMailboxOpen(place == "mailbox")
+    end)
     addon.placeWatcher = places
     -- One-click errands at the open window, one stack at a time.
     local errandApi = addon.ErrandRunner.Api(environment, {
