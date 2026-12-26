@@ -13,6 +13,7 @@ local addon = test.newAddon(
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
     "Core/SupplyPlan.lua",
+    "Core/SupplyGroups.lua",
     "Core/BankSnapshot.lua",
     "Core/CharacterSnapshot.lua",
     "Core/PlaceJobs.lua",
@@ -483,8 +484,8 @@ end)
 
 -- Supply at the bank: the alts' letters (CodeRabbit round 2 on PR #114).
 local function supplyRow(itemID, need, bank, bags)
-    return { itemID = itemID, need = need, bank = bank, bags = bags, ownNeed = 0, reserve = 0,
-        spare = bank + bags, craft = 0, kind = "from" }
+    return { itemID = itemID, name = "Item " .. itemID, need = need, bank = bank, bags = bags, have = bank + bags,
+        ownNeed = 0, reserve = 0, spare = bank + bags, craft = 0, kind = "from", alts = {} }
 end
 
 test.test("a Supply withdrawal waits for settled counts, like any shortfall", function()
@@ -571,6 +572,15 @@ test.test("the plan sells Vendor extras and skips items worth nothing", function
     test.assertEqual(3, plan.sell.count, "item 2 has no sell price; item 3 goes to the bank")
     test.assertEqual(1, #plan.sell.moves)
     test.assertTrue(plan.sell.moves[1].split, "3 split off the 5")
+end)
+
+test.test("a 10 shortfall with 8 in the bank buys only the 2 left", function()
+    local plan = addon.ErrandPlan.Merchant({
+        shortfalls = { { itemID = 1, shortfall = 10, source = "vendor", inBank = 8 } },
+        goods = { [1] = { index = 1, price = 100, bundle = 1, maxStack = 20 } },
+        money = 100000,
+    })
+    test.assertEqual(2, plan.buy.count)
 end)
 
 test.test("the plan buys Vendor shortfalls less the bank, in whole bundles, never Craft rows", function()
@@ -784,6 +794,21 @@ test.test("Supply sends get an Attach button per alt, with exact counts split of
     test.assertEqual("done", runner:State().status)
     test.assertEqual(4, api.letter[1].count, "exactly what the druid needs")
     test.assertEqual(16, api.sides.bags["0:1"].count, "the rest stays, own kit included")
+end)
+
+test.test("CreditLetter lowers the recipient's need and keeps the rest of its fields (kind included)", function()
+    local supply = {
+        { itemID = 5, bags = 20, need = 6, alts = { { key = "druid", name = "Druid-Realm", need = 6, kind = "craft",
+            seenAt = 7 } } },
+    }
+    local api, errands = mailWorld({}, supply)
+    api.letter[1] = { itemID = 5, count = 4 }
+    api.recipient = "Druid"
+    local alt = errands:CreditLetter(supply)[1].alts[1]
+    test.assertEqual(2, alt.need, "4 already in the letter")
+    test.assertEqual("craft", alt.kind, "still a Craft alt, so its Craft count follows")
+    test.assertEqual(7, alt.seenAt)
+    test.assertEqual(6, supply[1].alts[1].need, "the plan's row is untouched")
 end)
 
 test.test("Attach for another character waits while the letter holds someone else's items", function()

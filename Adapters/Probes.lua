@@ -639,10 +639,39 @@ local function recipeLines(api, ids)
     return lines
 end
 
+-- Craft availability: the modern craft call and the legacy craft globals.
+local function craftCallLines(environment, api)
+    return {
+        "Craft call: C_TradeSkillUI.CraftRecipe " .. has(type(api.CraftRecipe) == "function" and true or nil)
+            .. ", DoTradeSkill " .. has(type(environment.DoTradeSkill) == "function" and true or nil)
+            .. ", DoCraft " .. has(type(environment.DoCraft) == "function" and true or nil),
+    }
+end
+
+-- numAvailable / craftable for the first learned recipe of the open profession (else the first recipe).
+local function craftableLine(api, ids)
+    local pick = ids[1]
+    local index
+    for index = 1, #ids do
+        local info = call(api.GetRecipeInfo, ids[index])
+        if type(info) == "table" and info.learned then
+            pick = ids[index]
+            break
+        end
+    end
+    local info = call(api.GetRecipeInfo, pick)
+    if type(info) ~= "table" then
+        return "Craftable fields: no recipe info for id " .. text(pick)
+    end
+    return "Craftable fields (recipe " .. text(info.name) .. ", id " .. text(pick) .. "): numAvailable "
+        .. text(info.numAvailable) .. ", craftable " .. text(info.craftable)
+end
+
 function Probes.TradeSkill(environment)
     local api = namespace(environment, "C_TradeSkillUI")
     if api == nil then
-        return { "C_TradeSkillUI: missing (recipes are unavailable on this client)" }
+        return { "C_TradeSkillUI: missing (recipes are unavailable on this client)",
+            craftCallLines(environment, {})[1] }
     end
     local present, missing = {}, {}
     local index
@@ -660,6 +689,8 @@ function Probes.TradeSkill(environment)
     local readable = type(api.GetAllRecipeIDs) == "function" and type(api.GetRecipeInfo) == "function"
         and type(api.GetRecipeSchematic) == "function"
     table.insert(lines, "Recipes readable: " .. (readable and "yes" or "no (unavailable)"))
+    local craftLines = craftCallLines(environment, api)
+    table.insert(lines, craftLines[1])
 
     local professions = {}
     local first, second, archaeology, fishing, cooking = call(environment.GetProfessions)
@@ -696,6 +727,7 @@ function Probes.TradeSkill(environment)
         end
     end
     table.insert(lines, "Recipe IDs: " .. #ids .. " total, " .. learned .. " learned")
+    table.insert(lines, craftableLine(api, ids))
     local more = recipeLines(api, ids)
     for index = 1, #more do
         table.insert(lines, more[index])

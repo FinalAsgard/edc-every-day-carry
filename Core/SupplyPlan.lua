@@ -12,8 +12,6 @@ local _, addon = ...
 -- item (at least 0). Craft = the alts' total need − spare, at least 0,
 -- and never more than the Craft alts' own part: From alts take from what is
 -- there and add no Craft count.
--- Alt needs never make the launcher glow or open the Kit check by
--- themselves.
 local SupplyPlan = {
     -- An alt's age is dimmed past a day.
     STALE_SECONDS = 86400,
@@ -90,18 +88,9 @@ function SupplyPlan.Build(options)
         -- keep the rest of it.
         row.reserve = math.max(0, row.ownNeed - worn)
         row.spare = math.max(0, row.have - row.reserve)
-        local craftPart, fromPart = 0, 0
-        local altIndex
-        for altIndex = 1, #row.alts do
-            if row.alts[altIndex].kind == "from" then
-                fromPart = fromPart + row.alts[altIndex].need
-            else
-                craftPart = craftPart + row.alts[altIndex].need
-            end
-        end
+        local fromPart, craftPart
+        row.craft, craftPart, fromPart = SupplyPlan.CraftCount(row)
         row.kind = fromPart == 0 and "craft" or craftPart == 0 and "from" or "mixed"
-        -- Stock covers the From part first; only Craft alts' part is crafted.
-        row.craft = math.min(craftPart, math.max(0, row.need - row.spare))
         table.sort(row.alts, function(a, b)
             return a.name < b.name
         end)
@@ -113,6 +102,59 @@ function SupplyPlan.Build(options)
         return a.itemID < b.itemID
     end)
     return rows
+end
+
+-- How many of a row's item to craft for the alts: their need less the
+-- spare stock, at most what the Craft alts need (stock covers the From part
+-- first). From the alts' needs, so a row with the open letter credited
+-- (Errands:CreditLetter) gives what is still to craft. Returns craft,
+-- craftPart, fromPart.
+function SupplyPlan.CraftCount(row)
+    local craftPart, fromPart = 0, 0
+    local index
+    for index = 1, #(row.alts or {}) do
+        local alt = row.alts[index]
+        if alt.kind == "from" then
+            fromPart = fromPart + (alt.need or 0)
+        else
+            craftPart = craftPart + (alt.need or 0)
+        end
+    end
+    return math.min(craftPart, math.max(0, craftPart + fromPart - (row.spare or 0))), craftPart, fromPart
+end
+
+-- What of this character's stock each row already hands to the alts: its
+-- spare up to their need (Derive's supplySent), by itemID. From credited
+-- rows, what the open letter holds is not handed over again.
+function SupplyPlan.Sent(rows)
+    local sent = {}
+    local index
+    for index = 1, #(rows or {}) do
+        local row = rows[index]
+        local need = 0
+        local altIndex
+        for altIndex = 1, #(row.alts or {}) do
+            need = need + (row.alts[altIndex].need or 0)
+        end
+        sent[row.itemID] = math.min(row.spare or 0, need)
+    end
+    return sent
+end
+
+-- The bag items the alts' Supply sends hold, by itemID: Sent less what the
+-- bank can still give them. A craft for the alts must not use these up.
+function SupplyPlan.BagsHeld(rows)
+    local held = {}
+    local sent = SupplyPlan.Sent(rows)
+    local index
+    for index = 1, #(rows or {}) do
+        local row = rows[index]
+        local count = math.max(0, (sent[row.itemID] or 0) - (row.bank or 0))
+        if count > 0 then
+            held[row.itemID] = count
+        end
+    end
+    return held
 end
 
 -- What to mail each alt now, from the bags only (the mailbox can't reach
@@ -130,7 +172,7 @@ function SupplyPlan.Sends(rows, reserved)
         local held = (row.reserve or row.ownNeed or 0) + ((reserved or {})[row.itemID] or 0)
         local left = math.max(0, (row.bags or 0) - held)
         local altIndex
-        for altIndex = 1, #row.alts do
+        for altIndex = 1, #(row.alts or {}) do
             if left <= 0 then
                 break
             end

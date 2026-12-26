@@ -375,6 +375,8 @@ function View:Refresh()
     -- short items.
     local place = self.places ~= nil and self.places:Place() or nil
     local pulseItems = drawing and place ~= nil and self.state:PulseItems(place) or {}
+    -- Supply's withdrawals glow in the bank like short items.
+    local supplyItems = drawing and place == "bank" and self.state:SupplyPulseItems(place) or {}
     local slotItems = {}
     local slotIndex
     for slotIndex = 1, #(self.scanner.slots or {}) do
@@ -405,7 +407,7 @@ function View:Refresh()
                         pulse = color == "red" and pulseItems[slotItems[key]] == true
                     else
                         local itemID = self:BankItem(bag, slot)
-                        if itemID ~= nil and needed[itemID] then
+                        if itemID ~= nil and (needed[itemID] or supplyItems[itemID]) then
                             color = OutlineAllocation.BANK
                             pulse = place == "bank"
                             self.bankOutlined = self.bankOutlined + 1

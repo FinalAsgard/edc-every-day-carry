@@ -7,7 +7,7 @@ local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRo
     "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
     "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
-    "Core/SupplyPlan.lua", "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/PlaceJobs.lua",
+    "Core/SupplyPlan.lua", "Core/SupplyGroups.lua", "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/PlaceJobs.lua",
     "Core/ErrandPlan.lua", "Core/OutlineAllocation.lua", "Core/TooltipLine.lua")
 
 local COOKED, RAW, SPICE, BREAD, FLOUR = 10, 20, 30, 40, 50
@@ -157,18 +157,21 @@ test.test("derived needs are added to a Carry the lists already ask for", functi
     test.assertEqual(nil, raw.sourceDerived)
 end)
 
-test.test("one level only: a Craft (self) reagent shows Craft but derives nothing", function()
+test.test("a Craft (self) reagent on a Limit row reads Craft N and its own reagents join Still need", function()
+    -- Issue #128: Raw Fish is a "Never" (limit 0) on Junk, with Craft (self)
+    -- as its source, like the maintainer's Heavy Armor Kit.
     local world = newWorld({ recipes = {
         { itemID = COOKED, recipeID = 1, minYield = 1, reagents = { { itemIDs = { RAW }, count = 1 } } },
         { itemID = RAW, recipeID = 2, minYield = 1, reagents = { { itemIDs = { FLOUR }, count = 4 } } },
     } })
     addon.CharacterRoutes.SetSource(world.record, RAW, "craft", "aria", "Aria", "aria")
-    world.state:SetCounts({})
+    world.state:SetCounts({ [RAW] = 2 })
 
     local summary = world.state:Summary()
     test.assertEqual(5, needRow(summary, RAW).need)
-    test.assertEqual(nil, needRow(summary, FLOUR), "no crafting tree")
-    test.assertEqual(nil, needRow(summary, RAW).craft, "no Craft N for a derived-only reagent")
+    test.assertEqual("Craft 3", addon.DerivedNeeds.CraftText(needRow(summary, RAW).craft), "5 needed, 2 carried")
+    test.assertEqual(1, needRow(summary, RAW).craft.depth)
+    test.assertEqual(12, needRow(summary, FLOUR).need, "3 Raw Fish crafts x 4 Flour")
     test.assertEqual("craft", world.state:Routes(RAW).source, "its source still reads Craft")
 end)
 
@@ -506,7 +509,7 @@ test.test("a stale alt's derived reagent row is dimmed like any From row, and an
     test.assertEqual(0, #world.state:Supply(200), "no bag snapshot: like the existing From rows")
 end)
 
-test.test("an alt's derived reagents stay one level deep", function()
+test.test("an alt's derived reagent From another character derives nothing below it", function()
     local world = bankerWorld()
     -- Linen Cloth would be craftable from Wool by the Druid, but it's a derived
     -- reagent (From Banker), so nothing below it derives.
@@ -519,4 +522,132 @@ test.test("an alt's derived reagents stay one level deep", function()
     local rows = world.state:Supply(200)
     test.assertEqual(20, supplyRow(rows, LINEN).need)
     test.assertEqual(nil, supplyRow(rows, WOOL))
+end)
+
+test.test("an alt's derived reagent it crafts itself derives its own reagents into Supply", function()
+    local world = bankerWorld()
+    local WOOL = 90
+    NAMES[WOOL] = "Wool Cloth"
+    addon.RecipeBook.Record(world.druid.recipes, { key = "197", name = "Tailoring", recipes = {
+        { itemID = LINEN, recipeID = 8, minYield = 1, reagents = { { itemIDs = { WOOL }, count = 1 } } },
+    } }, 1)
+    addon.CharacterRoutes.SetSource(world.druid, LINEN, "craft", "druid", "Druid", "druid")
+    addon.CharacterRoutes.SetSource(world.druid, WOOL, "from", "banker", "Banker", "druid")
+    world.state:SetCounts({ [FLOUR] = 1 })
+    local rows = world.state:Supply(200)
+    test.assertEqual(nil, supplyRow(rows, LINEN), "the Druid crafts Linen Cloth now")
+    test.assertEqual(20, supplyRow(rows, WOOL).need, "10 bandages x 2 linen x 1 wool")
+end)
+
+test.test("Supply glow items: the bank's withdrawals, the mailbox's sends, nothing elsewhere", function()
+    local world = bankerWorld()
+    addon.BankSnapshot.Record(world.record.bank, { [LINEN] = 20 }, 100)
+    world.state:SetCounts({ [FLOUR] = 1 })
+    test.assertTrue(world.state:SupplyPulseItems("bank")[LINEN], "Linen is in the bank, for the Druid")
+    test.assertEqual(nil, next(world.state:SupplyPulseItems("mailbox")), "nothing in the bags to send yet")
+    test.assertEqual(nil, next(world.state:SupplyPulseItems("merchant")))
+    test.assertEqual(nil, next(world.state:SupplyPulseItems("auction")))
+    test.assertEqual(nil, next(world.state:SupplyPulseItems(nil)))
+
+    -- Once taken into the bags it's the mailbox's.
+    addon.BankSnapshot.Record(world.record.bank, {}, 100)
+    world.state:SetCounts({ [FLOUR] = 1, [LINEN] = 20 })
+    test.assertEqual(nil, next(world.state:SupplyPulseItems("bank")), "nothing left to take")
+    test.assertTrue(world.state:SupplyPulseItems("mailbox")[LINEN])
+end)
+
+test.test("Supply glow items: the mailbox's sends credit the open letter, the bank's never do", function()
+    local world = bankerWorld()
+    world.state:SetCounts({ [FLOUR] = 1, [LINEN] = 20 })
+    local function letterHoldsAll(rows)
+        local credited = {}
+        local index
+        for index = 1, #rows do
+            local copy = {}
+            local key, value
+            for key, value in pairs(rows[index]) do
+                copy[key] = value
+            end
+            copy.alts = {}
+            local alt
+            for _, alt in ipairs(rows[index].alts) do
+                table.insert(copy.alts, { key = alt.key, name = alt.name, kind = alt.kind, need = 0 })
+            end
+            credited[index] = copy
+        end
+        return credited
+    end
+    test.assertTrue(world.state:SupplyPulseItems("mailbox")[LINEN], "uncredited: still a send")
+    test.assertEqual(nil, next(world.state:SupplyPulseItems("mailbox", letterHoldsAll)),
+        "the letter already holds it: Attach has nothing left, so no glow")
+    addon.BankSnapshot.Record(world.record.bank, { [LINEN] = 20 }, 100)
+    world.state:SetCounts({ [FLOUR] = 1 })
+    test.assertTrue(world.state:SupplyPulseItems("bank", letterHoldsAll)[LINEN], "the bank ignores the letter")
+end)
+
+test.test("Supply glow items are empty with no Supply work, and Mail extras hold back sends", function()
+    local world = bankerWorld({ druidBags = { [BANDAGE] = 10 } })
+    world.state:SetCounts({ [FLOUR] = 1, [LINEN] = 20 })
+    test.assertEqual(nil, next(world.state:SupplyPulseItems("mailbox")), "the Druid needs nothing")
+    test.assertEqual(nil, next(world.state:MailPromised()), "no Mail extras")
+end)
+
+test.test("a Craft (self) item with partial bank stock: the bank covers part, the craft count is the remainder", function()
+    local world = newWorld({ base = { carry(COOKED, 10) } })
+    bank(world, { [COOKED] = 4 })
+    world.state:SetCounts({})
+    local row = needRow(world.state:Summary(), COOKED)
+    local shortfall = row.need - (row.have or 0)
+    local banked = addon.BankSnapshot.Count(world.record.bank, COOKED)
+    test.assertEqual(10, shortfall)
+    test.assertFalse(addon.BankSnapshot.Covers(world.record.bank, COOKED, shortfall), "only partly covered")
+    test.assertEqual(shortfall - banked, row.craft.shortfall, "Craft counts the remainder: need - bags - bank")
+    test.assertEqual(3, row.craft.crafts, "6 left, 2 per craft")
+end)
+
+-- CodeRabbit on PR #126, round on 056573d: one credited plan.
+local function letterCredits(rows)
+    local credited = {}
+    local index
+    for index = 1, #rows do
+        local copy = {}
+        local key, value
+        for key, value in pairs(rows[index]) do
+            copy[key] = value
+        end
+        copy.alts = {}
+        local alt
+        for _, alt in ipairs(rows[index].alts) do
+            table.insert(copy.alts, { key = alt.key, name = alt.name, kind = alt.kind, need = 0 })
+        end
+        credited[index] = copy
+    end
+    return credited
+end
+
+test.test("finished items already in the open letter derive no intermediate crafts for the alt", function()
+    -- Cooked Fish takes 1 Spiced Bread, which Aria bakes from 1 Flour.
+    local world = newWorld({ base = {}, junk = {}, recipes = {
+        { itemID = COOKED, recipeID = 1, minYield = 1, reagents = { { itemIDs = { BREAD }, count = 1 } } },
+        { itemID = BREAD, recipeID = 2, minYield = 1, reagents = { { itemIDs = { FLOUR }, count = 1 } } },
+    } })
+    addon.CharacterRoutes.SetSource(world.record, BREAD, "craft", "aria", "Aria", "aria")
+    addDruid(world, 6)
+    world.state:SetCounts({ [FLOUR] = 6 })
+    test.assertEqual(6, world.state:Crafts()[BREAD].crafts, "uncredited: 6 Spiced Bread for the Druid's 6")
+
+    -- All six Cooked Fish are attached to the Druid's letter.
+    world.state:SetSupplyCredit(letterCredits)
+    local crafts = world.state:Crafts()
+    test.assertEqual(nil, crafts[BREAD], "the letter covers the Druid: no Spiced Bread")
+    test.assertEqual(nil, crafts[COOKED], "and no Cooked Fish")
+    test.assertEqual(nil, needRow(world.state:Summary(), FLOUR), "nor Flour to take")
+end)
+
+test.test("Supply glow items read the state's letter credit when none is passed", function()
+    local world = bankerWorld()
+    world.state:SetCounts({ [FLOUR] = 1, [LINEN] = 20 })
+    test.assertTrue(world.state:SupplyPulseItems("mailbox")[LINEN], "no credit: still a send")
+    world.state:SetSupplyCredit(letterCredits)
+    test.assertEqual(nil, next(world.state:SupplyPulseItems("mailbox")), "the shared credit holds it all")
 end)

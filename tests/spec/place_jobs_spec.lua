@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/PlaceJobs.lua")
+local addon = test.newAddon("Core/SupplyPlan.lua", "Core/PlaceJobs.lua")
 local PlaceJobs = addon.PlaceJobs
 
 test.test("each place pulses its own action's extras; Craft and Destroy never pulse", function()
@@ -91,4 +91,104 @@ test.test("the mailbox has a job with Supply sends, and an auto-open there shows
     test.assertEqual("supply", PlaceJobs.OpenTab("mailbox", { supplySends = sends }))
     test.assertEqual("kit", PlaceJobs.OpenTab("mailbox", { supplySends = {} }))
     test.assertEqual("kit", PlaceJobs.OpenTab("bank", { supplySends = sends }))
+end)
+
+-- A Supply row: the alts need 6 of item 7, this character has 8 in the
+-- bank and 0 in the bags, none reserved. Withdrawals -> 6 of 7.
+local function bankRow()
+    return { itemID = 7, need = 6, bank = 8, bags = 0, have = 8, ownNeed = 0, reserve = 0, spare = 8, craft = 0,
+        alts = { { key = "druid", name = "Druid", need = 6, kind = "from" } } }
+end
+
+-- The same item in the bags, ready to mail.
+local function bagRow()
+    return { itemID = 7, need = 6, bank = 0, bags = 8, have = 8, ownNeed = 0, reserve = 0, spare = 8, craft = 0,
+        alts = { { key = "druid", name = "Druid", need = 6, kind = "from" } } }
+end
+
+local withdrawals = { { itemID = 7, count = 6 } }
+local sends = { { recipient = "druid", name = "Druid", items = { { itemID = 7, count = 6 } } } }
+
+test.test("the bank has Supply work only when there are withdrawals", function()
+    test.assertTrue(PlaceJobs.HasSupplyJob("bank", { supplyWithdrawals = withdrawals }))
+    test.assertFalse(PlaceJobs.HasSupplyJob("bank", { supplyWithdrawals = {} }))
+    test.assertFalse(PlaceJobs.HasSupplyJob("bank", {}), "no field at all")
+    test.assertFalse(PlaceJobs.HasSupplyJob("bank", nil), "no jobs table")
+    test.assertFalse(PlaceJobs.HasSupplyJob("bank", { supplySends = sends }), "sends belong to the mailbox")
+end)
+
+test.test("the mailbox has Supply work only when there are sends", function()
+    test.assertTrue(PlaceJobs.HasSupplyJob("mailbox", { supplySends = sends }))
+    test.assertFalse(PlaceJobs.HasSupplyJob("mailbox", { supplySends = {} }))
+    test.assertFalse(PlaceJobs.HasSupplyJob("mailbox", { supplyWithdrawals = withdrawals }),
+        "withdrawals belong to the bank")
+    test.assertFalse(PlaceJobs.HasSupplyJob("mailbox", nil))
+end)
+
+test.test("merchants, the Auction House and no place never have Supply work", function()
+    local jobs = { supplyWithdrawals = withdrawals, supplySends = sends }
+    test.assertFalse(PlaceJobs.HasSupplyJob("merchant", jobs))
+    test.assertFalse(PlaceJobs.HasSupplyJob("auction", jobs))
+    test.assertFalse(PlaceJobs.HasSupplyJob(nil, jobs))
+    test.assertFalse(PlaceJobs.HasJob("merchant", jobs))
+    test.assertFalse(PlaceJobs.HasJob("auction", jobs))
+end)
+
+test.test("Supply withdrawals alone are a bank job, and Kit-only bank work still is", function()
+    test.assertTrue(PlaceJobs.HasJob("bank", { leaveBehind = {}, stillNeed = {}, supplyWithdrawals = withdrawals }))
+    test.assertFalse(PlaceJobs.HasJob("bank", { leaveBehind = {}, stillNeed = {}, supplyWithdrawals = {} }))
+    test.assertTrue(PlaceJobs.HasJob("bank", { leaveBehind = { { itemID = 1, action = "bank" } },
+        stillNeed = {}, supplyWithdrawals = {} }))
+    test.assertTrue(PlaceJobs.HasKitJob("bank", { leaveBehind = { { itemID = 1, action = "bank" } } }))
+    test.assertFalse(PlaceJobs.HasKitJob("bank", { supplyWithdrawals = withdrawals }), "Supply is not Kit work")
+    test.assertFalse(PlaceJobs.HasKitJob("mailbox", { supplySends = sends }), "Supply is not Kit work")
+end)
+
+test.test("Mail extras are Kit work at the mailbox, so Kit wins the tab there", function()
+    local jobs = { leaveBehind = { { itemID = 1, action = "mail" } }, stillNeed = {}, supplySends = sends }
+    test.assertTrue(PlaceJobs.HasKitJob("mailbox", jobs))
+    test.assertEqual("kit", PlaceJobs.OpenTab("mailbox", jobs))
+end)
+
+test.test("the bank opens on Kit when Kit has work, on Supply when only Supply does", function()
+    local both = { leaveBehind = {}, stillNeed = { { itemID = 2, shortfall = 5, inBank = 1 } },
+        supplyWithdrawals = withdrawals }
+    test.assertEqual("kit", PlaceJobs.OpenTab("bank", both))
+    local supplyOnly = { leaveBehind = {}, stillNeed = {}, supplyWithdrawals = withdrawals }
+    test.assertEqual("supply", PlaceJobs.OpenTab("bank", supplyOnly))
+    local kitOnly = { leaveBehind = { { itemID = 1, action = "bank" } }, stillNeed = {}, supplyWithdrawals = {} }
+    test.assertEqual("kit", PlaceJobs.OpenTab("bank", kitOnly))
+end)
+
+test.test("with nothing to do, or somewhere without Supply, the tab is Kit", function()
+    test.assertEqual("kit", PlaceJobs.OpenTab("bank", {}))
+    test.assertEqual("kit", PlaceJobs.OpenTab("bank", nil))
+    test.assertEqual("kit", PlaceJobs.OpenTab("mailbox", nil))
+    test.assertEqual("kit", PlaceJobs.OpenTab("merchant", { supplyWithdrawals = withdrawals, supplySends = sends }))
+    test.assertEqual("kit", PlaceJobs.OpenTab("auction", { supplySends = sends }))
+    test.assertEqual("kit", PlaceJobs.OpenTab(nil, { supplySends = sends }))
+end)
+
+test.test("Supply items at the bank are the withdrawn items, with the amounts the plan gives", function()
+    local items = PlaceJobs.SupplyItems("bank", { bankRow() })
+    test.assertTrue(items[7])
+    test.assertEqual(nil, next(PlaceJobs.SupplyItems("bank", { bagRow() })), "already in the bags: nothing to take")
+    test.assertEqual(nil, next(PlaceJobs.SupplyItems("bank", {})))
+    test.assertEqual(nil, next(PlaceJobs.SupplyItems("bank", nil)))
+end)
+
+test.test("Supply items at the mailbox are the items to send, less what Mail extras promise", function()
+    test.assertTrue(PlaceJobs.SupplyItems("mailbox", { bagRow() })[7])
+    test.assertEqual(nil, next(PlaceJobs.SupplyItems("mailbox", { bankRow() })), "the mailbox can't reach the bank")
+    test.assertEqual(nil, next(PlaceJobs.SupplyItems("mailbox", { bagRow() }, { [7] = 8 })),
+        "every bag item is promised to a Mail extra")
+    test.assertTrue(PlaceJobs.SupplyItems("mailbox", { bagRow() }, { [7] = 2 })[7], "some is left to send")
+end)
+
+test.test("Supply items glow nowhere but the bank and the mailbox", function()
+    local place
+    for _, place in ipairs({ "merchant", "auction" }) do
+        test.assertEqual(nil, next(PlaceJobs.SupplyItems(place, { bankRow(), bagRow() })), place)
+    end
+    test.assertEqual(nil, next(PlaceJobs.SupplyItems(nil, { bankRow(), bagRow() })))
 end)

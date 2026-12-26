@@ -207,6 +207,24 @@ function Scanner:Prune(professions)
     return #stale > 0
 end
 
+-- Whether the player's own profession window is open right now.
+function Scanner:IsOpen()
+    return self.open == true
+end
+
+-- The open window's profession key, or nil when it is closed, linked, a
+-- guild's or can't be read.
+function Scanner:OpenKey()
+    if not self.open or not self:Available() then
+        return nil
+    end
+    local api = self:Api()
+    if call(api.IsTradeSkillLinked) or call(api.IsTradeSkillGuild) then
+        return nil
+    end
+    return (openProfession(api))
+end
+
 function Scanner:Schedule()
     if self.scheduled then
         return
@@ -232,6 +250,8 @@ function Scanner:OnEvent(event)
         self:Scan()
     elseif event == "TRADE_SKILL_CLOSE" then
         self.open = false
+        -- The Craft button hides with the window.
+        self.onChange()
     elseif event == "SKILL_LINES_CHANGED" then
         self:Prune()
     elseif event == "NEW_RECIPE_LEARNED" then

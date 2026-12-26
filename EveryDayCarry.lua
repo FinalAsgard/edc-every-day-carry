@@ -220,7 +220,7 @@ local function startInterface(database, characterKey, character)
     end
     local function bankHint(itemID, shortfall)
         return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, epoch()),
-            addon.BankSnapshot.Covers(bank, itemID, shortfall)
+            addon.BankSnapshot.Covers(bank, itemID, shortfall), addon.BankSnapshot.Count(bank, itemID)
     end
     addon.bankWatcher = addon.BankWatcher.Create({
         environment = environment,
@@ -274,6 +274,11 @@ local function startInterface(database, characterKey, character)
             return addon.BankSnapshot.Count(bank, itemID)
         end,
     })
+    -- The one credited plan: the Supply view, the glow, Attach and the
+    -- craft derivation all count what the open letter already holds.
+    carry:SetSupplyCredit(function(rows)
+        return addon.errands:CreditLetter(rows)
+    end)
     addon.tooltipHook = addon.TooltipHook.Create({
         environment = environment,
         state = carry,
@@ -353,6 +358,12 @@ local function startInterface(database, characterKey, character)
                 bankHint = bankHint,
                 onMovingOut = movingOut,
                 errands = addon.errands,
+                crafter = addon.CraftButton.Create({
+                    environment = environment,
+                    scanner = addon.recipeScanner,
+                    state = carry,
+                    clientId = clientProfile.id,
+                }),
                 now = function()
                     return client:GetTime()
                 end,
@@ -424,6 +435,13 @@ local function startInterface(database, characterKey, character)
         state = carry,
         window = window,
         exclusions = exclusions,
+        supplyJob = function()
+            local place = places:Place()
+            -- The open letter is credited (CarryState:CreditSupply) as the
+            -- Supply view and Attach do, so the glow stops once Attach has
+            -- nothing left.
+            return place ~= nil and next(carry:SupplyPulseItems(place)) ~= nil
+        end,
         now = function()
             return client:GetTime()
         end,
@@ -433,6 +451,8 @@ local function startInterface(database, characterKey, character)
     end)
     addon.launcher:Start()
     places:OnChange(function(place)
+        -- Supply work at the bank or mailbox makes the button glow.
+        addon.launcher:Refresh()
         if place == nil then
             return
         end
@@ -443,18 +463,12 @@ local function startInterface(database, characterKey, character)
             return places:Sells(itemID)
         end
         if place == "mailbox" then
-            local promised = {}
-            local index
-            for index = 1, #jobs.leaveBehind do
-                local item = jobs.leaveBehind[index]
-                if item.action == "mail" then
-                    promised[item.itemID] = (promised[item.itemID] or 0) + (item.extra or 0)
-                end
-            end
-            jobs.supplySends = addon.SupplyPlan.Sends(carry:Supply(), promised)
+            jobs.supplySends = addon.SupplyPlan.Sends(carry:Supply(), carry:MailPromised())
+        elseif place == "bank" then
+            jobs.supplyWithdrawals = addon.SupplyPlan.Withdrawals(carry:Supply())
         end
         local opened = addon.launcher:TryPlaceOpen(addon.PlaceJobs.HasJob(place, jobs))
-        -- At the mailbox with something for an alt, it opens on Supply.
+        -- Kit work first; with only Supply work it opens on Supply.
         if opened and window.views.compact ~= nil then
             window.views.compact:SelectTab(addon.PlaceJobs.OpenTab(place, jobs))
         end

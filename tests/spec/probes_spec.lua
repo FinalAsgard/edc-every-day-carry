@@ -452,3 +452,20 @@ test.test("tradeskill is unavailable when a schematic call is missing, and asks 
     broken.C_TradeSkillUI.GetRecipeInfo = function() error("boom") end
     test.assertContains(joined(Probes.TradeSkill(broken)), "Recipe IDs: 2 total, 0 learned")
 end)
+
+test.test("tradeskill reports craft-call availability and numAvailable/craftable", function()
+    local bare = joined(Probes.TradeSkill(tradeSkillEnvironment()))
+    test.assertContains(bare, "Craft call: C_TradeSkillUI.CraftRecipe missing, DoTradeSkill missing, DoCraft missing")
+    test.assertContains(bare, "Craftable fields (recipe Iron Oven, id 11): numAvailable nil, craftable nil")
+
+    local environment = tradeSkillEnvironment({ DoTradeSkill = function() end })
+    environment.C_TradeSkillUI.CraftRecipe = function() end
+    local lines = joined(Probes.TradeSkill(environment))
+    test.assertContains(lines, "Craft call: C_TradeSkillUI.CraftRecipe yes, DoTradeSkill yes, DoCraft missing")
+end)
+
+test.test("tradeskill craft fields survive a failing GetRecipeInfo", function()
+    local broken = tradeSkillEnvironment()
+    broken.C_TradeSkillUI.GetRecipeInfo = function() error("boom") end
+    test.assertContains(joined(Probes.TradeSkill(broken)), "Craftable fields: no recipe info")
+end)

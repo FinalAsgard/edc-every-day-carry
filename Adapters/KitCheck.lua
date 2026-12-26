@@ -37,7 +37,6 @@ local KitCheck = {
     IGNORED_MAX = 6,
     -- Kit | Supply: the switch on a character who crafts for others.
     SUPPLY_TAB_WIDTH = 78,
-    SUPPLY_ROW_HEIGHT = 40,
     -- The switch's own row under the header.
     SUPPLY_SWITCH_ROW = 38,
     -- The errand strip's usable width: buttons wrap onto more rows past it.
@@ -87,6 +86,9 @@ function KitCheck.Create(options)
         -- Errands (optional): the one-click buttons for the open town
         -- window.
         errands = options.errands,
+        -- crafter (optional): CraftButton, the Craft button in the errand bar for
+        -- rows while a profession window is open.
+        crafter = options.crafter,
         -- now(): the time, for Supply ages (optional).
         now = options.now,
         tab = "kit",
@@ -747,9 +749,29 @@ function View:SelectTab(tab)
     self:Refresh()
 end
 
-function View:RefreshSupplySwitch(rows)
+-- The Supply groups for the plan's rows: Mailbox sends are shared out from
+-- the rows with the open letter's items credited, as the Attach plan does
+-- (CarryState:CreditSupply), so after an Attach the leftovers go to the next alt.
+function View:BuildSupplyGroups(rows)
+    local reserved = self.state.MailPromised ~= nil and self.state:MailPromised() or nil
+    local credited
+    if self.state.CreditSupply ~= nil then
+        credited = self.state:CreditSupply(rows)
+    end
+    local reagentsFor
+    if self.state.SupplyReagents ~= nil then
+        reagentsFor = function(itemID, count)
+            return self.state:SupplyReagents(itemID, count)
+        end
+    end
+    return addon.SupplyGroups.Build(rows, reserved, credited, reagentsFor)
+end
+
+-- groups: what the Supply tab shows; the badge counts its items.
+function View:RefreshSupplySwitch(groups)
     local switch = self.supplySwitch
-    if #rows == 0 then
+    local count = addon.SupplyGroups.Count(groups)
+    if count == 0 then
         switch:Hide()
         self.tab = "kit"
         self.switchHeight = 0
@@ -757,7 +779,7 @@ function View:RefreshSupplySwitch(rows)
     end
     switch:Show()
     self.switchHeight = KitCheck.SUPPLY_SWITCH_ROW
-    switch.badge.count:SetText(tostring(#rows))
+    switch.badge.count:SetText(tostring(count))
     local key, button
     for key, button in pairs(switch.buttons) do
         if key == self.tab then
@@ -780,81 +802,150 @@ function View:BuildSupply(page)
     -- Past MAX_HEIGHT the rows scroll, like the Kit list.
     supply.scroll = Theme.Scroller(function(kind, parent)
         return self:CreateFrame(kind, parent)
-    end, supply, 348, KitCheck.SUPPLY_ROW_HEIGHT)
+    end, supply, 348, KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP)
     supply.scroll:SetPoint("TOPLEFT", supply, "TOPLEFT", 0, 0)
     supply.scroll:SetPoint("RIGHT", supply, "RIGHT", 0, 0)
     supply:Hide()
     self.supply = supply
 end
 
+-- A group heading in the Supply list ("Bank · 2"), from a pool.
+function View:SupplyHeading(index)
+    self.supplyHeadings = self.supplyHeadings or {}
+    if self.supplyHeadings[index] == nil then
+        self.supplyHeadings[index] = Theme.Text(self.supply.scroll.content, "", "semibold", 11, "muted")
+    end
+    return self.supplyHeadings[index]
+end
+
+-- One Supply row, styled like a Kit row: icon tile, name, who it is for (and
+-- the reagents), and the count.
 function View:SupplyRow(index)
     local row = self.supplyRows[index]
     if row ~= nil then
         return row
     end
     row = self:CreateFrame("Frame", self.supply.scroll.content)
-    row:SetHeight(KitCheck.SUPPLY_ROW_HEIGHT)
-    row.line = Theme.Text(row, "", "semibold", 12, "text")
-    row.line:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -2)
-    row.line:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-    row.line:SetJustifyH("LEFT")
-    -- Long names and many alts wrap (the Craft count comes last and must
-    -- stay readable); the row grows to fit.
-    row.line:SetWordWrap(true)
-    row.alts = Theme.Text(row, "", "regular", 11, "muted")
-    row.alts:SetPoint("TOPLEFT", row.line, "BOTTOMLEFT", 12, -4)
-    row.alts:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-    row.alts:SetJustifyH("LEFT")
-    row.alts:SetWordWrap(true)
+    row:SetHeight(KitCheck.ROW_HEIGHT)
+    Theme.Fill(row, "surface")
+    Theme.Border(row, "divider")
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(30, 30)
+    -- Pinned to the top (where a 44-pixel card centers it), so a card that
+    -- grows for a long detail keeps its name and icon in place.
+    row.icon:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -7)
+    row.name = Theme.Text(row, "", "semibold", 12, "text")
+    row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -1)
+    row.name:SetPoint("RIGHT", row, "RIGHT", -70, 0)
+    row.name:SetJustifyH("LEFT")
+    row.detail = Theme.Text(row, "", "regular", 11, "muted")
+    row.detail:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
+    row.detail:SetPoint("RIGHT", row, "RIGHT", -70, 0)
+    row.detail:SetJustifyH("LEFT")
+    row.count = Theme.Text(row, "", "regular", 13, "label")
+    row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
     self.supplyRows[index] = row
     return row
 end
 
--- "→ Druid 9 · Paladin 6", stale ages dimmed.
-function KitCheck.SupplyAlts(row, now)
+-- "for Druid, Paladin", then " · 8 Raw Fish, 8 Mild Spices" for a craft.
+function KitCheck.SupplyDetail(entry, nameOf, now)
+    local text = entry.forWhom ~= "" and ("for " .. entry.forWhom) or ""
+    -- An alt whose bags were last seen long ago keeps its age and is dimmed.
+    if #(entry.whom or {}) > 0 and now ~= nil then
+        local names = {}
+        local whomIndex
+        for whomIndex = 1, #entry.whom do
+            local alt = entry.whom[whomIndex]
+            local name = alt.name
+            if alt.stale and alt.seenAt ~= nil then
+                name = Theme.ColorCode("faint") .. name .. " ("
+                    .. addon.CharacterSnapshot.AgeText({ seenAt = alt.seenAt }, now) .. ")|r"
+            end
+            table.insert(names, name)
+        end
+        text = "for " .. table.concat(names, ", ")
+    end
+    if entry.line ~= nil then
+        return text .. (text ~= "" and " · " or "") .. entry.line
+    end
     local parts = {}
     local index
-    for index = 1, #row.alts do
-        local alt = row.alts[index]
-        local text = addon.SupplyPlan.AltText(alt, now)
-        if alt.stale then
-            text = Theme.ColorCode("faint") .. text .. "|r"
-        end
-        table.insert(parts, text)
+    for index = 1, #(entry.reagents or {}) do
+        local reagent = entry.reagents[index]
+        table.insert(parts, reagent.count .. " " .. tostring(nameOf ~= nil and nameOf(reagent.itemID) or reagent.itemID))
     end
-    return "→ " .. table.concat(parts, " · ")
+    if #parts > 0 then
+        text = text .. (text ~= "" and " · " or "") .. table.concat(parts, ", ")
+    elseif entry.statusText ~= nil then
+        text = text .. (text ~= "" and " · " or "") .. entry.statusText
+    end
+    return text
 end
 
--- Draws the Supply list; returns its height.
-function View:RefreshSupply(rows)
+-- A Supply card's height: ROW_HEIGHT, or taller when the name and the
+-- wrapped detail (many recipients or reagents) need more, so the whole
+-- detail shows and the next card starts below it.
+function KitCheck.SupplyRowHeight(row)
+    local nameHeight = type(row.name.GetStringHeight) == "function" and row.name:GetStringHeight() or nil
+    local detailHeight = type(row.detail.GetStringHeight) == "function" and row.detail:GetStringHeight() or nil
+    if type(nameHeight) ~= "number" or type(detailHeight) ~= "number" then
+        return KitCheck.ROW_HEIGHT
+    end
+    -- The name starts 8 from the top, the detail 3 below it, and 8 more
+    -- pad the bottom.
+    return math.max(KitCheck.ROW_HEIGHT, math.ceil(8 + nameHeight + 3 + detailHeight + 8))
+end
+
+-- Draws the Supply list, grouped Bank / Mail to <name> / Craft / Waiting; returns its
+-- height.
+function View:RefreshSupply(groups)
     local top = self:HeaderHeight() + 12
     self.supply:ClearAllPoints()
     self.supply:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -top)
     self.supply:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
+    local content = self.supply.scroll.content
+    self.supplyGroups = groups
     local now = self.now ~= nil and self.now() or nil
-    local y = 0
-    local index
-    for index = 1, #rows do
-        local row = self:SupplyRow(index)
-        local content = self.supply.scroll.content
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
-        row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
-        row.line:SetText(addon.SupplyPlan.Line(rows[index], self.state.nameOf))
-        row.alts:SetText(KitCheck.SupplyAlts(rows[index], now))
-        local lineHeight, altsHeight = row.line:GetStringHeight(), row.alts:GetStringHeight()
-        local height = KitCheck.SUPPLY_ROW_HEIGHT
-        if type(lineHeight) == "number" and type(altsHeight) == "number" then
-            height = math.max(height, lineHeight + altsHeight + 14)
+    local y, rowIndex, headingIndex = 0, 1, 1
+    local groupNumber
+    for groupNumber = 1, #groups do
+        local group = groups[groupNumber]
+        local heading = self:SupplyHeading(headingIndex)
+        heading:SetText(group.label .. " · " .. #group.rows)
+        heading:ClearAllPoints()
+        heading:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -y)
+        heading:Show()
+        headingIndex = headingIndex + 1
+        y = y + KitCheck.GROUP_HEADING
+        local index
+        for index = 1, #group.rows do
+            local entry = group.rows[index]
+            local row = self:SupplyRow(rowIndex)
+            local name, icon = self.itemInfo:Get(entry.itemID)
+            row.icon:SetTexture(icon)
+            row.name:SetText(name or entry.name)
+            row.detail:SetText(KitCheck.SupplyDetail(entry, self.state.nameOf, now))
+            row.count:SetText(tostring(entry.count))
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+            row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+            local height = KitCheck.SupplyRowHeight(row)
+            row:SetHeight(height)
+            row.itemID = entry.itemID
+            row.group = group.kind
+            row:Show()
+            y = y + height + KitCheck.ROW_GAP
+            rowIndex = rowIndex + 1
         end
-        row:SetHeight(height)
-        row.itemID = rows[index].itemID
-        row:Show()
-        y = y + height
     end
-    for index = #rows + 1, #self.supplyRows do
+    local index
+    for index = rowIndex, #self.supplyRows do
         self.supplyRows[index].itemID = nil
         self.supplyRows[index]:Hide()
+    end
+    for index = headingIndex, #(self.supplyHeadings or {}) do
+        self.supplyHeadings[index]:Hide()
     end
     -- Only the viewport counts toward the window's height.
     local view = Theme.FitScroll(self.supply.scroll, y, KitCheck.MAX_HEIGHT)
@@ -922,9 +1013,136 @@ function View:HeaderHeight()
     return KitCheck.CHIPS_HEIGHT + (self.switchHeight or 0) + (self.errandHeight or 0)
 end
 
+-- The one Craft button for the errand bar, or nil: the next craftable item in
+-- the open profession, own Kit work first (intermediate crafts before the
+-- items that use them, deepest first, including an own intermediate with no
+-- Still need row) and then Supply-only work: intermediates only the alts'
+-- crafts need (deepest first), then Supply crafts for others this character
+-- crafts for (craftsForAlts), in list order. Supply-only work never uses the
+-- bag stock the credited plan already sends to an alt (SupplyPlan.BagsHeld). The game needs one hardware click per batch, so a click
+-- crafts this item's capped batch; when that finishes (or the reagents run
+-- out) the next item takes its place on the refresh. Same on either tab.
+-- Returns { job, label, primary, onClick, itemID, count, wanted }.
+function View:CraftSpec()
+    if self.crafter == nil or self.summary == nil then
+        return nil
+    end
+    local seen = {}
+    local function spec(itemID, offer, wanted, fallback)
+        local name = self.itemInfo:Get(itemID) or fallback or tostring(itemID)
+        return {
+            job = "craft",
+            label = "Craft " .. offer.count .. " " .. name,
+            primary = true,
+            itemID = itemID,
+            count = offer.count,
+            wanted = wanted,
+            onClick = function()
+                self:CraftClick(itemID, offer.count)
+            end,
+        }
+    end
+    -- Own work first, then Supply-only work; inside each, intermediate
+    -- crafts come before the items that use them (deepest first), then list
+    -- order.
+    local candidates, listed = {}, {}
+    local index
+    for index = 1, #(self.summary.stillNeed or {}) do
+        local item = self.summary.stillNeed[index]
+        local covered = false
+        if self.bankHint ~= nil and item.need ~= nil then
+            local _, _, isCovered = self.bankHint(item.itemID, item.need - (item.have or 0))
+            covered = isCovered
+        end
+        listed[item.itemID] = true
+        if not covered and item.craft ~= nil and item.craft.status == "known" then
+            seen[item.itemID] = true
+            table.insert(candidates, { item = item, order = index, depth = item.craft.depth or 0,
+                own = item.supplyOnly ~= true })
+        end
+    end
+    -- Intermediates the derivation crafts that have no Still need row, by
+    -- item ID after the listed ones.
+    local extra = {}
+    local itemID, craft
+    for itemID, craft in pairs(self.summary.crafts or {}) do
+        if not listed[itemID] and (craft.depth or 0) > 0 and craft.status == "known" and (craft.crafts or 0) > 0 then
+            table.insert(extra, itemID)
+        end
+    end
+    table.sort(extra)
+    for index = 1, #extra do
+        seen[extra[index]] = true
+        local craft = self.summary.crafts[extra[index]]
+        table.insert(candidates, { item = { itemID = extra[index], craft = craft },
+            order = #candidates + index, depth = craft.depth, own = (craft.ownCrafts or 0) > 0 })
+    end
+    table.sort(candidates, function(a, b)
+        if a.own ~= b.own then
+            return a.own
+        end
+        if a.depth ~= b.depth then
+            return a.depth > b.depth
+        end
+        return a.order < b.order
+    end)
+    -- The bag stock the credited plan sends to the alts: Supply-only crafts
+    -- leave it (own work comes first and may use it).
+    local plan = self.supplyPlan or {}
+    local held = addon.SupplyPlan.BagsHeld(self.state.CreditSupply ~= nil and self.state:CreditSupply(plan) or plan)
+    for index = 1, #candidates do
+        local item = candidates[index].item
+        -- An intermediate's whole count goes into the crafts that use it,
+        -- the alts' share included.
+        local wanted = candidates[index].depth > 0 and item.craft.crafts
+            or item.craft.ownCrafts or item.craft.crafts or 0
+        local offer = wanted > 0 and self.crafter:Offer(item.itemID, wanted, not candidates[index].own and held or nil)
+            or nil
+        if offer ~= nil then
+            return spec(item.itemID, offer, wanted, item.name)
+        end
+    end
+    local groups = self:BuildSupplyGroups(plan)
+    local groupNumber
+    for groupNumber = 1, #groups do
+        if groups[groupNumber].kind == "craft" then
+            for index = 1, #groups[groupNumber].rows do
+                local entry = groups[groupNumber].rows[index]
+                -- Only what this character's own source lets it craft for
+                -- the alts (not Vendor, AH or From).
+                if not seen[entry.itemID] and entry.eligible then
+                    local offer, wanted = self.crafter:OfferForItems(entry.itemID, entry.count, held)
+                    if offer ~= nil then
+                        return spec(entry.itemID, offer, wanted, entry.name)
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- A Craft button click: plans again from the current state and crafts only
+-- when the same item is still next, never more than the button showed
+-- (`shown`) nor than the new plan wants and the reagents allow.
+function View:CraftClick(itemID, shown)
+    self.summary = self.state:Summary()
+    self.supplyPlan = self.state.Supply ~= nil and self.state:Supply(self.now ~= nil and self.now() or nil) or {}
+    local current = self:CraftSpec()
+    if current == nil or current.itemID ~= itemID then
+        self:Refresh()
+        return
+    end
+    self.crafter:Craft(itemID, current.wanted, math.min(shown, current.count))
+end
+
 -- Draws the errand buttons; sets errandHeight (0 with none).
 function View:RefreshErrands()
     local buttons = self.errands ~= nil and self.errands:Buttons() or {}
+    local craft = self:CraftSpec()
+    if craft ~= nil then
+        table.insert(buttons, craft)
+    end
     local x, line = 0, 0
     local index
     for index = 1, #buttons do
@@ -1022,6 +1240,9 @@ function View:Row(index)
     row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -1)
     row.name:SetPoint("RIGHT", row, "RIGHT", -96, 0)
     row.name:SetJustifyH("LEFT")
+    if row.name.SetWordWrap ~= nil then
+        row.name:SetWordWrap(false)
+    end
     row.source = Theme.Text(row, "", "regular", 11, "label")
     row.source:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
     row.count = Theme.Text(row, "", "regular", 13, "label")
@@ -1051,32 +1272,11 @@ function View:Row(index)
     end)
     bank:Hide()
     row.bank = bank
-    -- A yellow warning beside the name on an unscanned Craft (self) row; its
-    -- tooltip says what to do, then which professions aren't read yet.
-    local warning = self:CreateFrame("Button", row)
-    warning:SetSize(14, 14)
-    warning:SetPoint("LEFT", row.name, "LEFT", 0, 0)
-    warning.texture = warning:CreateTexture(nil, "OVERLAY")
-    warning.texture:SetAllPoints(warning)
-    warning.texture:SetTexture(KitCheck.WARNING_ICON)
-    warning:SetScript("OnEnter", function()
-        local tooltip = self.environment.GameTooltip
-        local lines = warning.lines or {}
-        if type(tooltip) == "table" and #lines > 0 then
-            tooltip:SetOwner(warning, "ANCHOR_TOP")
-            tooltip:SetText(lines[1], 1, 1, 1)
-            local index
-            for index = 2, #lines do
-                pcall(tooltip.AddLine, tooltip, lines[index], 1, 1, 1)
-            end
-            tooltip:Show()
-        end
-    end)
-    warning:SetScript("OnLeave", function()
-        addon.ItemTooltip.Hide(self.environment)
-    end)
-    warning:Hide()
-    row.warning = warning
+    -- A yellow warning beside the name on an unscanned Craft (self) row, and a
+    -- blue info icon on a From / Crafted on row; each one's tooltip carries
+    -- the text that used to sit inline.
+    row.warning = self:IconButton(row, KitCheck.WARNING_ICON)
+    row.info = self:IconButton(row, KitCheck.INFO_ICON)
     row:SetScript("OnEnter", function()
         addon.ItemTooltip.Show(self.environment, row, row.itemID)
         local tooltip = self.environment.GameTooltip
@@ -1104,6 +1304,83 @@ function View:Row(index)
     return row
 end
 
+-- A small mouse-enabled icon button on a row (hidden until a row shows it),
+-- whose tooltip is its `lines`: a title, then any further lines.
+function View:IconButton(row, path)
+    local button = self:CreateFrame("Button", row)
+    button:SetSize(14, 14)
+    button:SetPoint("LEFT", row.name, "LEFT", 0, 0)
+    button.texture = button:CreateTexture(nil, "OVERLAY")
+    button.texture:SetAllPoints(button)
+    button.texture:SetTexture(path)
+    button:SetScript("OnEnter", function()
+        local tooltip = self.environment.GameTooltip
+        local lines = button.lines or {}
+        if type(tooltip) == "table" and #lines > 0 then
+            tooltip:SetOwner(button, "ANCHOR_TOP")
+            tooltip:SetText(lines[1], 1, 1, 1)
+            local index
+            for index = 2, #lines do
+                pcall(tooltip.AddLine, tooltip, lines[index], 1, 1, 1)
+            end
+            tooltip:Show()
+        end
+    end)
+    button:SetScript("OnLeave", function()
+        addon.ItemTooltip.Hide(self.environment)
+    end)
+    button:Hide()
+    return button
+end
+
+-- Puts an icon button beside the item name, `offset` pixels past the name's
+-- end (so a second icon sits clear of the first), or hides it when it has no
+-- lines. Returns the offset for the next icon.
+function View.PlaceIcon(row, button, lines, name, offset)
+    if offset == 0 then
+        -- The first icon call of a row's pass: nothing reserved yet.
+        View.ReserveName(row, 0)
+    end
+    if lines == nil or #lines == 0 then
+        button.lines = nil
+        button:Hide()
+        return offset
+    end
+    button.lines = lines
+    button:ClearAllPoints()
+    -- The icons take room off the name's right end, so the name truncates
+    -- before them and they sit after the visible text.
+    local reserve = offset + 18 + 4
+    View.ReserveName(row, reserve)
+    local width = tonumber((row.name:GetStringWidth())) or (#tostring(name) * 6)
+    local rowWidth = type(row.GetWidth) == "function" and tonumber((row:GetWidth())) or nil
+    if rowWidth ~= nil and rowWidth > 0 then
+        width = math.min(width, math.max(0, rowWidth - KitCheck.NAME_LEFT - KitCheck.NAME_RIGHT - reserve))
+    else
+        width = math.min(width, 150)
+    end
+    button:SetPoint("LEFT", row.name, "LEFT", width + 4 + offset, 0)
+    button:Show()
+    return offset + 18
+end
+
+-- Name's left start (icon tile + gaps) and right margin (the count) in a Kit row.
+KitCheck.NAME_LEFT = 48
+KitCheck.NAME_RIGHT = 96
+
+-- Pulls the name's right edge in by `reserve` pixels (icons sit there).
+function View.ReserveName(row, reserve)
+    if row.nameReserve == reserve then
+        return
+    end
+    row.nameReserve = reserve
+    row.name:ClearAllPoints()
+    row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -1)
+    row.name:SetPoint("RIGHT", row, "RIGHT", -(KitCheck.NAME_RIGHT + reserve), 0)
+end
+
+KitCheck.PlaceIcon = View.PlaceIcon
+
 -- "12 / 20": the count carried in the short color, the need muted.
 function KitCheck.CountText(have, need)
     return Theme.ColorCode("short") .. tostring(have) .. "|r" .. Theme.ColorCode("label") .. " / "
@@ -1119,6 +1396,8 @@ end
 
 -- Stock alert icon, present on WoW Forever and Retail.
 KitCheck.WARNING_ICON = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew"
+-- Stock blue "i" icon (unverified on both clients; not used elsewhere here).
+KitCheck.INFO_ICON = "Interface\\FriendsFrame\\InformationIcon"
 
 -- The warning icon's tooltip on an unscanned Craft (self) row: what to do,
 -- then the professions not read yet. Empty when there's no warning.
@@ -1187,8 +1466,8 @@ function View:RouteLabel(section, item, covered)
         return tostring(routes.sourceName) .. " " .. RowRoutes.FORGOTTEN, true
     end
     if routes.source == "craftedOn" or routes.source == "from" then
-        local inBank, onHand = self.state:Stock(routes.sourceCharacter, item.itemID)
-        return addon.CharacterSnapshot.SourceText(routes.sourceName, inBank, onHand), false
+        -- Carried by the blue info icon beside the name, not inline.
+        return nil, false
     end
     -- Craft (self): "Craft 5", or why EDC can't work it out.
     if routes.source == "craft" and item.craft ~= nil and item.craft.status ~= "unscanned" then
@@ -1198,6 +1477,28 @@ function View:RouteLabel(section, item, covered)
         end
     end
     return RowRoutes.SourceLabel(routes), false
+end
+
+-- The info icon's tooltip lines on a From / Crafted on Still need row: the
+-- source's stock ("Thrall · 2 in bank, 10 on hand"), then how old that is.
+-- Empty otherwise.
+function View:InfoLines(section, item, covered)
+    if section ~= "need" or covered then
+        return {}
+    end
+    local routes = self.state:Routes(item.itemID)
+    if routes.sourceForgotten or (routes.source ~= "craftedOn" and routes.source ~= "from") then
+        return {}
+    end
+    local inBank, onHand = self.state:Stock(routes.sourceCharacter, item.itemID)
+    local lines = { addon.CharacterSnapshot.SourceText(routes.sourceName, inBank, onHand) }
+    if routes.source == "from" then
+        local age = self.state:SourceAge(routes.sourceCharacter, self.now ~= nil and self.now() or nil)
+        if age ~= nil then
+            table.insert(lines, age)
+        end
+    end
+    return lines
 end
 
 -- A place group's heading inside a section ("Vendor · 3"), from the pool.
@@ -1235,7 +1536,19 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
         local item = items[index]
         local entry = { item = item }
         if self.bankHint ~= nil and item.need ~= nil then
-            entry.hint, entry.age, entry.covered = self.bankHint(item.itemID, item.need - (item.have or 0))
+            local banked
+            entry.hint, entry.age, entry.covered, banked = self.bankHint(item.itemID, item.need - (item.have or 0))
+            banked = banked or 0
+            if not entry.covered and banked > 0 then
+                -- Bank first: the bank's part sits under Bank (what Take
+                -- fetches), the remainder under the item's source, counted
+                -- as it will stand once the bank part is in the bags.
+                local have = item.have or 0
+                entry.covered = true
+                entry.countHave, entry.countNeed = have, have + banked
+                table.insert(prepared, entry)
+                entry = { item = item, remainder = true, countHave = have + banked, countNeed = item.need }
+            end
         end
         table.insert(prepared, entry)
     end
@@ -1266,7 +1579,11 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.icon:SetTexture(icon)
             row.name:SetText(name)
             row.source:SetText(View.SourceText(item, self.state.nameOf))
-            row.count:SetText(countText(item))
+            if entry.countNeed ~= nil then
+                row.count:SetText(KitCheck.CountText(entry.countHave, entry.countNeed))
+            else
+                row.count:SetText(countText(item))
+            end
             local hint, age, covered = entry.hint, entry.age, entry.covered
             row.section = section
             row.entry = item.entry
@@ -1282,17 +1599,8 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.routeForgotten = forgotten
             row.sourceAge = nil
             row.tooltipLines = View.TooltipLines(item, self.state.nameOf)
-            local warningLines = View.WarningLines(item)
-            if #warningLines > 0 and not covered then
-                row.warning.lines = warningLines
-                row.warning:ClearAllPoints()
-                local width = tonumber((row.name:GetStringWidth())) or (#tostring(name) * 6)
-                row.warning:SetPoint("LEFT", row.name, "LEFT", math.min(width, 150) + 4, 0)
-                row.warning:Show()
-            else
-                row.warning.lines = nil
-                row.warning:Hide()
-            end
+            local offset = View.PlaceIcon(row, row.warning, covered and {} or View.WarningLines(item), name, 0)
+            View.PlaceIcon(row, row.info, self:InfoLines(row.section, item, covered), name, offset)
             if not covered and section == "need" then
                 local routes = self.state:Routes(item.itemID)
                 if routes.source == "from" then
@@ -1340,14 +1648,15 @@ function View:Refresh()
     self:RefreshChips()
     local supplyRows = self.state.Supply ~= nil and self.state:Supply(self.now ~= nil and self.now() or nil) or {}
     self.supplyPlan = supplyRows
-    self:RefreshSupplySwitch(supplyRows)
+    local supplyGroups = self:BuildSupplyGroups(supplyRows)
+    self:RefreshSupplySwitch(supplyGroups)
     self:RefreshErrands()
     local need = self.need
     if self.tab == "supply" then
         need:Hide()
         self.squared:Hide()
         self.supply:Show()
-        self.contentHeight = self:RefreshSupply(supplyRows)
+        self.contentHeight = self:RefreshSupply(supplyGroups)
     elseif summary.allSet then
         self.supply:Hide()
         need:Hide()
@@ -1382,6 +1691,8 @@ function View:Refresh()
             self.rows[index].derived = nil
             self.rows[index].warning.lines = nil
             self.rows[index].warning:Hide()
+            self.rows[index].info.lines = nil
+            self.rows[index].info:Hide()
             self.rows[index]:Hide()
         end
         local view = math.min(y, KitCheck.MAX_HEIGHT)

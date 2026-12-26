@@ -121,11 +121,20 @@ Each list row can say where an item comes from and what to do with any extra:
 
 ### Supply
 
-On a character that crafts something another character needs, the Kit check gets a **Kit | Supply** switch with a gray count:
+On a character that crafts something another character needs, the Kit check gets a **Kit | Supply** switch with a gray count. Supply uses the same rows as the Kit check (icon, name, detail, count), grouped by where the job happens:
 
-- "Root Tea: alts need 15 · you have 12 (8 bank, 4 bags) · Craft 8", then "→ Druid 9 · Paladin 6". An alt's need comes from their last saved lists, profile, ignores and bags, less their own bank; ages over a day are dimmed. A character not seen since this feature counts zero.
-- At the mailbox with something to send, the Kit check opens on Supply, and **Attach for <alt>** fills a letter with exactly what they need from your bags, never what your own kit needs.
-- Alt needs never make the button glow or open the Kit check anywhere else. Mail in transit isn't tracked: an alt's need updates once they've taken the items from the mailbox and EDC has seen their bags (on any bag change or logout), and clears when what they hold covers it.
+- **Bank**: what to withdraw for your alts, with who it's for.
+- **Mailbox**: what to send, "Mail to <name>", from your bags. **Attach for <alt>** fills a letter with exactly what they need, never what your own kit needs.
+- **Craft**: what to make, with the reagents it takes.
+- An alt's need comes from their last saved lists, profile, ignores and bags, less their own bank; ages over a day are dimmed. A character not seen since this feature counts zero.
+- **The right place glows**: with the bank open, the slots holding items you owe alts pulse, and the launcher button glows at the bank and at a mailbox with something to send. The Kit check opens on Kit when Kit has work, and on Supply only when Supply is the only work.
+- Mail in transit isn't tracked: an alt's need updates once they've taken the items from the mailbox and EDC has seen their bags (on any bag change or logout), and clears when what they hold covers it.
+
+### The Craft button
+
+Crafting is one red button in the top bar, with the same style as Stash, Take, Buy and Attach, on both the Kit and Supply tabs. With a profession window open it reads **Craft 5 Heavy Linen Bandage**: the next craftable item in that profession, your own Craft-sourced shortfalls first (an item another craft uses, like a Heavy Armor Kit for a Mystic Heavy Armor Kit, comes before it) and then what your alts need, in list order. It crafts as many as your reagents allow, one click per batch; when the batch finishes the button moves to the next item, and it hides when nothing is craftable in the open profession. It only works with the matching profession window open, and it stops in combat.
+
+- **Works on Forever and Retail.** Forever doesn't report how many you can make, so EDC counts the reagents in your bags instead.
 
 ## Development
 

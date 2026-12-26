@@ -22,9 +22,12 @@ local addon = test.newAddon(
 )
 local BankSnapshot = addon.BankSnapshot
 
-local function stubState(requirements, counts)
+local function stubState(requirements, counts, supplyItems)
     return {
         counts = counts or {},
+        SupplyPulseItems = function(_, place)
+            return place == "bank" and supplyItems or {}
+        end,
         Requirements = function()
             return requirements
         end,
@@ -500,4 +503,60 @@ test.test("at the bank, the bank's stacks of short items pulse inside the bank f
     overlay:Start()
     test.assertTrue(shownOverlay(button))
     test.assertTrue(overlay.pulsing[button.edcOverlay], "short and in the bank: it pulses")
+end)
+
+-- A bank with item 1 in slot 1; item 1 isn't short (nothing required), so
+-- only Supply can make it glow. `supplyItems`: what the state reports.
+local function supplyBank(place, supplyItems)
+    local environment = FakeFrames.install({
+        BANK_CONTAINER = -1,
+        C_Container = {
+            GetContainerNumSlots = function()
+                return 0
+            end,
+            GetContainerItemInfo = function(bag, slot)
+                return bag == -1 and slot == 1 and { itemID = 1, stackCount = 10 } or nil
+            end,
+        },
+    })
+    environment.BankFrame = environment.CreateFrame("Frame")
+    environment.BankFrame:Show()
+    local button = environment.CreateFrame("Button", nil, environment.BankFrame)
+    button.GetID = function()
+        return 1
+    end
+    environment.BankFrameItem1 = button
+    local state = stubState({}, {}, supplyItems)
+    state.PulseItems = function()
+        return {}
+    end
+    local overlay = addon.BagOverlay.Create({
+        environment = environment,
+        settings = addon.SettingsModel.Create({}),
+        state = state,
+        scanner = addon.BagScanner.Create(environment),
+        places = stubPlaces(place),
+    })
+    overlay:Start()
+    return overlay, button
+end
+
+test.test("at the bank, a stack Supply will withdraw glows and pulses like a short item", function()
+    local overlay, button = supplyBank("bank", { [1] = true })
+    test.assertTrue(shownOverlay(button), "the Supply item's bank stack is outlined")
+    test.assertTrue(overlay.pulsing[button.edcOverlay], "and it pulses")
+    test.assertEqual(1, overlay.bankOutlined)
+end)
+
+test.test("a bank stack Supply doesn't need stays plain", function()
+    local overlay, button = supplyBank("bank", { [2] = true })
+    test.assertFalse(shownOverlay(button))
+    test.assertEqual(nil, overlay.pulsing[button.edcOverlay])
+    test.assertEqual(0, overlay.bankOutlined)
+end)
+
+test.test("Supply withdrawals don't glow bank stacks when the bank isn't the open window", function()
+    local overlay, button = supplyBank("mailbox", { [1] = true })
+    test.assertFalse(shownOverlay(button))
+    test.assertEqual(0, overlay.bankOutlined)
 end)

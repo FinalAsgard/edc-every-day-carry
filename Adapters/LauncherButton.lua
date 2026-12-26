@@ -51,6 +51,11 @@ local LauncherButton = {
     EVENT_HISTORY = 6,
     EVENTS = { "PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
         "ZONE_CHANGED_INDOORS", "PLAYER_REGEN_ENABLED" },
+    -- The open letter's attachments changed (both clients have it; each
+    -- registration is guarded): the letter credit, and so the Supply glow,
+    -- follows.
+    -- MAIL_SHOW hooks the To box once the mail frame is surely loaded.
+    LETTER_EVENTS = { "MAIL_SEND_INFO_UPDATE", "MAIL_SHOW" },
     AUTO_DELAY = 1,
     -- Buffs that mean the rest is a camp in the wild, not a town or inn:
     -- Forever's sleeping bag "Resting" (seen with /edc probe auras; an inn
@@ -73,6 +78,7 @@ function LauncherButton.Create(options)
         settings = options.settings,
         state = options.state,
         window = options.window,
+        supplyJob = options.supplyJob,
         now = options.now or function()
             return 0
         end,
@@ -188,6 +194,10 @@ function View:Start()
         for index = 1, #LauncherButton.EVENTS do
             pcall(self.eventFrame.RegisterEvent, self.eventFrame, LauncherButton.EVENTS[index])
         end
+        for index = 1, #LauncherButton.LETTER_EVENTS do
+            pcall(self.eventFrame.RegisterEvent, self.eventFrame, LauncherButton.LETTER_EVENTS[index])
+        end
+        self:HookRecipient()
         -- Lying down in (or getting up from) a sleeping bag changes a buff.
         if type(self.eventFrame.RegisterUnitEvent) == "function" then
             pcall(self.eventFrame.RegisterUnitEvent, self.eventFrame, "UNIT_AURA", "player")
@@ -196,6 +206,19 @@ function View:Start()
         end
     end
     self:UpdateRest("start")
+end
+
+-- Editing the letter's To box changes whom its attachments credit, so the
+-- Supply glow is worked out again. Hooked (never replaced) on the game's
+-- SendMailNameEditBox; without the box or HookScript, nothing is hooked.
+function View:HookRecipient()
+    local box = self.environment.SendMailNameEditBox
+    if self.recipientHooked or type(box) ~= "table" or type(box.HookScript) ~= "function" then
+        return
+    end
+    self.recipientHooked = pcall(box.HookScript, box, "OnTextChanged", function()
+        self:Refresh()
+    end) == true
 end
 
 -- A rest event (or the start).
@@ -339,6 +362,7 @@ function View:Evaluate()
         over = over,
         excluded = self:IsExcluded(),
         putAway = self.putAway,
+        supplyJob = self.supplyJob ~= nil and self.supplyJob() == true,
         profile = profile ~= nil and profile.name or nil,
     })
 end
@@ -424,8 +448,11 @@ function View:Build()
             if self.policy.pending then
                 self:TryAutoOpen()
             end
-        elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
-            -- A new subzone may be excluded (or not): the glow follows.
+        elseif event == "MAIL_SHOW" then
+            self:HookRecipient()
+        elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" or event == "MAIL_SEND_INFO_UPDATE" then
+            -- A new subzone may be excluded (or not), or the letter now
+            -- credits other items: the glow follows.
             self:Refresh()
         else
             self:UpdateRest(event)
