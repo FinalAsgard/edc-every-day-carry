@@ -87,3 +87,45 @@ function StorageList.Entries(storage, nameOf)
     end
     return entries
 end
+
+-- How many more of an item the bank should hold to reach its keep amount:
+-- max(0, keep - bank), and 0 when there is no keep amount or the bank has
+-- never been seen (bank nil: no storage effects).
+function StorageList.Wanted(keep, bank)
+    if keep == nil or bank == nil then
+        return 0
+    end
+    return math.max(0, keep - bank)
+end
+
+-- Splits a summary's Leave behind rows so the bags' surplus tops up the
+-- bank first. storage: { [itemID] = keep }; bankCount(itemID) -> the bank as
+-- last seen, or nil when never seen. Each row's extra drops by what the
+-- bank still wants (rows left with none go); what moved is returned as
+-- `storing`: { { itemID, extra, name, ... } } with the row's other fields.
+-- Mutates and returns the summary.
+function StorageList.Split(summary, storage, bankCount)
+    local leave, storing = {}, {}
+    local index
+    for index = 1, #summary.leaveBehind do
+        local item = summary.leaveBehind[index]
+        local held = math.min(item.extra, StorageList.Wanted(storage[item.itemID], bankCount(item.itemID)))
+        if held > 0 then
+            local stored = {}
+            local key, value
+            for key, value in pairs(item) do
+                stored[key] = value
+            end
+            stored.extra = held
+            table.insert(storing, stored)
+            item.extra = item.extra - held
+        end
+        if item.extra > 0 then
+            table.insert(leave, item)
+        end
+    end
+    summary.leaveBehind = leave
+    summary.storing = storing
+    summary.allSet = #summary.stillNeed == 0 and #leave == 0 and #storing == 0
+    return summary
+end

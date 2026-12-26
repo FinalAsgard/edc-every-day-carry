@@ -53,3 +53,40 @@ test.test("entries come back by name, then item ID", function()
     test.assertEqual(1, entries[3].itemID)
     test.assertEqual(5, entries[3].keep)
 end)
+
+local function summaryOf(...)
+    local rows = {}
+    for _, row in ipairs({ ... }) do
+        table.insert(rows, { itemID = row[1], extra = row[2], name = "n" .. row[1] })
+    end
+    return { leaveBehind = rows, stillNeed = {}, allSet = false }
+end
+
+test.test("split: surplus tops up a low bank first, the rest stays to leave", function()
+    local summary = StorageList.Split(summaryOf({ 100, 10 }), { [100] = 20 }, function()
+        return 14
+    end)
+    test.assertEqual(6, summary.storing[1].extra, "20 kept - 14 banked")
+    test.assertEqual(4, summary.leaveBehind[1].extra)
+end)
+
+test.test("split: a full bank takes nothing, and a small surplus all goes to the bank", function()
+    local full = StorageList.Split(summaryOf({ 100, 10 }), { [100] = 20 }, function()
+        return 25
+    end)
+    test.assertEqual(0, #full.storing)
+    test.assertEqual(10, full.leaveBehind[1].extra)
+    local small = StorageList.Split(summaryOf({ 100, 3 }), { [100] = 20 }, function()
+        return 5
+    end)
+    test.assertEqual(3, small.storing[1].extra)
+    test.assertEqual(0, #small.leaveBehind, "nothing left to leave")
+end)
+
+test.test("split: a bank never seen has no storage effects", function()
+    local summary = StorageList.Split(summaryOf({ 100, 10 }), { [100] = 20 }, function()
+        return nil
+    end)
+    test.assertEqual(0, #summary.storing)
+    test.assertEqual(10, summary.leaveBehind[1].extra)
+end)

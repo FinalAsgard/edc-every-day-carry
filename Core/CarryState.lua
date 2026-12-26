@@ -219,13 +219,20 @@ end
 
 function State:Summary()
     local requirements, names, derivation = self:Derivation()
-    return CarrySummary.Build({
+    local summary = CarrySummary.Build({
         requirements = addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf),
         carried = self.counts,
         nameOf = self.nameOf,
         activeLists = names,
         crafts = derivation.crafts,
     })
+    -- The bags' surplus tops up the bank to its keep amounts first.
+    if addon.StorageList == nil or addon.BankSnapshot == nil then
+        return summary
+    end
+    return addon.StorageList.Split(summary, self:Storage(), function(itemID)
+        return self:BankCount(itemID)
+    end)
 end
 
 -- The character list's editor (EditableList). The base list's own edits
@@ -729,7 +736,7 @@ end
 -- never been seen.
 function State:BankCount(itemID)
     local character = self:Character()
-    if character == nil then
+    if character == nil or addon.BankSnapshot == nil then
         return nil
     end
     return addon.BankSnapshot.Count(character.bank, itemID)
@@ -819,6 +826,21 @@ function State:Jobs(bankCount)
         table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra, action = routes.action,
             recipient = routes.action == "mail" and routes.actionCharacter or nil,
             recipientName = routes.action == "mail" and routes.actionName or nil })
+    end
+    -- What tops up the bank is stashed, whatever the item's disposition.
+    for index = 1, #(summary.storing or {}) do
+        local item = summary.storing[index]
+        local merged = false
+        local at
+        for at = 1, #jobs.leaveBehind do
+            if jobs.leaveBehind[at].itemID == item.itemID and jobs.leaveBehind[at].action == "bank" then
+                jobs.leaveBehind[at].extra = jobs.leaveBehind[at].extra + item.extra
+                merged = true
+            end
+        end
+        if not merged then
+            table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra, action = "bank" })
+        end
     end
     for index = 1, #summary.stillNeed do
         local item = summary.stillNeed[index]
@@ -957,6 +979,12 @@ function State:SupplyRows(now, requirements)
         end,
         ownNeed = function(itemID)
             return own[itemID] ~= nil and own[itemID].min or 0
+        end,
+        ownStorage = function(itemID)
+            if self:BankCount(itemID) == nil then
+                return 0
+            end
+            return self:Storage()[itemID] or 0
         end,
         ownStock = function(itemID)
             local bank = record ~= nil and addon.BankSnapshot.Count(record.bank, itemID) or 0

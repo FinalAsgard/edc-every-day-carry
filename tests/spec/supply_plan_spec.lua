@@ -789,3 +789,30 @@ test.test("Supply cards grow to fit a wrapped detail, and the next card starts b
     test.assertEqual(firstTop + tall + addon.KitCheck.ROW_GAP, top, "the next card starts below the tall one")
     test.assertEqual(addon.KitCheck.ROW_HEIGHT, view.supplyRows[3].height, "a one-line card keeps the usual height")
 end)
+
+test.test("the keep amount for the bank is held back from what Supply offers", function()
+    local alts = { alt("druid", "Druid", { carry(1, 10, "craft", "me") }, {}, nil, 10 * DAY) }
+    local function rowWith(keep)
+        return SupplyPlan.Build({
+            currentKey = "me",
+            characters = alts,
+            requirementsFor = requirementsFor,
+            ownNeed = function()
+                return 2
+            end,
+            ownStorage = function()
+                return keep
+            end,
+            ownStock = function()
+                return 10, 5, 0
+            end,
+            now = 10 * DAY,
+        })[1]
+    end
+    test.assertEqual(2, rowWith(0).reserve)
+    test.assertEqual(0, rowWith(0).keep)
+    local held = rowWith(6)
+    test.assertEqual(8, held.reserve, "own need 2 + keep 6")
+    test.assertEqual(7, held.spare, "15 in all - 8 held back")
+    test.assertEqual(0, #SupplyPlan.Sends({ held }), "bags 5 are under the 8 held back")
+end)

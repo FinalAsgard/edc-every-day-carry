@@ -310,3 +310,30 @@ test.test("two characters sharing a list dispose of and source the same item dif
     test.assertEqual("vendor", ariaJobs.stillNeed[1].source)
     test.assertEqual("craft", thrallJobs.stillNeed[1].source, "Craft (self) on Thrall")
 end)
+
+test.test("keep in bank first: surplus tops up the bank, mail and sell see only the rest, the stash gets the top-up", function()
+    local database, aria = sharedWorld()
+    aria:SetAction(2589, "vendor")
+    aria:AddStorage(2589)
+    aria:SetStorageKeep(2589, 3)
+
+    -- Bank never seen: no storage effects.
+    local jobs = aria:Jobs()
+    test.assertEqual(4, jobs.leaveBehind[1].extra)
+    test.assertEqual("vendor", jobs.leaveBehind[1].action)
+
+    database.characters.aria.bank = { seenAt = 1, counts = { [2589] = 1 } }
+    jobs = aria:Jobs()
+    test.assertEqual(2, #jobs.leaveBehind)
+    test.assertEqual(2, jobs.leaveBehind[1].extra, "4 spare - 2 the bank still wants")
+    test.assertEqual("vendor", jobs.leaveBehind[1].action)
+    test.assertEqual(2, jobs.leaveBehind[2].extra)
+    test.assertEqual("bank", jobs.leaveBehind[2].action)
+    test.assertEqual(2, aria:Summary().storing[1].extra, "Summary lists what goes to the bank")
+
+    aria:SetAction(2589, "mail", "thrall", "Thrall")
+    test.assertEqual(2, aria:MailPromised()[2589], "mail promises only the rest")
+
+    database.characters.aria.bank = { seenAt = 1, counts = { [2589] = 9 } }
+    test.assertEqual(4, aria:Jobs().leaveBehind[1].extra, "a full bank splits nothing")
+end)

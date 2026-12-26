@@ -24,6 +24,8 @@ addon.SupplyPlan = SupplyPlan
 --   requirementsFor function(key, record) -> that character's requirements
 --                   by itemID (Requirement.Build)
 --   ownNeed         function(itemID) -> this character's own minimum
+--   ownStorage      function(itemID) -> this character's keep amount for its
+--                   bank (0 when none, or the bank was never seen)
 --   ownStock        function(itemID) -> this character's bank, bags (not
 --                   worn) and worn count
 --   nameOf          function(itemID) -> item name (for sorting and text)
@@ -86,7 +88,9 @@ function SupplyPlan.Build(options)
         row.ownNeed = options.ownNeed(row.itemID) or 0
         -- What worn gear already covers of your own need stays on; the bags
         -- keep the rest of it.
-        row.reserve = math.max(0, row.ownNeed - worn)
+        -- The keep amount for the bank is held back too.
+        row.keep = options.ownStorage ~= nil and options.ownStorage(row.itemID) or 0
+        row.reserve = math.max(0, row.ownNeed - worn) + row.keep
         row.spare = math.max(0, row.have - row.reserve)
         local fromPart, craftPart
         row.craft, craftPart, fromPart = SupplyPlan.CraftCount(row)
