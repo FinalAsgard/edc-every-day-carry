@@ -20,13 +20,13 @@ local function modeOf(entry)
 end
 
 -- The small line under a list's heading naming who an edit also reaches:
--- "Shared with Alfred, Stormblessed · Also in Raid, Gathering". `sharedWith`
+-- "List shared with Alfred, Stormblessed · Also in Raid, Gathering". `sharedWith`
 -- is the other characters that link the list, `alsoIn` this character's
 -- other profiles that use it (arrays of names). Nil when both are empty.
 function ProfileEditorModel.SharedLine(sharedWith, alsoIn)
     local parts = {}
     if type(sharedWith) == "table" and #sharedWith > 0 then
-        table.insert(parts, "Shared with " .. table.concat(sharedWith, ", "))
+        table.insert(parts, "List shared with " .. table.concat(sharedWith, ", "))
     end
     if type(alsoIn) == "table" and #alsoIn > 0 then
         table.insert(parts, "Also in " .. table.concat(alsoIn, ", "))
