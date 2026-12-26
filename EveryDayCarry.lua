@@ -246,6 +246,7 @@ local function startInterface(database, characterKey, character)
     -- taken: they come off what is in the mail to this character.
     places:OnChange(function(place)
         carry:SetMailboxOpen(place == "mailbox")
+        carry:SetBankOpen(place == "bank")
     end)
     addon.placeWatcher = places
     -- One-click errands at the open window, one stack at a time.

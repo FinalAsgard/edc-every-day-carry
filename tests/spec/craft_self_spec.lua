@@ -148,6 +148,18 @@ test.test("walk-through: Craft (self) Cooked Fish turns its shortfall into Raw F
     test.assertEqual(2, stash.count, "Stash banks the leftover Raw Fish")
 end)
 
+test.test("what is in the mail is not crafted again, but the Kit stays short until pickup", function()
+    local world = newWorld()
+    world.database.characters.thrall = addon.Persistence.NewCharacter("Thrall")
+    world.record.incoming = { { itemID = COOKED, count = 4, from = "thrall", sentAt = 1 } }
+    world.state:SetCounts({})
+    local crafts = world.state:Crafts()
+    test.assertEqual(1, crafts[COOKED].shortfall, "5 wanted less the 4 in the mail")
+    test.assertEqual(1, crafts[COOKED].crafts, "one craft, not three")
+    test.assertEqual(2, needRow(world.state:Summary(), RAW).need, "reagents for that one craft only")
+    test.assertEqual(0, needRow(world.state:Summary(), COOKED).have, "in the mail is not carried")
+end)
+
 test.test("derived needs are added to a Carry the lists already ask for", function()
     local world = newWorld({ junk = { carry(RAW, 3) } })
     world.state:SetCounts({})

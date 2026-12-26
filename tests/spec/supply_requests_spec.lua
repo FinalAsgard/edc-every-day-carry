@@ -473,6 +473,48 @@ test.test("For Storage need rows show what is in the mail, and their errands lea
     test.assertEqual(5, storage[100])
 end)
 
+test.test("mail for the Kit leaves the bank stock for storage: no storage need when both are covered", function()
+    local database, aria = mailWorld(15)
+    local record = database.characters.aria
+    record.bank = { seenAt = 1, counts = { [100] = 10 } }
+    aria:AddStorage(100)
+    aria:SetStorageKeep(100, 10)
+    aria:Changed()
+    test.assertEqual(0, #aria:StorageNeeds(), "the 15 in the mail cover the Kit; the bank's 10 stay kept")
+    test.assertEqual(0, aria:Jobs().stillNeed[1].shortfall)
+    test.assertEqual(0, #aria:Jobs().storage, "nothing bought for storage")
+    test.assertEqual(15, SupplyRequests.InTransit(record.incoming, 100), "the mail is still owed")
+    record.incoming = { { itemID = 100, count = 5, from = "alfred", sentAt = 900 } }
+    aria:Changed()
+    test.assertEqual(10, aria:StorageNeeds()[1].need, "the Kit draws the 10 the mail leaves short")
+end)
+
+test.test("a changed source does not ask again for what is in the mail from the old supplier", function()
+    local database, aria = mailWorld(12)
+    local record = database.characters.aria
+    database.characters.bram = addon.Persistence.NewCharacter("Bram")
+    test.assertEqual(15, record.requests.alfred[100].count, "the old supplier: 20 - 5, its own mail counted by it")
+    aria:SetSource(100, "from", "bram", "Bram")
+    test.assertEqual(nil, record.requests.alfred, "nothing more asked of the old supplier")
+    test.assertEqual(3, record.requests.bram[100].count, "15 short less the 12 Alfred sent")
+    test.assertEqual(12, SupplyRequests.InTransit(record.incoming, 100), "Alfred's letter is still on its way")
+end)
+
+test.test("with the bank open, the live-need trim waits for coherent counts", function()
+    local database, aria = mailWorld(12)
+    local record = database.characters.aria
+    aria:SetBankOpen(true)
+    aria:SetCounts({ [100] = 20 })
+    test.assertEqual(12, SupplyRequests.InTransit(record.incoming, 100), "a bag count mid-move trims nothing")
+    aria:SetCounts({ [100] = 5 })
+    aria:SetBankOpen(false)
+    test.assertEqual(12, SupplyRequests.InTransit(record.incoming, 100), "closed on the true count: still owed")
+    aria:SetBankOpen(true)
+    aria:SetCounts({ [100] = 18 })
+    aria:SetBankOpen(false)
+    test.assertEqual(2, SupplyRequests.InTransit(record.incoming, 100), "closing trims to the live need")
+end)
+
 test.test("saving requests works out the own requirements and storage needs once per change", function()
     local _, aria = mailWorld(12)
     local calls = { own = 0, storage = 0 }

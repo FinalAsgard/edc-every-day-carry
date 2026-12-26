@@ -208,8 +208,9 @@ end
 -- would be over that maximum once in the bags is taken out, so whatever is
 -- taken goes on by its disposition instead of sitting in the bags.
 -- What this character's own Kit draws from the bank: the shortfalls in
--- summary.stillNeed, as far as the bank (as last seen) holds them. itemID ->
--- count.
+-- summary.stillNeed, as far as the bank (as last seen) holds them, less what
+-- is in the mail for them (item.inMail): the Kit takes its mail first, as
+-- its errands do. itemID -> count.
 function StorageList.Draws(summary, bankCount)
     local draws = {}
     local index
@@ -217,7 +218,8 @@ function StorageList.Draws(summary, bankCount)
         local item = summary.stillNeed[index]
         local bank = bankCount(item.itemID)
         if bank ~= nil then
-            draws[item.itemID] = math.min(bank, math.max(0, item.need - (item.have or 0)))
+            local mailed = item.inMail ~= nil and item.inMail.count or 0
+            draws[item.itemID] = math.min(bank, math.max(0, item.need - (item.have or 0) - mailed))
         end
     end
     return draws

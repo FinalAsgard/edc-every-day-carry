@@ -9,7 +9,8 @@ local _, addon = ...
 --   SendMail(recipient, subject, body) is hooked with hooksecurefunc; at that
 --   moment the letter's recipient and attachments are snapshotted
 --   (the attachments stay in the letter until the send succeeds).
---   MAIL_SEND_SUCCESS records the snapshot; MAIL_FAILED discards it. Closing
+--   MAIL_SEND_SUCCESS records the snapshot; MAIL_FAILED discards it. A
+--   SendMail call while a snapshot waits leaves it as it is. Closing
 --   the mailbox does not: the send may still succeed after it. A snapshot
 --   no event answers is discarded after TIMEOUT_SECONDS (where C_Timer
 --   exists). A client missing SendMail, hooksecurefunc or the events simply
@@ -38,7 +39,14 @@ end
 -- the Attach errand does (realm trimmed, case ignored).
 function Watcher:Resolve(name)
     local state = self.state
-    local wanted = string.lower(addon.ErrandPlan.Recipient(name, state.characterName) or "")
+    -- Lowercased before the realm is compared, so "aria-realm" from
+    -- "Alfred-Realm" is trimmed like "Aria-Realm".
+    local current = string.lower(state.characterName or "")
+    local function base(value)
+        return type(value) == "string" and string.lower(addon.ErrandPlan.Recipient(string.lower(value), current) or "")
+            or ""
+    end
+    local wanted = base(name)
     if wanted == "" then
         return nil
     end
@@ -48,7 +56,7 @@ function Watcher:Resolve(name)
         local character = characters[index]
         if not character.current then
             local mailName = state:MailName(character.key) or character.name
-            if string.lower(addon.ErrandPlan.Recipient(mailName, state.characterName) or "") == wanted then
+            if base(mailName) == wanted then
                 return character.key
             end
         end
@@ -56,8 +64,14 @@ function Watcher:Resolve(name)
     return nil
 end
 
--- SendMail was called: remember who it goes to and what it carries.
+-- SendMail was called: remember who it goes to and what it carries. While
+-- an earlier letter still waits for its result the call is ignored: the
+-- client does not send a second letter then, and the result that comes
+-- belongs to the first.
 function Watcher:Snapshot(recipient)
+    if self.snapshot ~= nil then
+        return
+    end
     local items = {}
     if type(self.letterItems) == "function" then
         local ok, held = pcall(self.letterItems)

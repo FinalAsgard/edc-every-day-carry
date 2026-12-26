@@ -27,11 +27,15 @@ end
 --   routes        function(itemID) -> CharacterRoutes.Resolve for the item
 --   storageNeeds  { { itemID, need } } (CarryState:StorageNeeds)
 --   previous      the saved requests: an ask that is unchanged keeps its `at`
+--   otherMail     function(itemID, supplier) -> how many are in the mail to
+--                 this character from anyone but `supplier` (optional): a
+--                 changed source does not ask again for what is on its way
 --   now           the time stamped as `at` on a new or changed ask
 -- An item is asked of its source character when the source is Craft on
 -- another character ("craft") or From another character ("from"), and that
 -- character is not forgotten (Resolve leaves such a source out). Kit part =
--- max(0, min - stock); the storage part is the storage need. Items with
+-- max(0, min - stock); the storage part is the storage need. Mail from other
+-- suppliers comes off the Kit part first, then the storage part. Items with
 -- nothing to ask are left out. Returns { [supplierKey] = { [itemID] = {
 -- count, kind, storage, at } } }.
 function SupplyRequests.Build(options)
@@ -49,6 +53,13 @@ function SupplyRequests.Build(options)
         end
         local supplier = routes.sourceCharacter
         if kind == nil or not validKey(supplier) then
+            return
+        end
+        local mailed = options.otherMail ~= nil and options.otherMail(itemID, supplier) or 0
+        local fromKit = math.min(kit, mailed)
+        kit = kit - fromKit
+        storage = math.max(0, storage - (mailed - fromKit))
+        if kit + storage <= 0 then
             return
         end
         requests[supplier] = requests[supplier] or {}

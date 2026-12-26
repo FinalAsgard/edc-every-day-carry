@@ -113,6 +113,17 @@ function State:SetMailboxOpen(open)
     self.mailboxOpen = open == true
 end
 
+-- Whether the bank is open (PlaceWatcher). Closing it saves the requests
+-- again, so the live-need trim (ClearIncoming) catches up on coherent
+-- bag and bank counts.
+function State:SetBankOpen(open)
+    local closing = self.bankOpen and open ~= true
+    self.bankOpen = open == true
+    if closing then
+        self:SaveRequests()
+    end
+end
+
 -- Whether a rise in the bags now is taken from a letter: the mailbox is
 -- open, or closed within MAILBOX_GRACE_SECONDS.
 function State:AtMailbox()
@@ -201,8 +212,11 @@ function State:Derive(requirements, supply, supplySent)
         supplyEligible = function(itemID)
             return self:CraftsForAlts(itemID)
         end,
+        -- What is in the mail is not crafted again (nor its reagents
+        -- gathered), but it is not carried: the Kit stays short until pickup.
         stock = function(itemID)
-            return self:OwnStock(itemID)
+            local mail = self:MailFor(itemID)
+            return self:OwnStock(itemID) + (mail ~= nil and mail.count or 0)
         end,
         carried = function(itemID)
             return self.counts[itemID] or 0
@@ -1088,6 +1102,12 @@ function State:BuildRequests(now, previous, requirements, storageNeeds)
         storageNeeds = storageNeeds or self:StorageNeeds(),
         previous = previous,
         now = now,
+        otherMail = function(itemID, supplier)
+            local record = self:Character()
+            local incoming = record ~= nil and record.incoming or nil
+            return addon.SupplyRequests.InTransit(incoming, itemID, nil, now)
+                - addon.SupplyRequests.InTransit(incoming, itemID, supplier, now)
+        end,
     })
 end
 
@@ -1097,12 +1117,18 @@ end
 -- trimmed down to its live need, the excess off the oldest letters first
 -- (SupplyRequests.Trim). A need is the Kit check's shortfall in the bags
 -- plus a storage need. requirements and needs (optional) are
--- OwnRequirements and StorageNeeds already worked out.
+-- OwnRequirements and StorageNeeds already worked out. While the bank is
+-- open only the expiry runs: the bag and bank counts update separately
+-- there, so a moment's double count could trim mail that is still owed;
+-- the trim runs again when the bank closes.
 function State:ClearIncoming(record, requirements, needs)
     if type(record.incoming) ~= "table" or #record.incoming == 0 then
         return
     end
     addon.SupplyRequests.Expire(record.incoming, self.clock())
+    if self.bankOpen then
+        return
+    end
     requirements = requirements or self:OwnRequirements()
     local storage = {}
     needs = needs or self:StorageNeeds()

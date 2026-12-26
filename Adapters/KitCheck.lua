@@ -1021,7 +1021,9 @@ function View:StorageCraftSpec()
     local index
     for index = 1, #needs do
         local need = needs[index]
-        if self.state:Routes(need.itemID).source == "craft" then
+        -- What is already in the mail to the bank is not crafted again.
+        local uncovered = need.need - (need.inMail ~= nil and need.inMail.count or 0)
+        if uncovered > 0 and self.state:Routes(need.itemID).source == "craft" then
             if reserved == nil then
                 reserved = {}
                 local itemID, requirement
@@ -1031,7 +1033,7 @@ function View:StorageCraftSpec()
                     end
                 end
             end
-            local offer, wanted = self.crafter:OfferForItems(need.itemID, need.need, reserved)
+            local offer, wanted = self.crafter:OfferForItems(need.itemID, uncovered, reserved)
             if offer ~= nil then
                 local itemID = need.itemID
                 local name = self.itemInfo:Get(itemID) or need.name or tostring(itemID)

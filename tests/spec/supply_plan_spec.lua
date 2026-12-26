@@ -903,6 +903,40 @@ test.test("Craft for storage counts crafts, like the Kit's own button, and leave
     test.assertEqual(3, asked.reserved[5], "the Kit carries 3 of item 5")
 end)
 
+test.test("Craft for storage leaves out what is already in the mail to the bank", function()
+    local state, database = supplyWorld(nil)
+    database.characters.thrall = addon.Persistence.NewCharacter("Thrall")
+    state:AddStorage(1)
+    state:SetStorageKeep(1, 10)
+    test.assertTrue(state:SetSource(1, "craft", "aria", "Aria"))
+    database.characters.aria.incoming = { { itemID = 1, count = 6, from = "thrall", sentAt = 1 } }
+    local asked
+    local crafter = {
+        OfferForItems = function(_, itemID, items)
+            asked = items
+            return { text = "Craft 3", count = 3 }, 3
+        end,
+        Craft = function() end,
+    }
+    local environment = FakeFrames.install({
+        C_Item = {
+            GetItemInfo = function(itemID)
+                return "Thing " .. itemID, nil, 1, 1, 1, "", "", 20, "", "icon"
+            end,
+            RequestLoadItemDataByID = function() end,
+        },
+    })
+    local view = addon.KitCheck.Create({ environment = environment, state = state, crafter = crafter,
+        itemInfo = addon.ItemInfo.Create(environment) })
+    view:Build(environment.CreateFrame("Frame"))
+    test.assertTrue(view:StorageCraftSpec() ~= nil)
+    test.assertEqual(3, asked, "keep 10 less the 1 banked less the 6 in the mail")
+    database.characters.aria.incoming[1].count = 9
+    asked = nil
+    test.assertEqual(nil, view:StorageCraftSpec(), "all in the mail: no craft offered")
+    test.assertEqual(nil, asked)
+end)
+
 local function supplyRowFor(state, itemID)
     local _, row
     for _, row in ipairs(state:Supply(200)) do
