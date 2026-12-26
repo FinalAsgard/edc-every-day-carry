@@ -160,6 +160,9 @@ local function startInterface(database, characterKey, character)
         end,
         library = library,
         characterKey = characterKey,
+        clock = function()
+            return type(environment.time) == "function" and environment.time() or 0
+        end,
         -- Craft (self): the professions and whether recipes can be read, from
         -- the recipe scanner (built below).
         recipeContext = function()
@@ -171,8 +174,9 @@ local function startInterface(database, characterKey, character)
         end,
     })
     local scanner = addon.BagScanner.Create(environment)
-    -- Every rescan (already debounced) and logout also save these bags
-    -- for this character, so the others can see what it has.
+    -- Every rescan (already debounced) saves these bags for this character,
+    -- so the others can see what it has. Not at logout: the container API
+    -- reads empty there and would wipe the snapshot.
     local function recordBags(counts)
         addon.CharacterSnapshot.Record(character.bags, counts, type(environment.time) == "function"
             and environment.time() or 0)
@@ -189,13 +193,6 @@ local function startInterface(database, characterKey, character)
         end
         carry:SetCounts(counts, worn)
     end)
-    if type(environment.CreateFrame) == "function" then
-        local logout = environment.CreateFrame("Frame")
-        logout:SetScript("OnEvent", function()
-            recordBags(scanner:Scan())
-        end)
-        pcall(logout.RegisterEvent, logout, "PLAYER_LOGOUT")
-    end
     addon.itemInfo, addon.carry, addon.bagScanner, addon.library = itemInfo, carry, scanner, library
     -- Places where the Kit check won't open by itself (every character).
     local exclusions = addon.Exclusions.Create(database.exclusions)
@@ -245,6 +242,12 @@ local function startInterface(database, characterKey, character)
     -- Which town window is open: the bank, a merchant, the mailbox or the
     -- Auction House (glow, and opening by itself where there's a job).
     local places = addon.PlaceWatcher.Create(environment)
+    -- With the mailbox open, items arriving in the bags are letters being
+    -- taken: they come off what is in the mail to this character.
+    places:OnChange(function(place)
+        carry:SetMailboxOpen(place == "mailbox")
+        carry:SetBankOpen(place == "bank")
+    end)
     addon.placeWatcher = places
     -- One-click errands at the open window, one stack at a time.
     local errandApi = addon.ErrandRunner.Api(environment, {
@@ -274,6 +277,15 @@ local function startInterface(database, characterKey, character)
             return addon.BankSnapshot.Count(bank, itemID)
         end,
     })
+    -- A sent letter's requested items are in the mail to the requester.
+    addon.mailWatcher = addon.MailWatcher.Create({
+        environment = environment,
+        state = carry,
+        letterItems = function()
+            return errandApi:LetterItems()
+        end,
+    })
+    addon.mailWatcher:Start()
     -- The one credited plan: the Supply view, the glow, Attach and the
     -- craft derivation all count what the open letter already holds.
     carry:SetSupplyCredit(function(rows)
@@ -334,8 +346,8 @@ local function startInterface(database, characterKey, character)
         end
     end
 
-    local function openNewList()
-        newListDialog:Show(window.frame)
+    local function openNewList(onCreated)
+        newListDialog:Show(window.frame, onCreated)
     end
     addon.newListDialog = newListDialog
 
@@ -353,6 +365,12 @@ local function startInterface(database, characterKey, character)
                 state = carry,
                 itemInfo = itemInfo,
                 onNewList = openNewList,
+                onEdit = function(profileId, listId)
+                    window:EditFromKit(profileId, listId)
+                end,
+                onSetStorage = function(itemID)
+                    window:EditStorage(itemID)
+                end,
                 exclusions = exclusions,
                 zone = currentZone,
                 bankHint = bankHint,
@@ -377,15 +395,30 @@ local function startInterface(database, characterKey, character)
             profiles = addon.MissionProfiles.Create({
                 environment = environment,
                 state = carry,
+                itemInfo = itemInfo,
+                onNewList = openNewList,
+                onSetStorage = function(itemID)
+                    window:EditStorage(itemID)
+                end,
+                characterName = getCharacterName,
             }),
             lists = addon.MyLists.Create({
                 environment = environment,
                 state = carry,
                 itemInfo = itemInfo,
                 onNewList = openNewList,
+                onSetStorage = function(itemID)
+                    window:EditStorage(itemID)
+                end,
                 onAddExisting = function()
                     window:ShowPage("library")
                 end,
+            }),
+            storage = addon.StorageEditor.Create({
+                environment = environment,
+                state = carry,
+                itemInfo = itemInfo,
+                characterName = getCharacterName,
             }),
             library = addon.LibraryBrowser.Create({
                 environment = environment,
@@ -413,6 +446,9 @@ local function startInterface(database, characterKey, character)
         state = carry,
         scanner = scanner,
         places = places,
+        bankContainers = function()
+            return addon.bankWatcher ~= nil and addon.bankWatcher:Containers() or {}
+        end,
         active = function()
             if addon.launcher ~= nil then
                 return addon.launcher:IsPresent()

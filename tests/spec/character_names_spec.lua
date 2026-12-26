@@ -49,7 +49,7 @@ test.test("Forever: a second value that's the realm, or missing, gives no full n
 end)
 
 local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
-    "Core/Persistence.lua", "Core/Library.lua")
+    "Core/StorageList.lua", "Core/SupplyRequests.lua", "Core/Persistence.lua", "Core/Library.lua")
 
 test.test("logging in saves the full name and keeps it when the client can't say", function()
     local saved = { database = nil }
@@ -111,8 +111,11 @@ test.test("rekeying moves the record and every Craft and Mail choice naming it, 
     addon.CharacterRoutes.SetAction(brin, 2, "mail", "aria", "Aria")
     addon.CharacterRoutes.SetAction(brin, 4, "mail", "brin", "Brin")
     addon.CharacterRoutes.SetSource(aria, 3, "craft", "aria", "Aria")
+    brin.requests = { aria = { [1] = { count = 4, kind = "craft", storage = 0, at = 5 } } }
 
     test.assertTrue(store:RekeyCharacter("aria", "aria box"))
+    test.assertEqual(4, brin.requests["aria box"][1].count, "requests follow the supplier's new key")
+    test.assertEqual(nil, brin.requests.aria)
     test.assertEqual(aria, data.characters["aria box"])
     test.assertEqual(nil, data.characters.aria)
     test.assertEqual("aria box", brin.sources[1].character)

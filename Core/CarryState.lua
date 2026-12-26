@@ -42,6 +42,8 @@ end
 --   recipeContext function() -> professions, available: the character's
 --                 professions ({ { key, name } }, nil when they can't be read)
 --                 and whether this client can read recipes (optional)
+--   clock         function() -> the time in seconds, stamped on the requests
+--                 this character saves (optional: without it none are saved)
 --   supplyCredit  function(rows) -> the Supply rows with the open letter's
 --                 items credited (Errands:CreditLetter; optional, also
 --                 SetSupplyCredit)
@@ -55,6 +57,7 @@ function CarryState.Create(options)
         characterKey = options.characterKey,
         recipeContext = options.recipeContext,
         supplyCredit = options.supplyCredit,
+        clock = options.clock,
         counts = {},
         listeners = {},
         editors = {},
@@ -73,6 +76,7 @@ function State:OnChange(listener)
 end
 
 function State:Changed()
+    self:SaveRequests()
     local index
     for index = 1, #self.listeners do
         self.listeners[index](self)
@@ -83,13 +87,67 @@ end
 -- part alone (optional: for Supply, which mails from the bags only). An
 -- unlocked ignore whose item is now carried ends.
 function State:SetCounts(counts, worn)
+    local before = self.counts
     self.counts = counts or {}
+    self:TakeFromMailbox(before)
     self.worn = worn or {}
+    self.countsSeen = true
     local record = self:Character()
     if record ~= nil then
         Ignores.OnCarriedCounts(record, self.counts)
     end
     self:Changed()
+end
+
+-- How long after the mailbox closes a rise in the bags still counts as
+-- taken from a letter: the bag scan is throttled, so the last pickup can be
+-- counted just after the mailbox shuts.
+CarryState.MAILBOX_GRACE_SECONDS = 1
+
+-- Whether the mailbox is open (PlaceWatcher): a rise in an item's bag count
+-- then is the player taking it from a letter.
+function State:SetMailboxOpen(open)
+    if self.mailboxOpen and open ~= true then
+        self.mailboxClosedAt = self.clock ~= nil and self.clock() or nil
+    end
+    self.mailboxOpen = open == true
+end
+
+-- Whether the bank is open (PlaceWatcher). Closing it saves the requests
+-- again, so the live-need trim (ClearIncoming) catches up on coherent
+-- bag and bank counts.
+function State:SetBankOpen(open)
+    local closing = self.bankOpen and open ~= true
+    self.bankOpen = open == true
+    if closing then
+        self:SaveRequests()
+    end
+end
+
+-- Whether a rise in the bags now is taken from a letter: the mailbox is
+-- open, or closed within MAILBOX_GRACE_SECONDS.
+function State:AtMailbox()
+    if self.mailboxOpen then
+        return true
+    end
+    return self.mailboxClosedAt ~= nil and self.clock ~= nil
+        and self.clock() - self.mailboxClosedAt <= CarryState.MAILBOX_GRACE_SECONDS
+end
+
+-- At the mailbox (AtMailbox), a rise in an item's bag count from `before`
+-- is taken off what is in the mail to this character, oldest first.
+function State:TakeFromMailbox(before)
+    local record = self:Character()
+    if not self:AtMailbox() or record == nil or type(record.incoming) ~= "table" or #record.incoming == 0 then
+        return
+    end
+    local itemID, count
+    for itemID, count in pairs(self.counts) do
+        local rise = count - ((before or {})[itemID] or 0)
+        if rise > 0 then
+            addon.SupplyRequests.Take(record.incoming, itemID, rise)
+        end
+    end
 end
 
 function State:SourceOptions()
@@ -154,8 +212,11 @@ function State:Derive(requirements, supply, supplySent)
         supplyEligible = function(itemID)
             return self:CraftsForAlts(itemID)
         end,
+        -- What is in the mail is not crafted again (nor its reagents
+        -- gathered), but it is not carried: the Kit stays short until pickup.
         stock = function(itemID)
-            return self:OwnStock(itemID)
+            local mail = self:MailFor(itemID)
+            return self:OwnStock(itemID) + (mail ~= nil and mail.count or 0)
         end,
         carried = function(itemID)
             return self.counts[itemID] or 0
@@ -217,15 +278,92 @@ function State:Crafts()
     return derivation.crafts
 end
 
+-- What is in the mail to this character for itemID, with who sent it by
+-- name: { count, from = { names } }, or nil when nothing is.
+function State:MailFor(itemID)
+    local record = self:Character()
+    if record == nil or type(record.incoming) ~= "table" or #record.incoming == 0 then
+        return nil
+    end
+    local now = self.clock ~= nil and self.clock() or nil
+    local mail = addon.SupplyRequests.Mail(record.incoming, itemID, now)
+    if mail == nil then
+        return nil
+    end
+    local _, names = self:RouteCharacters()
+    local from = {}
+    local at
+    for at = 1, #mail.from do
+        table.insert(from, names[mail.from[at]] or mail.from[at])
+    end
+    return { count = mail.count, from = from }
+end
+
+-- Marks each Still need item with what is in the mail to this character for
+-- it: `inMail` = { count, from = { names } }. In the mail is not carried (the
+-- Kit stays short), but the errands leave out the part it covers.
+function State:AnnotateMail(summary)
+    local index
+    for index = 1, #summary.stillNeed do
+        local item = summary.stillNeed[index]
+        item.inMail = self:MailFor(item.itemID)
+    end
+end
+
 function State:Summary()
     local requirements, names, derivation = self:Derivation()
-    return CarrySummary.Build({
-        requirements = addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf),
+    local applied = addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf)
+    local summary = CarrySummary.Build({
+        requirements = applied,
         carried = self.counts,
         nameOf = self.nameOf,
         activeLists = names,
         crafts = derivation.crafts,
     })
+    self:AnnotateMail(summary)
+    -- The bags' surplus tops up the bank to its keep amounts first.
+    if addon.StorageList == nil or addon.BankSnapshot == nil then
+        return summary
+    end
+    local function bankCount(itemID)
+        return self:BankCount(itemID)
+    end
+    local function bagStock(itemID)
+        return math.max(0, (self.counts[itemID] or 0) - ((self.worn or {})[itemID] or 0))
+    end
+    local overage, draws = addon.StorageList.Overage(summary, self:Storage(), bankCount, self.nameOf,
+        function(itemID)
+            if applied[itemID] == nil then
+                return nil
+            end
+            return self.counts[itemID] or 0, applied[itemID].max
+        end)
+    -- A Bank disposition leaves the overage where it is (its stacks still
+    -- show red): only a disposition that sends it elsewhere takes it out.
+    local sent = {}
+    local at
+    for at = 1, #overage do
+        if self:Routes(overage[at].itemID).action ~= "bank" then
+            table.insert(sent, overage[at])
+        end
+    end
+    overage = sent
+    summary.overage, summary.bankDraws = overage, draws
+    summary = addon.StorageList.Split(summary, self:Storage(), bankCount, {
+        tracked = function(itemID)
+            return applied[itemID] ~= nil
+        end,
+        have = bagStock,
+        -- A stored item's bag stock above its carry minimum may all go to
+        -- the bank, extras allowed or not.
+        spare = function(itemID)
+            local above = (self.counts[itemID] or 0) - (applied[itemID].min or 0)
+            return math.max(0, math.min(bagStock(itemID), above))
+        end,
+        nameOf = self.nameOf,
+    })
+    summary.allSet = summary.allSet and #overage == 0
+    return summary
 end
 
 -- The character list's editor (EditableList). The base list's own edits
@@ -564,6 +702,25 @@ function State:SharedWith(id)
     return self.library:UsedBy(id, self.characterKey)
 end
 
+-- The names of this character's other Mission Profiles (not Custom) that
+-- tick list `id`, leaving out profile `exceptId`.
+function State:AlsoIn(id, exceptId)
+    local character = self:Character()
+    if character == nil then
+        return {}
+    end
+    local names = {}
+    local list = Profiles.List(character)
+    local index
+    for index = 1, #list do
+        if list[index].id ~= Profiles.CUSTOM_ID and list[index].id ~= exceptId
+            and Profiles.IsChecked(character, list[index].id, id) then
+            table.insert(names, list[index].name)
+        end
+    end
+    return names
+end
+
 -- Whether other characters use list `id` too.
 function State:IsShared(id)
     return #self:SharedWith(id) > 0
@@ -655,6 +812,67 @@ function State:MailName(key)
     return self.library ~= nil and self.library:MailName(key) or nil
 end
 
+-- This character's storage list: the items to keep in the bank, with amounts
+-- (see StorageList). Edits save at once and tell the views.
+function State:Storage()
+    local character = self:Character()
+    if character == nil then
+        return {}
+    end
+    if type(character.storage) ~= "table" then
+        character.storage = {}
+    end
+    return character.storage
+end
+
+-- { itemID, keep } by item name.
+function State:StorageEntries()
+    return addon.StorageList.Entries(self:Storage(), self.nameOf)
+end
+
+function State:AddStorage(itemID)
+    if self:Character() == nil then
+        return nil, "no library"
+    end
+    local ok, reason = addon.StorageList.Add(self:Storage(), itemID)
+    if ok then
+        self:Changed()
+    end
+    return ok, reason
+end
+
+function State:SetStorageKeep(itemID, value)
+    if self:Character() == nil then
+        return nil, "no library"
+    end
+    local keep, reason = addon.StorageList.SetKeep(self:Storage(), itemID, value)
+    if keep ~= nil then
+        self:Changed()
+    end
+    return keep, reason
+end
+
+function State:RemoveStorage(itemID)
+    if self:Character() == nil then
+        return nil, "no library"
+    end
+    local ok, reason = addon.StorageList.Remove(self:Storage(), itemID)
+    if ok then
+        self:Changed()
+    end
+    return ok, reason
+end
+
+-- The count in this character's bank as last seen, or nil when the bank has
+-- never been seen.
+function State:BankCount(itemID)
+    local character = self:Character()
+    if character == nil or addon.BankSnapshot == nil then
+        return nil
+    end
+    return addon.BankSnapshot.Count(character.bank, itemID)
+end
+
 -- The editor (EditableList) for a list by its source id: Universal, the
 -- character list, or a linked library list. Nil for anything else.
 function State:EditorFor(listId)
@@ -740,16 +958,118 @@ function State:Jobs(bankCount)
             recipient = routes.action == "mail" and routes.actionCharacter or nil,
             recipientName = routes.action == "mail" and routes.actionName or nil })
     end
+    -- What tops up the bank is stashed, whatever the item's disposition.
+    for index = 1, #(summary.storing or {}) do
+        local item = summary.storing[index]
+        local merged = false
+        local at
+        for at = 1, #jobs.leaveBehind do
+            if jobs.leaveBehind[at].itemID == item.itemID and jobs.leaveBehind[at].action == "bank" then
+                jobs.leaveBehind[at].extra = jobs.leaveBehind[at].extra + item.extra
+                merged = true
+            end
+        end
+        if not merged then
+            table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra, action = "bank" })
+        end
+    end
+    -- What the bank holds over its keep amount is taken out, then goes by
+    -- the item's disposition like any extra.
+    for index = 1, #(summary.overage or {}) do
+        local item = summary.overage[index]
+        table.insert(jobs.stillNeed, { itemID = item.itemID, shortfall = item.extra, inBank = item.extra,
+            overage = true })
+    end
     for index = 1, #summary.stillNeed do
         local item = summary.stillNeed[index]
         table.insert(jobs.stillNeed, {
             itemID = item.itemID,
-            shortfall = item.need - (item.have or 0),
+            shortfall = math.max(0, item.need - (item.have or 0) - (item.inMail ~= nil and item.inMail.count or 0)),
             source = self:Routes(item.itemID).source,
             inBank = bankCount ~= nil and bankCount(item.itemID) or 0,
         })
     end
+    -- Storage shortfalls are bought for the bank by their own errand.
+    jobs.storage = {}
+    local needs = self:StorageNeeds()
+    for index = 1, #needs do
+        local mailed = needs[index].inMail ~= nil and needs[index].inMail.count or 0
+        table.insert(jobs.storage, { itemID = needs[index].itemID,
+            shortfall = math.max(0, needs[index].need - mailed), source = self:Routes(needs[index].itemID).source, inBank = 0 })
+    end
     return jobs
+end
+
+-- The storage shortfalls with how each is sourced (StorageList.Needs), as
+-- { itemID, name, need, line, inMail } where line is the source text
+-- ("Source: Vendor") and inMail ({ count, from }, or nil) the part of what
+-- is in the mail beyond the Kit's shortfall. Empty until this character's
+-- bank has been seen. gross: the Kit's bank draw leaves its mail out, as a
+-- request does (the supplier takes off what it sent).
+function State:StorageNeeds(gross)
+    if addon.StorageList == nil or addon.BankSnapshot == nil then
+        return {}
+    end
+    local summary = self:Summary()
+    local needs = addon.StorageList.Needs(summary, self:Storage(), function(itemID)
+        return self:BankCount(itemID)
+    end, self.nameOf, gross)
+    -- What is in the mail covers the Kit's shortfall first; the rest is on
+    -- its way to the bank.
+    local kit = {}
+    local index
+    for index = 1, #summary.stillNeed do
+        local item = summary.stillNeed[index]
+        kit[item.itemID] = (kit[item.itemID] or 0) + math.max(0, item.need - (item.have or 0))
+    end
+    for index = 1, #needs do
+        local need = needs[index]
+        need.line = addon.RowRoutes.Tag(self:Routes(need.itemID)) or "No source set"
+        local mail = self:MailFor(need.itemID)
+        if mail ~= nil and mail.count > (kit[need.itemID] or 0) then
+            need.inMail = { count = mail.count - (kit[need.itemID] or 0), from = mail.from }
+        end
+    end
+    return needs
+end
+
+-- The Kit check's For Storage section: the storage shortfalls (kind "need",
+-- StorageNeeds) and what the bank holds over its keep amount that a
+-- disposition sends elsewhere (kind "take", summary.overage), by name.
+-- Rows: { kind, itemID, name, need (need), keep, bank, spare, line (need),
+-- inMail (need: the part of what is in the mail on its way to the bank),
+-- extra (take) }.
+function State:ForStorage()
+    local rows = {}
+    local needs = self:StorageNeeds()
+    local index
+    for index = 1, #needs do
+        local need = needs[index]
+        table.insert(rows, { kind = "need", itemID = need.itemID, name = need.name, need = need.need,
+            keep = need.keep, bank = need.bank, spare = need.spare, line = need.line, inMail = need.inMail })
+    end
+    local overage = self:Summary().overage or {}
+    for index = 1, #overage do
+        table.insert(rows, { kind = "take", itemID = overage[index].itemID, name = overage[index].name,
+            extra = overage[index].extra })
+    end
+    table.sort(rows, function(a, b)
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.kind < b.kind
+    end)
+    return rows
+end
+
+-- Whether stored items are waiting on a first look at the bank: the storage
+-- list has items and the bank has never been seen.
+function State:StorageUnseen()
+    if addon.BankSnapshot == nil or next(self:Storage()) == nil then
+        return false
+    end
+    local character = self:Character()
+    return character == nil or not addon.BankSnapshot.Seen(character.bank)
 end
 
 -- The reagents (DerivedNeeds.Reagents, recipe ignores left out) for
@@ -765,9 +1085,87 @@ function State:SupplyReagents(itemID, count)
     end)
 end
 
--- Supply (SupplyPlan): what this character crafts that the other saved
--- characters need, from their last saved lists, profiles, ignores, bags
--- and banks. Empty without a library. A row to craft carries
+-- What this character asks the other characters for (SupplyRequests.Build),
+-- from its own live needs, bags and bank: the Kit check's needs (its own
+-- derived reagents included, not what it crafts for others) and its storage
+-- needs, whose source is Craft on or From another character. requirements
+-- and storageNeeds (optional) are OwnRequirements and StorageNeeds(true)
+-- already worked out: gross of the mail, which the supplier takes off once.
+function State:BuildRequests(now, previous, requirements, storageNeeds)
+    return addon.SupplyRequests.Build({
+        requirements = requirements or self:OwnRequirements(),
+        stock = function(itemID)
+            return self:OwnStock(itemID)
+        end,
+        routes = function(itemID)
+            return self:Routes(itemID)
+        end,
+        storageNeeds = storageNeeds or self:StorageNeeds(true),
+        previous = previous,
+        now = now,
+        otherMail = function(itemID, supplier)
+            local record = self:Character()
+            local incoming = record ~= nil and record.incoming or nil
+            return addon.SupplyRequests.InTransit(incoming, itemID, nil, now)
+                - addon.SupplyRequests.InTransit(incoming, itemID, supplier, now)
+        end,
+    })
+end
+
+-- Drops what is no longer in the mail to this character: past its 30 days
+-- (SupplyRequests.Expire), and whatever is beyond what it still lacks,
+-- whether or not the pickup was seen: each item's total in the mail is
+-- trimmed down to its live need, the excess off the oldest letters first
+-- (SupplyRequests.Trim). A need is the Kit check's shortfall in the bags
+-- plus a storage need. requirements and needs (optional) are
+-- OwnRequirements and StorageNeeds already worked out. While the bank is
+-- open only the expiry runs: the bag and bank counts update separately
+-- there, so a moment's double count could trim mail that is still owed;
+-- the trim runs again when the bank closes.
+function State:ClearIncoming(record, requirements, needs)
+    if type(record.incoming) ~= "table" or #record.incoming == 0 then
+        return
+    end
+    addon.SupplyRequests.Expire(record.incoming, self.clock())
+    if self.bankOpen then
+        return
+    end
+    requirements = requirements or self:OwnRequirements()
+    local storage = {}
+    needs = needs or self:StorageNeeds()
+    local index
+    for index = 1, #needs do
+        storage[needs[index].itemID] = needs[index].need
+    end
+    addon.SupplyRequests.Trim(record.incoming, function(itemID)
+        local min = requirements[itemID] ~= nil and requirements[itemID].min or 0
+        return math.max(0, min - (self.counts[itemID] or 0)) + (storage[itemID] or 0)
+    end)
+end
+
+-- Saves this character's requests in its record when the asks changed (an
+-- unchanged ask keeps its time). Only the logged-in character ever writes
+-- its own requests, and only once its bags have been counted (before that
+-- every need would read short) and it knows the time.
+function State:SaveRequests()
+    local record = self:Character()
+    if record == nil or self.clock == nil or self.savingRequests or not self.countsSeen then
+        return
+    end
+    self.savingRequests = true
+    -- Worked out once for both. The trim counts the mail against the live
+    -- need; a request leaves it out, for the supplier takes off its own.
+    local requirements = self:OwnRequirements()
+    self:ClearIncoming(record, requirements, self:StorageNeeds())
+    local built = self:BuildRequests(self.clock(), record.requests, requirements, self:StorageNeeds(true))
+    self.savingRequests = nil
+    if not addon.SupplyRequests.Same(record.requests, built) then
+        record.requests = built
+    end
+end
+
+-- Supply (SupplyPlan): what the other characters asked this one for (their
+-- saved requests). Empty without a library. A row to craft carries
 -- `craftsForAlts` (CraftsForAlts: whether this character's own source lets
 -- it craft the item for them), and when it does, its recipe status and
 -- reagents.
@@ -793,35 +1191,6 @@ function State:Supply(now)
     return rows
 end
 
--- Another character's requirements as its own Kit check sees them: its
--- lists' requirements with its own Craft (self) reagents added
--- (DerivedNeeds.Build and Apply), from its saved sources, recipe cache,
--- recipe ignores and bag and bank snapshots. Only its own kit derives (not
--- what it crafts for others); a reagent it crafts itself derives its own
--- reagents in turn. With no recipe cache nothing derives.
-local function altRequirements(key, record, requirements, names, nameOf)
-    local derivation = addon.DerivedNeeds.Build({
-        requirements = requirements,
-        isCraftSelf = function(itemID)
-            return addon.CharacterRoutes.Resolve(record, itemID, key, names).source == "craft"
-        end,
-        stock = function(itemID)
-            local bank, bags = addon.CharacterSnapshot.Stock(record, itemID)
-            return bank + bags
-        end,
-        carried = function(itemID)
-            return addon.CharacterSnapshot.Count(record.bags, itemID)
-        end,
-        recipe = function(itemID)
-            return addon.RecipeBook.Lookup(record.recipes, itemID)
-        end,
-        ignored = function(itemID)
-            return Ignores.IsIgnored(record, Ignores.RECIPES, itemID)
-        end,
-    })
-    return addon.DerivedNeeds.Apply(requirements, derivation.derived, nameOf)
-end
-
 -- Sets the letter credit (CarryState.Create's supplyCredit).
 function State:SetSupplyCredit(credit)
     self.supplyCredit = credit
@@ -838,11 +1207,11 @@ function State:CreditSupply(rows)
     return self.supplyCredit(rows) or rows
 end
 
--- The plain Supply rows (SupplyPlan.Build), measured against this
--- character's own kit without the alts' crafts. Each alt's requirements
--- include its own derived reagents, so a reagent it gets From (or Craft on)
--- this character is supplied like any list item. `requirements` (optional):
--- the lists' requirements, when the caller has them.
+-- The plain Supply rows (SupplyPlan.Build): the requests the other
+-- characters saved for this one (their derived reagents and storage needs
+-- are already in them), measured against this character's own kit without
+-- the alts' crafts. `requirements` (optional): the lists' requirements,
+-- when the caller has them.
 function State:SupplyRows(now, requirements)
     if self.library == nil or self.characterKey == nil then
         return {}
@@ -861,22 +1230,20 @@ function State:SupplyRows(now, requirements)
         own = self:OwnRequirements()
     end
     local record = self:Character()
-    local _, names = self:RouteCharacters()
     return addon.SupplyPlan.Build({
         currentKey = self.characterKey,
-        characters = characters,
-        requirementsFor = function(key, altRecord)
-            return altRequirements(key, altRecord, (ActiveRequirements.Build({
-                universal = self.universal,
-                character = altRecord.characterList or {},
-                characterName = altRecord.displayName,
-                library = self.library,
-                characterKey = key,
-                record = altRecord,
-            })), names, self.nameOf)
+        requests = addon.SupplyRequests.AddressedTo(characters, self.characterKey),
+        inTransit = function(key, itemID)
+            local requester = self.library:Character(key)
+            return addon.SupplyRequests.InTransit(requester ~= nil and requester.incoming or nil, itemID,
+                self.characterKey, self.clock ~= nil and self.clock() or nil)
         end,
         ownNeed = function(itemID)
             return own[itemID] ~= nil and own[itemID].min or 0
+        end,
+        -- Held back whether or not the bank has been seen.
+        ownStorage = function(itemID)
+            return self:Storage()[itemID] or 0
         end,
         ownStock = function(itemID)
             local bank = record ~= nil and addon.BankSnapshot.Count(record.bank, itemID) or 0
@@ -888,11 +1255,71 @@ function State:SupplyRows(now, requirements)
     })
 end
 
--- The items whose extras pulse at `place` (PlaceJobs.PulseItems).
+-- A letter to character `key` was sent carrying `sends` (itemID -> count):
+-- what they asked this character for, up to their open request, is now in
+-- the mail to them (SupplyRequests.Record), and Supply stops asking for it.
+-- Returns itemID -> count recorded, or nil and why.
+function State:RecordSent(key, sends)
+    if self.library == nil or self.characterKey == nil or key == self.characterKey then
+        return nil, "no recipient"
+    end
+    local requester = self.library:Character(key)
+    if requester == nil or self.clock == nil then
+        return nil, "unknown character"
+    end
+    if type(requester.incoming) ~= "table" then
+        requester.incoming = {}
+    end
+    local asked = type(requester.requests) == "table" and requester.requests[self.characterKey] or nil
+    local recorded = addon.SupplyRequests.Record(requester.incoming, asked, sends, self.characterKey, self.clock())
+    if next(recorded) ~= nil then
+        self:Changed()
+    end
+    return recorded
+end
+
+-- The mailbox opened and its inbox was read: inboxCounts = { [supplierKey]
+-- = { [itemID] = count } } for each known sender with a letter there. What
+-- is in the mail to this character comes down to what those letters hold
+-- (SupplyRequests.Reconcile), past the mail delay or once the sender's
+-- letter is in. Returns how many items came off.
+function State:ReconcileInbox(inboxCounts)
+    local record = self:Character()
+    if record == nil or self.clock == nil or type(record.incoming) ~= "table" or #record.incoming == 0 then
+        return 0
+    end
+    local taken = addon.SupplyRequests.Reconcile(record.incoming, inboxCounts, self.clock(),
+        addon.SupplyRequests.MAIL_DELAY_SECONDS)
+    if taken > 0 then
+        self:Changed()
+    end
+    return taken
+end
+
+-- The items whose extras pulse at `place` (PlaceJobs.PulseItems): itemID ->
+-- true for the red stacks, or "stored" when any of its stacks may go (what
+-- tops up the bank pulses there whatever its disposition, and a stored item
+-- on no carry list pulses where its excess goes).
 function State:PulseItems(place)
-    return addon.PlaceJobs.PulseItems(place, self:Requirements(), function(itemID)
+    local function actionOf(itemID)
         return self:Routes(itemID).action
-    end)
+    end
+    local requirements = self:Requirements()
+    local items = addon.PlaceJobs.PulseItems(place, requirements, actionOf)
+    local summary = self:Summary()
+    local index
+    if place == "bank" then
+        for index = 1, #(summary.storing or {}) do
+            items[summary.storing[index].itemID] = "stored"
+        end
+    end
+    for index = 1, #summary.leaveBehind do
+        local itemID = summary.leaveBehind[index].itemID
+        if requirements[itemID] == nil and addon.PlaceJobs.Pulses(place, actionOf(itemID)) then
+            items[itemID] = "stored"
+        end
+    end
+    return items
 end
 
 -- The items Supply handles at `place` (PlaceJobs.SupplyItems): withdrawals

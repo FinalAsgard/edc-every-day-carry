@@ -58,6 +58,7 @@ function MyLists.Create(options)
         environment = options.environment,
         state = options.state,
         itemInfo = options.itemInfo,
+        onSetStorage = options.onSetStorage,
         target = function()
             return view:EditingList()
         end,

@@ -17,15 +17,25 @@ local Errands = {
     -- Jobs that take items out of the bags (each move gets a floor).
     OUTGOING = { stash = true, sell = true, attach = true },
     -- Where each job's stacks go.
-    DESTINATIONS = { stash = "bank", take = "bags", sell = "sell", buy = "bags", attach = "mail" },
+    DESTINATIONS = { stash = "bank", take = "bags", sell = "sell", buy = "bags", buyStorage = "bags", attach = "mail" },
     -- The jobs at each place, in button order (the mailbox has one
     -- "attach" button per recipient, by name).
-    ORDER = { bank = { "stash", "take" }, merchant = { "sell", "buy" }, mailbox = {} },
+    ORDER = { bank = { "stash", "take" }, merchant = { "sell", "buy", "buyStorage" }, mailbox = {} },
 }
 addon.Errands = Errands
 
 local Controller = {}
 Controller.__index = Controller
+
+-- The Buy button's text: "Buy 8 · 2g 40s", and for storage "Buy 8 for
+-- storage · 2g 40s", with " · 3 left" when money didn't cover everything.
+function Errands.BuyText(job, buy)
+    local label = ErrandPlan.BuyLabel(buy)
+    if job == "buyStorage" then
+        label = string.gsub(label, "^Buy (%d+)", "Buy %1 for storage", 1)
+    end
+    return label
+end
 
 -- options: settings, state (CarryState), places (PlaceWatcher), runner
 -- (ErrandRunner), api (ErrandRunner.Api or a fake), bankCount (function
@@ -39,6 +49,7 @@ function Errands.Create(options)
         runner = options.runner,
         api = options.api,
         listeners = {},
+        quotes = {},
     }, Controller)
     local function changed()
         controller:Changed()
@@ -112,7 +123,7 @@ function Controller:Plan(first)
         -- Likewise a shortfall: the bags may already hold what it lacks.
         if settled(item.itemID) then
             table.insert(shortfalls, { itemID = item.itemID, shortfall = item.shortfall, source = item.source,
-                inBank = item.inBank })
+                inBank = item.inBank, overage = item.overage })
         end
     end
     if place == "mailbox" then
@@ -145,16 +156,36 @@ function Controller:Plan(first)
         })
     end
     if place == "merchant" then
-        return ErrandPlan.Merchant({
+        local goods, money = self.api:Goods(), self.api:Money()
+        local merchant = ErrandPlan.Merchant({
             extras = extras,
             shortfalls = shortfalls,
             bagSlots = bagSlots,
             sellPrice = function(itemID)
                 return self.api:SellPrice(itemID)
             end,
-            goods = self.api:Goods(),
-            money = self.api:Money(),
+            goods = goods,
+            money = money,
         })
+        -- What the bank is short of is bought by its own button, from the
+        -- money the Kit's buy leaves.
+        local storage = {}
+        for index = 1, #(jobs.storage or {}) do
+            local item = jobs.storage[index]
+            -- The same settled-count check: the bags may already hold it.
+            if settled(item.itemID) then
+                table.insert(storage, { itemID = item.itemID, shortfall = item.shortfall, source = item.source,
+                    inBank = 0 })
+            end
+        end
+        merchant.buyStorage = ErrandPlan.Merchant({
+            extras = {},
+            shortfalls = storage,
+            bagSlots = bagSlots,
+            goods = goods,
+            money = math.max(0, (money or 0) - merchant.buy.cost),
+        }).buy
+        return merchant
     end
     local withdrawals
     if place == "bank" and self.state.Supply ~= nil then
@@ -170,6 +201,26 @@ function Controller:Plan(first)
             end
         end
         withdrawals = addon.SupplyPlan.Withdrawals(available)
+        -- The overage take and the Supply withdrawal draw on the same stock
+        -- over the keep amount: what the alts' letters take comes off the
+        -- overage, so each unit is taken once and the keep amount stays.
+        local withdrawn = {}
+        for _, withdrawal in ipairs(withdrawals) do
+            withdrawn[withdrawal.itemID] = (withdrawn[withdrawal.itemID] or 0) + withdrawal.count
+        end
+        local takes = {}
+        for _, item in ipairs(shortfalls) do
+            if item.overage and withdrawn[item.itemID] ~= nil then
+                local left = item.shortfall - withdrawn[item.itemID]
+                if left > 0 then
+                    item.shortfall, item.inBank = left, math.min(item.inBank or left, left)
+                    table.insert(takes, item)
+                end
+            else
+                table.insert(takes, item)
+            end
+        end
+        shortfalls = takes
         -- Stock already in the bags for the Supply letters isn't a Stash extra.
         local held = {}
         for _, row in ipairs(supply) do
@@ -359,18 +410,18 @@ function Controller:Buttons()
         if run ~= nil and run.job == job and run.status == "running" then
             label = ErrandPlan.Progress(job, run.done, run.total)
         elseif plan[job].count > 0 then
-            if job == "buy" then
+            if job == "buy" or job == "buyStorage" then
                 -- What a click on this button may spend (Start checks it).
-                self.quote = ErrandPlan.BuyLabel(plan[job])
+                self.quotes[job] = Errands.BuyText(job, plan[job])
             end
             if run ~= nil and run.job == job and run.status == "full" then
                 label = ErrandPlan.Full(job, plan[job].count)
-                if job == "buy" then
+                if job == "buy" or job == "buyStorage" then
                     -- The click spends: show what.
-                    label = label .. " · " .. self.quote
+                    label = label .. " · " .. self.quotes[job]
                 end
-            elseif job == "buy" then
-                label = self.quote
+            elseif job == "buy" or job == "buyStorage" then
+                label = self.quotes[job]
             else
                 label = ErrandPlan.Label(job, plan[job].count)
             end
@@ -379,7 +430,8 @@ function Controller:Buttons()
             table.insert(buttons, {
                 job = job,
                 label = label,
-                primary = #buttons == 0,
+                primary = #buttons == 0 and job ~= "buyStorage",
+                section = job == "buyStorage" and "storage" or nil,
                 onClick = function()
                     self:Start(job)
                 end,
@@ -485,7 +537,7 @@ function Controller:Start(job)
     if plan == nil or plan[job] == nil or plan[job].count == 0 then
         return false
     end
-    if job == "buy" and ErrandPlan.BuyLabel(plan[job]) ~= self.quote then
+    if (job == "buy" or job == "buyStorage") and Errands.BuyText(job, plan[job]) ~= self.quotes[job] then
         -- The money or the offer changed since the button was drawn: show
         -- the new quote, and spend only on a click that saw it.
         self.runner:Changed()

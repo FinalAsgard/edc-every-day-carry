@@ -1,6 +1,7 @@
 local test = require("tests.test_helper")
+local Support = require("tests.requests_support")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/StorageList.lua", "Core/SupplyRequests.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
     "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua", "Core/SupplyPlan.lua", "Core/SupplyGroups.lua", "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua",
     "Core/TooltipLine.lua", "Core/PlaceJobs.lua")
 
@@ -309,4 +310,192 @@ test.test("two characters sharing a list dispose of and source the same item dif
     test.assertEqual("bank", thrallJobs.leaveBehind[1].action)
     test.assertEqual("vendor", ariaJobs.stillNeed[1].source)
     test.assertEqual("craft", thrallJobs.stillNeed[1].source, "Craft (self) on Thrall")
+end)
+
+test.test("keep in bank first: surplus tops up the bank, mail and sell see only the rest, the stash gets the top-up", function()
+    local database, aria = sharedWorld()
+    aria:SetAction(2589, "vendor")
+    aria:AddStorage(2589)
+    aria:SetStorageKeep(2589, 3)
+
+    -- Bank never seen: no storage effects.
+    local jobs = aria:Jobs()
+    test.assertEqual(4, jobs.leaveBehind[1].extra)
+    test.assertEqual("vendor", jobs.leaveBehind[1].action)
+
+    database.characters.aria.bank = { seenAt = 1, counts = { [2589] = 1 } }
+    jobs = aria:Jobs()
+    test.assertEqual(2, #jobs.leaveBehind)
+    test.assertEqual(2, jobs.leaveBehind[1].extra, "4 spare - 2 the bank still wants")
+    test.assertEqual("vendor", jobs.leaveBehind[1].action)
+    test.assertEqual(2, jobs.leaveBehind[2].extra)
+    test.assertEqual("bank", jobs.leaveBehind[2].action)
+    test.assertEqual(2, aria:Summary().storing[1].extra, "Summary lists what goes to the bank")
+
+    aria:SetAction(2589, "mail", "thrall", "Thrall")
+    test.assertEqual(2, aria:MailPromised()[2589], "mail promises only the rest")
+
+    database.characters.aria.bank = { seenAt = 1, counts = { [2589] = 9 } }
+    test.assertEqual(4, aria:Jobs().leaveBehind[1].extra, "a full bank splits nothing")
+end)
+
+test.test("a stored item on no list is stashed up to keep and its excess gets the disposition", function()
+    local database, aria = sharedWorld()
+    aria:SetCounts({ [7777] = 9 })
+    aria:AddStorage(7777)
+    aria:SetStorageKeep(7777, 5)
+    aria:SetAction(7777, "vendor")
+    database.characters.aria.bank = { seenAt = 1, counts = { [7777] = 2 } }
+    local jobs = aria:Jobs()
+    local stash, sell
+    for _, job in ipairs(jobs.leaveBehind) do
+        if job.itemID == 7777 and job.action == "bank" then
+            stash = job.extra
+        elseif job.itemID == 7777 and job.action == "vendor" then
+            sell = job.extra
+        end
+    end
+    test.assertEqual(3, stash, "5 kept - 2 banked")
+    test.assertEqual(6, sell, "9 carried - 3 stashed")
+end)
+
+test.test("bank overage is taken out as an errand and the Kit check says so", function()
+    local database, aria = sharedWorld()
+    aria:AddStorage(9001)
+    aria:SetStorageKeep(9001, 10)
+    aria:SetAction(9001, "vendor")
+    test.assertEqual(0, #aria:Summary().overage, "bank never seen")
+    database.characters.aria.bank = { seenAt = 1, counts = { [9001] = 25 } }
+    test.assertEqual(15, aria:Summary().overage[1].extra)
+    local take
+    for _, job in ipairs(aria:Jobs().stillNeed) do
+        if job.itemID == 9001 then
+            take = job
+        end
+    end
+    test.assertEqual(15, take.shortfall)
+    test.assertEqual(15, take.inBank)
+end)
+
+test.test("bank overage with a Bank disposition (default or explicit) stays in the bank: no Take, no overage row", function()
+    local database, aria = sharedWorld()
+    aria:AddStorage(9002)
+    aria:SetStorageKeep(9002, 10)
+    database.characters.aria.bank = { seenAt = 1, counts = { [9002] = 25 } }
+    local function takes()
+        for _, job in ipairs(aria:Jobs().stillNeed) do
+            if job.itemID == 9002 then
+                return true
+            end
+        end
+        return false
+    end
+    test.assertEqual(0, #aria:Summary().overage, "default disposition is Bank")
+    test.assertFalse(takes(), "no Take of the overage")
+    aria:SetAction(9002, "bank")
+    test.assertEqual(0, #aria:Summary().overage, "explicit Bank too")
+    test.assertFalse(takes())
+    aria:SetAction(9002, "vendor")
+    test.assertEqual(1, #aria:Summary().overage, "a disposition that sends it elsewhere takes it out")
+    test.assertTrue(takes())
+end)
+
+test.test("Supply lists storage shortfalls under For my bank, sourced like any need, only once the bank is seen", function()
+    local database, aria = sharedWorld()
+    aria:AddStorage(9100)
+    aria:SetStorageKeep(9100, 10)
+    aria:SetSource(9100, "vendor")
+    test.assertTrue(aria:StorageUnseen())
+    test.assertEqual(0, #aria:StorageNeeds())
+    database.characters.aria.bank = { seenAt = 1, counts = { [9100] = 4 } }
+    test.assertFalse(aria:StorageUnseen())
+    local needs = aria:StorageNeeds()
+    test.assertEqual(6, needs[1].need)
+    test.assertEqual("Source: Vendor", needs[1].line)
+    local groups = addon.SupplyGroups.Build({}, nil, nil, nil, needs)
+    test.assertEqual("For my bank", groups[1].label)
+    test.assertEqual(6, groups[1].rows[1].count)
+end)
+
+-- A world where Aria carries 5 of 9300 with extras allowed and keeps 20 in
+-- the bank, with `bags` of it carried.
+local function storedCarryWorld(bags)
+    local database, aria = sharedWorld()
+    local list = database.lists[next(database.lists)]
+    table.insert(list.items, { itemID = 9300, mode = "carry", count = 5, allowExtras = true, anyRank = false })
+    aria:SetCounts({ [2589] = 4, [159] = 1, [9300] = bags })
+    aria:AddStorage(9300)
+    aria:SetStorageKeep(9300, 20)
+    aria:SetAction(9300, "vendor")
+    return database, aria
+end
+
+local function stashOf(jobs, itemID)
+    for _, job in ipairs(jobs.leaveBehind) do
+        if job.itemID == itemID and job.action == "bank" then
+            return job.extra
+        end
+    end
+    return 0
+end
+
+test.test("a stored item with extras allowed stashes what it carries above its minimum, up to keep", function()
+    local database, aria = storedCarryWorld(25)
+    database.characters.aria.bank = { seenAt = 1, counts = {} }
+    test.assertEqual(20, stashOf(aria:Jobs(), 9300), "25 carried - 5 minimum, all 20 the bank wants")
+    test.assertEqual(0, #aria:StorageNeeds(), "what is on its way to the bank covers the keep amount")
+    for _, job in ipairs(aria:Jobs().leaveBehind) do
+        test.assertFalse(job.itemID == 9300 and job.action == "vendor", "allowed extras are not sold")
+    end
+end)
+
+test.test("a stored item under its Limit stashes its bag stock up to keep", function()
+    local database, aria = sharedWorld()
+    local list = database.lists[next(database.lists)]
+    list.items[1].count = 10
+    aria:SetCounts({ [2589] = 6, [159] = 1 })
+    aria:AddStorage(2589)
+    aria:SetStorageKeep(2589, 20)
+    database.characters.aria.bank = { seenAt = 1, counts = { [2589] = 16 } }
+    test.assertEqual(4, stashOf(aria:Jobs(), 2589), "a Limit has no minimum: 4 of the 6 top up the bank")
+    test.assertEqual(0, #aria:StorageNeeds())
+end)
+
+test.test("bank overage of a stored item with extras allowed is not taken out to sit in the bags", function()
+    local database, aria = storedCarryWorld(5)
+    database.characters.aria.bank = { seenAt = 1, counts = { [9300] = 30 } }
+    test.assertEqual(0, #aria:Summary().overage, "nothing would send it on once in the bags")
+    for _, job in ipairs(aria:Jobs().stillNeed) do
+        test.assertFalse(job.itemID == 9300, "no Take")
+    end
+end)
+
+test.test("stashed items and stored items on no list pulse where they go", function()
+    local database, aria = storedCarryWorld(25)
+    aria:SetCounts({ [2589] = 0, [159] = 1, [9300] = 25, [7777] = 9 })
+    aria:AddStorage(7777)
+    aria:SetStorageKeep(7777, 1)
+    aria:SetAction(7777, "vendor")
+    database.characters.aria.bank = { seenAt = 1, counts = { [7777] = 1 } }
+    test.assertTrue(aria:PulseItems("bank")[9300] ~= nil, "on its way to the bank, extras allowed or not")
+    test.assertTrue(aria:PulseItems("merchant")[7777] ~= nil, "a stored item on no list sells its excess")
+    test.assertEqual("stored", aria:PulseItems("bank")[9300], "every stack of it may go, not just the red ones")
+end)
+
+test.test("the keep amount is held back from Supply even before the bank has been seen", function()
+    local database, aria, thrall = sharedWorld()
+    thrall:SetSource(159, "from", "aria", "Aria")
+    database.characters.thrall.bags = { seenAt = 1, counts = {} }
+    Support.LogIn(addon, database, "thrall")
+    aria:AddStorage(159)
+    aria:SetStorageKeep(159, 3)
+    test.assertTrue(aria:StorageUnseen())
+    local row
+    for _, each in ipairs(aria:SupplyRows()) do
+        if each.itemID == 159 then
+            row = each
+        end
+    end
+    test.assertTrue(row ~= nil, "Thrall needs 159 from Aria")
+    test.assertEqual(3, row.keep)
 end)

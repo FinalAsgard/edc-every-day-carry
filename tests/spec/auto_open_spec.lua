@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/AutoOpenPolicy.lua", "Core/Exclusions.lua", "Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/Persistence.lua")
+local addon = test.newAddon("Core/AutoOpenPolicy.lua", "Core/Exclusions.lua", "Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/StorageList.lua", "Core/SupplyRequests.lua", "Core/Persistence.lua")
 local AutoOpenPolicy, Exclusions = addon.AutoOpenPolicy, addon.Exclusions
 
 local function newPolicy()

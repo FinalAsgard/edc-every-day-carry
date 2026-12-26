@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/Persistence.lua", "Core/Library.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/StorageList.lua", "Core/SupplyRequests.lua", "Core/Persistence.lua", "Core/Library.lua")
 
 local function newLibrary(keys)
     local database = addon.Persistence.NewDatabase()
@@ -365,11 +365,13 @@ test.test("forget character removes its data and its used-by entries, never the 
     local id = library:CreateList("Molten Core", "aria", "cat3")
     library:Link("bryn", id)
 
+    database.characters.aria.requests = { bryn = { [5] = { count = 2, kind = "from", storage = 0, at = 1 } } }
     test.assertEqual("Aria,Bryn", table.concat(library:UsedBy(id), ","))
     test.assertEqual("current character", select(2, library:ForgetCharacter("aria", "aria")))
     test.assertTrue(library:ForgetCharacter("bryn", "aria"))
 
     test.assertEqual(nil, database.characters.bryn)
+    test.assertEqual(nil, database.characters.aria.requests.bryn, "requests naming it go too")
     test.assertEqual("Aria", table.concat(library:UsedBy(id), ","))
     test.assertTrue(database.lists[id] ~= nil, "its lists stay")
     test.assertEqual("unknown character", select(2, library:ForgetCharacter("bryn", "aria")))

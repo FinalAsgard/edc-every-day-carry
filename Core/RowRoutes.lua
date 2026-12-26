@@ -118,6 +118,10 @@ function RowRoutes.PickerCharacters(characters, currentKey)
     return others
 end
 
+-- The group a Still need row sits under when letters on their way cover all
+-- of it: before Bank, since there is nothing to fetch or buy.
+RowRoutes.MAIL_GROUP, RowRoutes.MAIL_LABEL, RowRoutes.MAIL_RANK = "mail", "In the mail", 0.5
+
 -- The place group a Kit check row sits under, from Resolve's result:
 -- key, label and rank (groups go by rank, then label). Still need groups by
 -- where to get it: "Bank" when this character's own bank covers it

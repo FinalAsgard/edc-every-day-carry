@@ -544,6 +544,10 @@ function Store:ForgetCharacter(characterKey, currentKey)
         return nil, "unknown character"
     end
     self.database.characters[characterKey] = nil
+    local _, other
+    for _, other in pairs(self.database.characters) do
+        addon.SupplyRequests.Forget(other, characterKey)
+    end
     return true
 end
 
