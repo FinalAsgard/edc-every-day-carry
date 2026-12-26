@@ -560,3 +560,73 @@ test.test("Supply withdrawals don't glow bank stacks when the bank isn't the ope
     test.assertFalse(shownOverlay(button))
     test.assertEqual(0, overlay.bankOutlined)
 end)
+
+test.test("a stored item split across two bank containers is colored by its whole bank count whichever tab is shown", function()
+    local contents = {
+        [6] = { { itemID = 100, stackCount = 12 } },
+        [7] = { { itemID = 100, stackCount = 12 } },
+    }
+    local environment = FakeFrames.install({
+        C_Container = {
+            GetContainerNumSlots = function(bag)
+                return contents[bag] ~= nil and #contents[bag] or 0
+            end,
+            GetContainerItemInfo = function(bag, slot)
+                return contents[bag] ~= nil and contents[bag][slot] or nil
+            end,
+        },
+    })
+    local function tab(bag)
+        local panel = bagFrame(environment, bag, 1)
+        panel.Items[1].GetBankTabID = function()
+            return bag
+        end
+        return panel
+    end
+    environment.BankPanel = tab(6)
+    local second = tab(7)
+    local overlay = addon.BagOverlay.Create({
+        environment = environment,
+        settings = addon.SettingsModel.Create({}),
+        state = {
+            counts = {},
+            Storage = function()
+                return { [100] = 20 }
+            end,
+            Summary = function()
+                return { bankDraws = {} }
+            end,
+            SupplyPulseItems = function()
+                return {}
+            end,
+            PulseItems = function()
+                return {}
+            end,
+            Requirements = function()
+                return {}
+            end,
+            OnChange = function() end,
+        },
+        scanner = addon.BagScanner.Create(environment),
+        bankContainers = function()
+            return { 6, 7 }
+        end,
+    })
+    local function edge(button)
+        return button.edcOverlay ~= nil and button.edcOverlay:IsShown() and button.edcOverlay.edges[1].color or nil
+    end
+    local red = addon.Theme.COLORS.outlineRed
+    overlay:Refresh()
+    test.assertEqual(nil, edge(environment.BankPanel.Items[1]), "tab 6 holds 12 of 24: not low, and its stack fits the keep amount")
+    -- The other tab shown instead: the over-amount stack is the same one.
+    environment.BankPanel = second
+    overlay:Refresh()
+    local color = edge(second.Items[1])
+    test.assertTrue(color ~= nil, "tab 7 is outlined")
+    test.assertEqual(red[1], color[1], "red: the bank holds 24 against a keep of 20")
+    -- Under the keep amount across both tabs: gold on whichever is shown.
+    contents[7][1].stackCount = 4
+    overlay:Refresh()
+    local gold = addon.Theme.COLORS.outlineGold
+    test.assertEqual(gold[1], edge(second.Items[1])[1], "16 of 20 across both tabs is gold")
+end)

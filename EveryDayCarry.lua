@@ -428,6 +428,9 @@ local function startInterface(database, characterKey, character)
         state = carry,
         scanner = scanner,
         places = places,
+        bankContainers = function()
+            return addon.bankWatcher ~= nil and addon.bankWatcher:Containers() or {}
+        end,
         active = function()
             if addon.launcher ~= nil then
                 return addon.launcher:IsPresent()

@@ -64,6 +64,7 @@ function BagOverlay.Create(options)
         settings = options.settings,
         state = options.state,
         scanner = options.scanner,
+        bankContainers = options.bankContainers,
         hooked = {},
         decorated = {},
     }, View)
@@ -369,6 +370,30 @@ function View:StorageOutlines(bankFrames)
         return {}
     end
     local slots = {}
+    local containers = type(self.bankContainers) == "function" and self.bankContainers() or nil
+    local numSlots
+    if containers ~= nil and type(self.scanner.Api) == "function" then
+        numSlots = self.scanner:Api()
+    end
+    if numSlots ~= nil then
+        -- Every bank container, shown or not, so gold and red go by the
+        -- item's whole bank count whichever tab is open.
+        local index
+        for index = 1, #containers do
+            local bag = containers[index]
+            local ok, total = pcall(numSlots, bag)
+            if ok and type(total) == "number" and not self:Carried(bag) then
+                local slot
+                for slot = 1, total do
+                    local itemID, count = self:BankItem(bag, slot)
+                    if itemID ~= nil and storage[itemID] ~= nil then
+                        table.insert(slots, { bag = bag, slot = slot, itemID = itemID, count = count or 1 })
+                    end
+                end
+            end
+        end
+        return OutlineAllocation.AllocateBank(storage, self.state:Summary().bankDraws, slots)
+    end
     local index
     for index = 1, #bankFrames do
         local frame = bankFrames[index]
