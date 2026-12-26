@@ -879,3 +879,37 @@ test.test("Craft for storage counts crafts, like the Kit's own button, and leave
     test.assertTrue(asked.reserved ~= nil, "the Kit's reagents are reserved")
     test.assertEqual(3, asked.reserved[5], "the Kit carries 3 of item 5")
 end)
+
+local function supplyRowFor(state, itemID)
+    local _, row
+    for _, row in ipairs(state:Supply(200)) do
+        if row.itemID == itemID then
+            return row
+        end
+    end
+    return nil
+end
+
+test.test("an alt's storage shortfall sourced From this character is supplied, once its bank is seen", function()
+    local state, database = supplyWorld({})
+    local druid = database.characters.druid
+    druid.storage = { [7] = 10 }
+    addon.CharacterRoutes.SetSource(druid, 7, "from", "aria")
+    state:SetCounts({ [7] = 20 })
+    test.assertEqual(nil, supplyRowFor(state, 7), "the druid's bank never seen: no storage want")
+
+    druid.bank = { seenAt = 100, counts = { [7] = 4 } }
+    local found = supplyRowFor(state, 7)
+    test.assertTrue(found ~= nil, "a supplier row for the druid's storage")
+    test.assertEqual(6, found.need, "keep 10 less the 4 banked")
+    test.assertEqual("from", found.kind)
+end)
+
+test.test("an alt's keep amount adds to its list need for the same item", function()
+    local state, database = supplyWorld({ [1] = 2 })
+    local druid = database.characters.druid
+    druid.storage = { [1] = 5 }
+    druid.bank = { seenAt = 100, counts = { [1] = 1 } }
+    state:SetCounts({ [1] = 1 })
+    test.assertEqual(8, state:Supply(200)[1].need, "carry 6 + keep 5, less 2 bags and 1 bank")
+end)

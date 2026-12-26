@@ -623,12 +623,18 @@ test.test("a stored item split across two bank containers is colored by its whol
     overlay:Refresh()
     local color = edge(second.Items[1])
     test.assertTrue(color ~= nil, "tab 7 is outlined")
-    test.assertEqual(red[1], color[1], "red: the bank holds 24 against a keep of 20")
+    local index
+    for index = 1, 3 do
+        test.assertEqual(red[index], color[index], "red: the bank holds 24 against a keep of 20")
+    end
     -- Under the keep amount across both tabs: gold on whichever is shown.
     contents[7][1].stackCount = 4
     overlay:Refresh()
     local gold = addon.Theme.COLORS.outlineGold
-    test.assertEqual(gold[1], edge(second.Items[1])[1], "16 of 20 across both tabs is gold")
+    color = edge(second.Items[1])
+    for index = 1, 3 do
+        test.assertEqual(gold[index], color[index], "16 of 20 across both tabs is gold")
+    end
 end)
 
 test.test("an item on its way to the bank pulses on every stack, not only the red ones", function()

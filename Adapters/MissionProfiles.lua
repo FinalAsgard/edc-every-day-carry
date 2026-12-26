@@ -129,6 +129,11 @@ end
 function View:Build(parent)
     local page = self:CreateFrame("Frame", parent)
     page:SetAllPoints(parent)
+    -- Closing the window or leaving the page closes its menus (they belong
+    -- to UIParent), so none stays open over the game.
+    page:SetScript("OnHide", function()
+        self:CloseMenus()
+    end)
     self.page = page
 
     self.heading = Theme.Text(page, MissionProfiles.TITLE, "semibold", 17, "text")
@@ -353,14 +358,19 @@ function View:Reset()
     if self.page ~= nil then
         self.renameBox:ClearFocus()
         self.newBox:ClearFocus()
-        self:CloseProfileMenu()
-        if self.listsMenu ~= nil then
-            self.listsMenu:Close()
-        end
-        self:CloseMenu()
+        self:CloseMenus()
         self:Problem("")
         self:Refresh()
     end
+end
+
+-- The profile dropdown, the Lists dropdown and the row menu.
+function View:CloseMenus()
+    self:CloseProfileMenu()
+    if self.listsMenu ~= nil then
+        self.listsMenu:Close()
+    end
+    self:CloseMenu()
 end
 
 -- The profiles listed here: every one but Custom.

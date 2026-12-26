@@ -883,7 +883,8 @@ function State:Jobs(bankCount)
     -- the item's disposition like any extra.
     for index = 1, #(summary.overage or {}) do
         local item = summary.overage[index]
-        table.insert(jobs.stillNeed, { itemID = item.itemID, shortfall = item.extra, inBank = item.extra })
+        table.insert(jobs.stillNeed, { itemID = item.itemID, shortfall = item.extra, inBank = item.extra,
+            overage = true })
     end
     for index = 1, #summary.stillNeed do
         local item = summary.stillNeed[index]
@@ -1073,7 +1074,7 @@ function State:SupplyRows(now, requirements)
         currentKey = self.characterKey,
         characters = characters,
         requirementsFor = function(key, altRecord)
-            return altRequirements(key, altRecord, (ActiveRequirements.Build({
+            local wants = altRequirements(key, altRecord, (ActiveRequirements.Build({
                 universal = self.universal,
                 character = altRecord.characterList or {},
                 characterName = altRecord.displayName,
@@ -1081,6 +1082,27 @@ function State:SupplyRows(now, requirements)
                 characterKey = key,
                 record = altRecord,
             })), names, self.nameOf)
+            -- The alt's keep amounts are its wants too, once its bank has
+            -- been seen: Build measures them against its bags and bank, so
+            -- what it lacks for storage is supplied like a list need.
+            if type(altRecord.storage) == "table" and addon.BankSnapshot.Seen(altRecord.bank) then
+                local itemID, keep
+                for itemID, keep in pairs(altRecord.storage) do
+                    if type(keep) == "number" and keep > 0 then
+                        local want = wants[itemID]
+                        local merged = {}
+                        if want ~= nil then
+                            local field, value
+                            for field, value in pairs(want) do
+                                merged[field] = value
+                            end
+                        end
+                        merged.min = (merged.min or 0) + keep
+                        wants[itemID] = merged
+                    end
+                end
+            end
+            return wants
         end,
         ownNeed = function(itemID)
             return own[itemID] ~= nil and own[itemID].min or 0

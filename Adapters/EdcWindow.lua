@@ -1102,7 +1102,15 @@ function Window:EditFromKit(profileId, listId)
         and lists.state:ListEditor(listId) ~= nil then
         return self:EditList(listId)
     end
-    return self:OpenPage("base")
+    if not self:OpenPage("base") then
+        return false
+    end
+    -- The Base loadout tab that holds the row.
+    local base = self.views.base
+    if base ~= nil and (listId == addon.Ignores.UNIVERSAL or listId == addon.Ignores.CHARACTER) then
+        base:SelectTab(listId)
+    end
+    return true
 end
 
 -- Opens the window on a side-panel page (the base loadout, say).

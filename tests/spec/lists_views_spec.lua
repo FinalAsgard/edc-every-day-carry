@@ -569,10 +569,28 @@ test.test("the Custom Lists dropdown has plain headings, with lists a step in un
     local blacksmithing = heading(world.kitCheck.menu.headings, "BLACKSMITHING")
     test.assertEqual(nil, professions.box, "no checkbox on a heading")
     test.assertEqual(nil, professions.scripts.OnClick)
-    test.assertEqual(6, professions.points[1][4])
-    test.assertEqual(18, blacksmithing.points[1][4], "a subcategory sits a step in")
-    test.assertEqual(18, menuEntry(world, "Mining").points[1][4], "a category's list sits a step in")
-    test.assertEqual(30, menuEntry(world, "Forge Work").points[1][4], "a subcategory's list sits two steps in")
+    test.assertEqual(0, professions.points[1][4])
+    test.assertEqual(12, blacksmithing.points[1][4], "a subcategory sits a step in")
+    test.assertEqual(12, menuEntry(world, "Mining").points[1][4], "a category's list sits a step in")
+    test.assertEqual(24, menuEntry(world, "Forge Work").points[1][4], "a subcategory's list sits two steps in")
+end)
+
+test.test("a long Lists dropdown scrolls, with New list... still in view below it", function()
+    local world = newWorld()
+    local index
+    for index = 1, 40 do
+        makeList(world, "List " .. index, "cat1", {})
+    end
+    world.window:Show()
+    click(world.kitCheck.listsChip)
+
+    local menu = world.kitCheck.menu
+    test.assertEqual(addon.ListsMenu.MENU_MAX_HEIGHT, menu.scroll.viewHeight, "the lists show in a bounded viewport")
+    test.assertTrue(menu.scroll.contentHeight > menu.scroll.viewHeight, "the rest scrolls")
+    test.assertTrue(menu:GetHeight() < addon.ListsMenu.MENU_MAX_HEIGHT + 100, "the menu stays on screen")
+    test.assertTrue(menu.newList:IsVisible(), "New list... is outside the scroll")
+    menu.scroll.scripts.OnMouseWheel(menu.scroll, -1)
+    test.assertTrue(menu.scroll.offset > 0, "the wheel scrolls the lists")
 end)
 
 test.test("a character from before the starter kit sees a one-time Universal note until it's dismissed", function()
@@ -820,6 +838,31 @@ test.test("a list's heading shows who shares it and which other profiles use it,
     world.state:Changed()
     test.assertContains(texts(world, world.profiles.page), "Shared with Brin")
     test.assertEqual(nil, string.find(texts(world, world.profiles.page), "Also in", 1, true))
+end)
+
+test.test("hiding the Mission profiles page closes its row menu and both dropdowns", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+    local profiles = world.profiles
+
+    world.profiles:OpenRowMenu(editorRow(world, "Major Healing Potion", "carry"))
+    test.assertTrue(profiles.menuCatcher:IsShown())
+    profiles.page.scripts.OnHide(profiles.page)
+    test.assertFalse(profiles.menuCatcher:IsShown(), "the row menu")
+
+    click(profiles.picker)
+    test.assertTrue(profiles.profileCatcher:IsShown())
+    profiles.page.scripts.OnHide(profiles.page)
+    test.assertFalse(profiles.profileCatcher:IsShown(), "the profile dropdown")
+
+    click(profiles.listsChip)
+    test.assertTrue(profiles.listsMenu:IsShown())
+    profiles.page.scripts.OnHide(profiles.page)
+    test.assertFalse(profiles.listsMenu:IsShown(), "the Lists dropdown")
 end)
 
 test.test("editing a row in the profile editor changes the list itself", function()
@@ -2557,6 +2600,24 @@ test.test("Edit on the Custom profile opens the item's list in My lists", functi
     test.assertEqual(healer, world.lists.editing)
 end)
 
+test.test("Edit on the Custom profile opens the Base loadout tab that holds the row", function()
+    local world = newWorld({ carry(300, 1) })
+    table.insert(world.database.universalList, carry(100, 2))
+    world.window:Show()
+    local base = world.window.views.base
+
+    click(kitRow(world, "Morning Glory Dew"), "RightButton")
+    chooseRowMenu(world, "Edit")
+    test.assertEqual("base", world.window.model.page)
+    test.assertEqual("universal", base.tab, "a Universal row opens the Universal tab")
+
+    world.window:ToggleView()
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    chooseRowMenu(world, "Edit")
+    test.assertEqual("base", world.window.model.page)
+    test.assertEqual("character", base.tab, "a character-list row opens the character tab")
+end)
+
 test.test("right-clicking a Leave behind row on a shared list changes this character's disposition only", function()
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3", { { itemID = 300, mode = "limit", count = 0 } })
@@ -2938,6 +2999,21 @@ test.test("the Manage Storage page takes drops from the bags and edits the keep 
     test.assertEqual(21, world.database.characters.aria.storage[200])
 end)
 
+test.test("the wheel on a focused keep box saves the typed amount, steps it, and leaving the box keeps the step", function()
+    local world = newWorld()
+    openStorage(world)
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 5)
+    local row = storageRows(world)[1]
+    row.keepBox:SetFocus()
+    row.keepBox:SetText("20")
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    test.assertEqual(21, world.database.characters.aria.storage[200], "20 typed, then one step up")
+    test.assertEqual("21", row.keepBox:GetText(), "the focused box shows the step")
+    row.keepBox:ClearFocus()
+    test.assertEqual(21, world.database.characters.aria.storage[200], "leaving the box doesn't undo the step")
+end)
+
 test.test("Set storage amount on a Kit check row opens Manage Storage on that item, ready to type", function()
     local world = newWorld()
     makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
@@ -3023,6 +3099,22 @@ test.test("the Kit check's Leave behind row shows what is stashed beside what go
     test.assertContains(kitRow(world, "Major Healing Potion").count.text, "Stash 20")
     test.assertFalse(string.find(kitRow(world, "Major Healing Potion").count.text, "Sell", 1, true) ~= nil)
     test.assertFalse(string.find(shown, "SQUARED AWAY", 1, true) ~= nil)
+end)
+
+test.test("a stored item on no carry list can have its disposition set from its Leave behind row", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 10)
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 10 } }
+    world.state:SetCounts({ [200] = 5 })
+    world.window:Show()
+    test.assertContains(texts(world), "LEAVE BEHIND · 1")
+
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    test.assertContains(rowMenuLabels(world), "Set Disposition ›")
+    chooseRowMenu(world, "Set Disposition ›")
+    chooseRowMenu(world, "Vendor")
+    test.assertEqual("vendor", world.database.characters.aria.actions[200].kind)
 end)
 
 test.test("a keep amount typed while the rows re-sort saves to the item whose box was focused", function()

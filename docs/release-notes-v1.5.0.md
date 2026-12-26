@@ -15,6 +15,7 @@ One package for WoW Forever and WoW Retail.
 - A new **Manage Storage** tab: per character, items to keep in your bank with a keep amount, the bank count as last seen, and drag or type to add. Right-click **Set storage amount** on a Kit check row jumps to it.
 - Surplus fills the bank up to the keep amount first, and only the rest follows the item's disposition. Stash, Attach, Sell, the glow and promised mail agree. Items on your storage list but no carry list are stashed up to the keep amount.
 - Supply holds your kept stock back from your alts.
+- An alt whose storage item comes **From** you shows that shortfall in your Supply, like its list needs, once its bank has been seen.
 - At the bank, stored items' stacks are yellow when the bank is low and red over the keep amount, counted across all bank tabs. With the Bank disposition, overage stays put; with any other it's taken out and sent on.
 - Storage shortfalls are needs: Supply lists them under **For my bank**, the Supply tab is always shown, and the Kit check has a **For Storage** section with its own **Buy N for storage** and **Craft N <item> for storage** buttons.
 - Until your bank has been opened once, none of this applies and EDC asks you to open it.

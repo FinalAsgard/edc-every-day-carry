@@ -177,8 +177,10 @@ function StorageList.Split(summary, storage, bankCount, options)
                     source = "Storage list", name = name })
             end
             if have - held > 0 and bankCount(itemID) ~= nil then
+                -- storageOnly: no list entry decides it; its disposition is
+                -- still this character's to set.
                 table.insert(leave, { itemID = itemID, have = have, max = 0, extra = have - held, mode = "limit",
-                    source = "Storage list", name = name })
+                    source = "Storage list", name = name, storageOnly = true })
             end
         end
     end

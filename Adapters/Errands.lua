@@ -123,7 +123,7 @@ function Controller:Plan(first)
         -- Likewise a shortfall: the bags may already hold what it lacks.
         if settled(item.itemID) then
             table.insert(shortfalls, { itemID = item.itemID, shortfall = item.shortfall, source = item.source,
-                inBank = item.inBank })
+                inBank = item.inBank, overage = item.overage })
         end
     end
     if place == "mailbox" then
@@ -172,8 +172,11 @@ function Controller:Plan(first)
         local storage = {}
         for index = 1, #(jobs.storage or {}) do
             local item = jobs.storage[index]
-            table.insert(storage, { itemID = item.itemID, shortfall = item.shortfall, source = item.source,
-                inBank = 0 })
+            -- The same settled-count check: the bags may already hold it.
+            if settled(item.itemID) then
+                table.insert(storage, { itemID = item.itemID, shortfall = item.shortfall, source = item.source,
+                    inBank = 0 })
+            end
         end
         merchant.buyStorage = ErrandPlan.Merchant({
             extras = {},
@@ -198,6 +201,26 @@ function Controller:Plan(first)
             end
         end
         withdrawals = addon.SupplyPlan.Withdrawals(available)
+        -- The overage take and the Supply withdrawal draw on the same stock
+        -- over the keep amount: what the alts' letters take comes off the
+        -- overage, so each unit is taken once and the keep amount stays.
+        local withdrawn = {}
+        for _, withdrawal in ipairs(withdrawals) do
+            withdrawn[withdrawal.itemID] = (withdrawn[withdrawal.itemID] or 0) + withdrawal.count
+        end
+        local takes = {}
+        for _, item in ipairs(shortfalls) do
+            if item.overage and withdrawn[item.itemID] ~= nil then
+                local left = item.shortfall - withdrawn[item.itemID]
+                if left > 0 then
+                    item.shortfall, item.inBank = left, math.min(item.inBank or left, left)
+                    table.insert(takes, item)
+                end
+            else
+                table.insert(takes, item)
+            end
+        end
+        shortfalls = takes
         -- Stock already in the bags for the Supply letters isn't a Stash extra.
         local held = {}
         for _, row in ipairs(supply) do

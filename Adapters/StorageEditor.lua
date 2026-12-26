@@ -271,11 +271,21 @@ function View:CommitKeep(row)
     end
 end
 
--- The mouse wheel steps the keep amount and saves it.
+-- The mouse wheel steps the keep amount and saves it. In a focused box, a
+-- typed amount is saved first and the box shows the stepped one, so leaving
+-- the box doesn't save the old text over the step.
 function View:StepKeep(row, delta)
+    local focused = row.keepBox:HasFocus()
+    if focused then
+        self:CommitKeep(row)
+    end
     local current = row.itemID ~= nil and self.state:Storage()[row.itemID] or nil
     if current ~= nil then
-        self.state:SetStorageKeep(row.itemID, current + (delta > 0 and 1 or -1))
+        local keep = self.state:SetStorageKeep(row.itemID, current + (delta > 0 and 1 or -1))
+        row.keepBox:SetText(tostring(keep or self.state:Storage()[row.itemID]))
+    end
+    if focused then
+        row.editing = row.itemID
     end
 end
 

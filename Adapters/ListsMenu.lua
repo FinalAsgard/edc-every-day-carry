@@ -3,7 +3,8 @@ local _, addon = ...
 -- The Lists dropdown, shared by the Kit check (which ticks lists on Custom)
 -- and the Mission Profile editor (which ticks them on the viewed profile).
 -- Lists sit under category headings, each with a checkbox and an item
--- count, ending with "New list…". Ticking a list keeps the menu open; a
+-- count, ending with "New list…". Past MENU_MAX_HEIGHT the lists scroll
+-- (the mouse wheel); "New list…" stays in view below them. Ticking a list keeps the menu open; a
 -- click elsewhere or Escape closes it. It is built the first time it opens.
 --
 -- options: environment (the WoW API table), groups (function -> the
@@ -15,6 +16,8 @@ local ListsMenu = {
     MENU_WIDTH = 260,
     MENU_ROW = 32,
     MENU_HEADING = 24,
+    -- Past this height the lists scroll; New list… stays below them.
+    MENU_MAX_HEIGHT = 12 * 32,
 }
 addon.ListsMenu = ListsMenu
 
@@ -90,6 +93,11 @@ function Menu:Build()
     Theme.Fill(menu, "menu")
     Theme.Border(menu, "iconEdge")
     menu.headings, menu.items = {}, {}
+    menu.scroll = Theme.Scroller(function(kind, parent)
+        return environment.CreateFrame(kind, nil, parent)
+    end, menu, ListsMenu.MENU_WIDTH - 12, ListsMenu.MENU_ROW)
+    menu.scroll:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -6)
+    menu.scroll:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
     menu.separator = Theme.Texture(menu, "ARTWORK", nil, "border")
     menu.separator:SetHeight(1)
     menu.newList = ListsMenu.MenuButton(environment, menu)
@@ -106,8 +114,8 @@ function Menu:Build()
 end
 
 -- A category or subcategory heading: just its name.
-function Menu:GroupHeading(menu)
-    local heading = self.environment.CreateFrame("Frame", nil, menu)
+function Menu:GroupHeading(parent)
+    local heading = self.environment.CreateFrame("Frame", nil, parent)
     heading:SetHeight(ListsMenu.MENU_HEADING)
     heading.label = Theme.Text(heading, "", "semibold", 11, "label")
     heading.label:SetPoint("LEFT", heading, "LEFT", 8, 0)
@@ -117,22 +125,23 @@ end
 -- Lays the dropdown out: a heading per category, a row per list.
 function Menu:Fill()
     local menu = self.menu
+    local content = menu.scroll.content
     local groups = self.groups()
-    local y = 6
+    local y = 0
     local headingIndex, itemIndex = 1, 1
     local groupIndex
     for groupIndex = 1, #groups do
         local group = groups[groupIndex]
         local heading = menu.headings[headingIndex]
         if heading == nil then
-            heading = self:GroupHeading(menu)
+            heading = self:GroupHeading(content)
             menu.headings[headingIndex] = heading
         end
         heading.label:SetText(string.upper(group.name))
         heading:ClearAllPoints()
         -- A subcategory's heading sits a step in, under its category's.
-        heading:SetPoint("TOPLEFT", menu, "TOPLEFT", 6 + 12 * (group.depth or 0), -y)
-        heading:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
+        heading:SetPoint("TOPLEFT", content, "TOPLEFT", 12 * (group.depth or 0), -y)
+        heading:SetPoint("RIGHT", content, "RIGHT", 0, 0)
         heading:Show()
         headingIndex = headingIndex + 1
         y = y + ListsMenu.MENU_HEADING
@@ -141,7 +150,7 @@ function Menu:Fill()
             local entry = group.lists[index]
             local item = menu.items[itemIndex]
             if item == nil then
-                item = ListsMenu.MenuButton(self.environment, menu)
+                item = ListsMenu.MenuButton(self.environment, content)
                 item:SetScript("OnClick", function()
                     if item.listId ~= nil then
                         self.onToggle(item.listId, not item.active)
@@ -156,8 +165,8 @@ function Menu:Fill()
             ListsMenu.DrawCheckbox(item.box, entry.active)
             item:ClearAllPoints()
             -- A step in from its heading: under a subcategory, two.
-            item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6 + 12 * ((group.depth or 0) + 1), -y)
-            item:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
+            item:SetPoint("TOPLEFT", content, "TOPLEFT", 12 * ((group.depth or 0) + 1), -y)
+            item:SetPoint("RIGHT", content, "RIGHT", 0, 0)
             item:Show()
             y = y + ListsMenu.MENU_ROW
             itemIndex = itemIndex + 1
@@ -171,6 +180,7 @@ function Menu:Fill()
         menu.items[index].listId = nil
         menu.items[index]:Hide()
     end
+    y = 6 + Theme.FitScroll(menu.scroll, y, ListsMenu.MENU_MAX_HEIGHT)
     if #groups > 0 then
         menu.separator:ClearAllPoints()
         menu.separator:SetPoint("TOPLEFT", menu, "TOPLEFT", 8, -y - 6)

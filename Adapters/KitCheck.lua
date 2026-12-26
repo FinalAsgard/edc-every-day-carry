@@ -1574,7 +1574,9 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             local row = self:Row(rowIndex)
             local name, icon = self.itemInfo:Get(item.itemID)
             row.itemID = item.itemID
-            row.storage = nil
+            -- A stored item on no carry list: its menu still sets the
+            -- disposition, as on the For Storage rows.
+            row.storage = item.storageOnly == true or nil
             row.sourceId = item.sourceId
             row.icon:SetTexture(icon)
             row.name:SetText(name)
