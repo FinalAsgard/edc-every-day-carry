@@ -199,6 +199,16 @@ test.test("the adapter offers the capped batch and crafts it with one call on cl
     test.assertEqual(3, calls[1][2])
 end)
 
+test.test("the adapter crafts no more than the limit the button showed", function()
+    local button, calls = fakeButton()
+    test.assertTrue(button:Craft(10, 5, 2))
+    test.assertEqual(2, calls[1][2], "capped at the shown 2, though 3 are craftable")
+    test.assertTrue(button:Craft(10, 5, 9))
+    test.assertEqual(3, calls[2][2], "the reagents still cap it")
+    test.assertFalse(button:Craft(10, 5, 0))
+    test.assertEqual(2, #calls)
+end)
+
 test.test("the adapter uses the client's numAvailable when given", function()
     local button = fakeButton({ numAvailable = 4 })
     test.assertEqual("Craft 4 of 5", button:Offer(10, 5).text)

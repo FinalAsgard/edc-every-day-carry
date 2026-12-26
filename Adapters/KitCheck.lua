@@ -758,7 +758,13 @@ function View:BuildSupplyGroups(rows)
     if self.errands ~= nil and self.errands.CreditLetter ~= nil then
         credited = self.errands:CreditLetter(rows)
     end
-    return addon.SupplyGroups.Build(rows, reserved, credited)
+    local reagentsFor
+    if self.state.SupplyReagents ~= nil then
+        reagentsFor = function(itemID, count)
+            return self.state:SupplyReagents(itemID, count)
+        end
+    end
+    return addon.SupplyGroups.Build(rows, reserved, credited, reagentsFor)
 end
 
 -- groups: what the Supply tab shows; the badge counts its items.
@@ -991,10 +997,13 @@ end
 
 -- The one Craft button for the errand bar, or nil: the next craftable item in
 -- the open profession, own Kit crafts first (intermediate crafts before the
--- items that use them) and then Supply crafts for others, in list order. The
--- game needs one hardware click per batch, so a click crafts this item's
--- capped batch; when that finishes (or the reagents run
+-- items that use them, including an intermediate with no Still need row,
+-- such as one whose carried stock the Supply rows already hand out) and then
+-- Supply crafts for others this character crafts for (craftsForAlts), in
+-- list order. The game needs one hardware click per batch, so a click
+-- crafts this item's capped batch; when that finishes (or the reagents run
 -- out) the next item takes its place on the refresh. Same on either tab.
+-- Returns { job, label, primary, onClick, itemID, count, wanted }.
 function View:CraftSpec()
     if self.crafter == nil or self.summary == nil then
         return nil
@@ -1006,14 +1015,17 @@ function View:CraftSpec()
             job = "craft",
             label = "Craft " .. offer.count .. " " .. name,
             primary = true,
+            itemID = itemID,
+            count = offer.count,
+            wanted = wanted,
             onClick = function()
-                self.crafter:Craft(itemID, wanted)
+                self:CraftClick(itemID, offer.count)
             end,
         }
     end
     -- Intermediate crafts come before the items that use them (deepest
     -- first), then list order.
-    local candidates = {}
+    local candidates, listed = {}, {}
     local index
     for index = 1, #(self.summary.stillNeed or {}) do
         local item = self.summary.stillNeed[index]
@@ -1022,10 +1034,26 @@ function View:CraftSpec()
             local _, _, isCovered = self.bankHint(item.itemID, item.need - (item.have or 0))
             covered = isCovered
         end
+        listed[item.itemID] = true
         if not covered and item.craft ~= nil and item.craft.status == "known" then
             seen[item.itemID] = true
             table.insert(candidates, { item = item, order = index, depth = item.craft.depth or 0 })
         end
+    end
+    -- Intermediates the derivation crafts that have no Still need row, by
+    -- item ID after the listed ones.
+    local extra = {}
+    local itemID, craft
+    for itemID, craft in pairs(self.summary.crafts or {}) do
+        if not listed[itemID] and (craft.depth or 0) > 0 and craft.status == "known" and (craft.crafts or 0) > 0 then
+            table.insert(extra, itemID)
+        end
+    end
+    table.sort(extra)
+    for index = 1, #extra do
+        seen[extra[index]] = true
+        table.insert(candidates, { item = { itemID = extra[index], craft = self.summary.crafts[extra[index]] },
+            order = #candidates + index, depth = self.summary.crafts[extra[index]].depth })
     end
     table.sort(candidates, function(a, b)
         if a.depth ~= b.depth then
@@ -1050,7 +1078,9 @@ function View:CraftSpec()
         if groups[groupNumber].kind == "craft" then
             for index = 1, #groups[groupNumber].rows do
                 local entry = groups[groupNumber].rows[index]
-                if not seen[entry.itemID] then
+                -- Only what this character's own source lets it craft for
+                -- the alts (not Vendor, AH or From).
+                if not seen[entry.itemID] and entry.eligible then
                     local offer, wanted = self.crafter:OfferForItems(entry.itemID, entry.count)
                     if offer ~= nil then
                         return spec(entry.itemID, offer, wanted, entry.name)
@@ -1060,6 +1090,20 @@ function View:CraftSpec()
         end
     end
     return nil
+end
+
+-- A Craft button click: plans again from the current state and crafts only
+-- when the same item is still next, never more than the button showed
+-- (`shown`) nor than the new plan wants and the reagents allow.
+function View:CraftClick(itemID, shown)
+    self.summary = self.state:Summary()
+    self.supplyPlan = self.state.Supply ~= nil and self.state:Supply(self.now ~= nil and self.now() or nil) or {}
+    local current = self:CraftSpec()
+    if current == nil or current.itemID ~= itemID then
+        self:Refresh()
+        return
+    end
+    self.crafter:Craft(itemID, current.wanted, math.min(shown, current.count))
 end
 
 -- Draws the errand buttons; sets errandHeight (0 with none).

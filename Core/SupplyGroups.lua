@@ -45,15 +45,19 @@ end
 
 -- rows: SupplyPlan.Build's rows. reserved (optional): itemID -> bag items
 -- kept out of the sends (SupplyPlan.Sends). sendRows (optional): the rows
--- the sends are shared out from (rows with the open letter's items credited,
--- as the Attach plan does); default rows.
+-- with the open letter's items credited (as the Attach plan does); the sends
+-- are shared out from them and the Craft counts leave out what the letter
+-- already holds; default rows. The Bank group always reads `rows`.
+-- reagentsFor (optional): function(itemID, count) -> reagents, for a Craft
+-- row whose count the letter lowered (CarryState:SupplyReagents).
 -- Returns { { kind = "bank" | "mailbox" | "craft" | "waiting", label,
 -- recipient (mailbox only), rows = { { itemID, name, count, forWhom, whom
--- (alts with seenAt, stale), reagents, statusText, line (waiting only) } } },
+-- (alts with seenAt, stale), reagents, statusText, eligible (craft only:
+-- the row's craftsForAlts), line (waiting only) } } },
 -- ... } in that order, empty groups left out; rows by item name inside a
 -- group. Waiting holds the plan rows nothing else shows (a From-only
 -- shortage with no stock), so a plan never comes out empty.
-function SupplyGroups.Build(rows, reserved, sendRows)
+function SupplyGroups.Build(rows, reserved, sendRows, reagentsFor)
     local byItem = {}
     local index
     for index = 1, #(rows or {}) do
@@ -86,19 +90,37 @@ function SupplyGroups.Build(rows, reserved, sendRows)
         table.insert(groups, group)
     end
 
+    local credited = {}
+    for index = 1, #(sendRows or {}) do
+        credited[sendRows[index].itemID] = sendRows[index]
+    end
     local craft = { kind = "craft", label = SupplyGroups.CRAFT, rows = {} }
+    local inLetter = {}
     for index = 1, #(rows or {}) do
         local row = rows[index]
-        if (row.craft or 0) > 0 then
-            table.insert(craft.rows, { itemID = row.itemID, name = row.name, count = row.craft,
-                forWhom = forWhom(row, "craft"), whom = whomOf(row, nil, "craft"), reagents = row.reagents, statusText = row.statusText })
+        local count, reagents = row.craft or 0, row.reagents
+        if count > 0 and credited[row.itemID] ~= nil and credited[row.itemID] ~= row then
+            -- Items already in the open letter for their alt aren't crafted
+            -- again.
+            local left, craftPart, fromPart = addon.SupplyPlan.CraftCount(credited[row.itemID])
+            count = math.min(count, left)
+            inLetter[row.itemID] = craftPart + fromPart == 0
+            if count < (row.craft or 0) and reagents ~= nil then
+                reagents = reagentsFor ~= nil and count > 0 and reagentsFor(row.itemID, count) or nil
+            end
+        end
+        if count > 0 then
+            table.insert(craft.rows, { itemID = row.itemID, name = row.name, count = count,
+                forWhom = forWhom(row, "craft"), whom = whomOf(row, nil, "craft"), reagents = reagents,
+                statusText = row.statusText, eligible = row.craftsForAlts == true })
         end
     end
     if #craft.rows > 0 then
         table.insert(groups, craft)
     end
 
-    local shown = {}
+    -- An item the letter covers for every alt is done, not Waiting.
+    local shown = inLetter
     local groupIndex
     for groupIndex = 1, #groups do
         for index = 1, #groups[groupIndex].rows do

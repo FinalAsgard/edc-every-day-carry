@@ -421,7 +421,7 @@ test.test("the Craft button moves to the next item as each one finishes, then go
     local build = addon.SupplyGroups.Build
     addon.SupplyGroups.Build = function()
         return { { kind = "bank", label = "Bank", rows = { { itemID = 9, name = "Nine", count = 1, forWhom = "" } } },
-            { kind = "craft", label = "Craft", rows = { { itemID = 1, name = "One", count = 2, forWhom = "" }, { itemID = 2, name = "Two", count = 3, forWhom = "" } } } }
+            { kind = "craft", label = "Craft", rows = { { itemID = 1, name = "One", count = 2, forWhom = "", eligible = true }, { itemID = 2, name = "Two", count = 3, forWhom = "", eligible = true } } } }
     end
     local ok, err = pcall(function()
         view:Refresh()
@@ -485,6 +485,135 @@ test.test("Supply groups: sends credit the open letter, so leftovers go to the n
     end
     test.assertEqual("Mail to Paladin: 1×4 (Paladin)", groupSummary(addon.SupplyGroups.Build(rows, nil, credited)),
         "the letter already holds Druid's 6: the bags go to Paladin")
+end)
+
+-- Rows with every alt's need lowered by `credit` (as Errands:CreditLetter does).
+local function creditRows(rows, credit)
+    local credited = {}
+    local index
+    for index = 1, #rows do
+        local copy = {}
+        local key, value
+        for key, value in pairs(rows[index]) do
+            copy[key] = value
+        end
+        copy.alts = {}
+        local alt
+        for _, alt in ipairs(rows[index].alts) do
+            table.insert(copy.alts, { key = alt.key, name = alt.name, kind = alt.kind,
+                need = math.max(0, alt.need - credit) })
+        end
+        credited[index] = copy
+    end
+    return credited
+end
+
+test.test("Supply groups: the Craft count leaves out what the open letter holds; the Bank group doesn't", function()
+    local rows = build({ alt("druid", "Druid", { carry(2, 6, "craft", "me") }, {}, nil, 10 * DAY) },
+        { need = {}, bank = { [2] = 0 }, bags = { [2] = 0 } })
+    rows[1].reagents = { { itemID = 9, count = 6 } }
+    rows[1].craftsForAlts = true
+    test.assertEqual("Craft: 2×6 (Druid)", groupSummary(addon.SupplyGroups.Build(rows)))
+    local asked
+    local groups = addon.SupplyGroups.Build(rows, nil, creditRows(rows, 4), function(itemID, count)
+        asked = { itemID, count }
+        return { { itemID = 9, count = count } }
+    end)
+    test.assertEqual("Craft: 2×2 (Druid)", groupSummary(groups), "4 of the 6 are already in the letter")
+    test.assertEqual(2, asked[2], "the reagents follow the lowered count")
+    test.assertEqual(2, groups[1].rows[1].reagents[1].count)
+    test.assertTrue(groups[1].rows[1].eligible, "the row's craftsForAlts")
+    test.assertEqual("", groupSummary(addon.SupplyGroups.Build(rows, nil, creditRows(rows, 6))),
+        "the letter holds all six: nothing to craft, and not Waiting")
+    rows = build({ alt("druid", "Druid", { carry(1, 6, "from", "me") }, {}, nil, 10 * DAY) },
+        { need = {}, bank = { [1] = 10 }, bags = { [1] = 0 } })
+    test.assertEqual("Bank: 1×6 (Druid)", groupSummary(addon.SupplyGroups.Build(rows, nil, creditRows(rows, 6))),
+        "Bank reads the plain rows")
+end)
+
+test.test("the Craft button never offers a Supply row this character doesn't craft for the alts", function()
+    local offered = {}
+    local crafter = {
+        OfferForItems = function(_, itemID)
+            table.insert(offered, itemID)
+            return { count = 5 }, 5
+        end,
+        Craft = function() end,
+    }
+    local view = supplyWithCrafter(crafter)
+    local build = addon.SupplyGroups.Build
+    addon.SupplyGroups.Build = function()
+        return { { kind = "craft", label = "Craft", rows = {
+            { itemID = 1, name = "One", count = 2, forWhom = "", eligible = false },
+            { itemID = 2, name = "Two", count = 3, forWhom = "", eligible = true } } } }
+    end
+    local ok, err = pcall(function()
+        offered = {}
+        test.assertEqual("Craft 5 Thing 2", view:CraftSpec().label, "item 1's source is Vendor, AH or From")
+        test.assertEqual("2", table.concat(offered, ","))
+    end)
+    addon.SupplyGroups.Build = build
+    test.assertTrue(ok, tostring(err))
+end)
+
+test.test("CarryState:Supply marks whether this character crafts each row for the alts", function()
+    local state, database = supplyWorld({})
+    test.assertTrue(state:Supply(200)[1].craftsForAlts, "no source of its own: Craft (self) is assumed")
+    addon.CharacterRoutes.SetSource(database.characters.aria, 1, "vendor")
+    test.assertFalse(state:Supply(200)[1].craftsForAlts, "its own source is Vendor")
+end)
+
+test.test("the Craft button offers a derived intermediate with no Still need row before what uses it", function()
+    local crafter = {
+        Offer = function(_, itemID, wanted)
+            return { count = wanted }
+        end,
+        OfferForItems = function()
+            return nil
+        end,
+        Craft = function() end,
+    }
+    local view = supplyWithCrafter(crafter)
+    view.supplyPlan = {}
+    local mystic = { status = "known", crafts = 2, ownCrafts = 0, depth = 0 }
+    view.summary = {
+        stillNeed = { { itemID = 100, name = "Mystic", need = 2, have = 0, craft = mystic } },
+        -- The carried Kits are promised to another alt, so the Kit crafts
+        -- with no Still need row.
+        crafts = { [100] = mystic, [110] = { status = "known", crafts = 2, ownCrafts = 0, depth = 1 },
+            [130] = { status = "known", crafts = 0, depth = 1 } },
+    }
+    local spec = view:CraftSpec()
+    test.assertEqual("Craft 2 Thing 110", spec.label, "the intermediate first")
+    test.assertEqual(110, spec.itemID)
+end)
+
+test.test("a Craft click plans again and crafts no more than the button showed", function()
+    local crafted = {}
+    local count = 5
+    local crafter = {
+        OfferForItems = function()
+            return count > 0 and { count = count } or nil, count
+        end,
+        Craft = function(_, itemID, wanted, limit)
+            table.insert(crafted, { itemID, wanted, limit })
+        end,
+    }
+    local view = supplyWithCrafter(crafter)
+    local button = view.errandButtons[1]
+    test.assertEqual("Craft 5 Thing 1", button.label.text)
+    count = 3
+    button.scripts.OnClick(button)
+    test.assertEqual(1, #crafted)
+    test.assertEqual(3, crafted[1][3], "the plan now wants 3: capped there")
+    count = 9
+    view:Refresh()
+    count = 20
+    view.errandButtons[1].scripts.OnClick(view.errandButtons[1])
+    test.assertEqual(9, crafted[2][3], "never more than the 9 shown")
+    count = 0
+    view.errandButtons[1].scripts.OnClick(view.errandButtons[1])
+    test.assertEqual(2, #crafted, "nothing left: no craft")
 end)
 
 test.test("the view credits the open letter through the errands' CreditLetter", function()

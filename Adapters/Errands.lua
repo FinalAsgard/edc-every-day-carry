@@ -252,8 +252,13 @@ function Controller:CreditLetter(supply)
                 if (held[row.itemID] or 0) > 0 and self:SameName(self:MailName(alt.key, alt.name), to) then
                     local credit = math.min(alt.need or 0, held[row.itemID])
                     held[row.itemID] = held[row.itemID] - credit
-                    alt = { key = alt.key, name = alt.name, need = (alt.need or 0) - credit, stale = alt.stale,
-                        seenAt = alt.seenAt }
+                    local credited = {}
+                    local field, value
+                    for field, value in pairs(alt) do
+                        credited[field] = value
+                    end
+                    credited.need = (alt.need or 0) - credit
+                    alt = credited
                 end
                 table.insert(copy.alts, alt)
             end

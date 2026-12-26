@@ -88,18 +88,9 @@ function SupplyPlan.Build(options)
         -- keep the rest of it.
         row.reserve = math.max(0, row.ownNeed - worn)
         row.spare = math.max(0, row.have - row.reserve)
-        local craftPart, fromPart = 0, 0
-        local altIndex
-        for altIndex = 1, #row.alts do
-            if row.alts[altIndex].kind == "from" then
-                fromPart = fromPart + row.alts[altIndex].need
-            else
-                craftPart = craftPart + row.alts[altIndex].need
-            end
-        end
+        local fromPart, craftPart
+        row.craft, craftPart, fromPart = SupplyPlan.CraftCount(row)
         row.kind = fromPart == 0 and "craft" or craftPart == 0 and "from" or "mixed"
-        -- Stock covers the From part first; only Craft alts' part is crafted.
-        row.craft = math.min(craftPart, math.max(0, row.need - row.spare))
         table.sort(row.alts, function(a, b)
             return a.name < b.name
         end)
@@ -111,6 +102,25 @@ function SupplyPlan.Build(options)
         return a.itemID < b.itemID
     end)
     return rows
+end
+
+-- How many of a row's item to craft for the alts: their need less the
+-- spare stock, at most what the Craft alts need (stock covers the From part
+-- first). From the alts' needs, so a row with the open letter credited
+-- (Errands:CreditLetter) gives what is still to craft. Returns craft,
+-- craftPart, fromPart.
+function SupplyPlan.CraftCount(row)
+    local craftPart, fromPart = 0, 0
+    local index
+    for index = 1, #(row.alts or {}) do
+        local alt = row.alts[index]
+        if alt.kind == "from" then
+            fromPart = fromPart + (alt.need or 0)
+        else
+            craftPart = craftPart + (alt.need or 0)
+        end
+    end
+    return math.min(craftPart, math.max(0, craftPart + fromPart - (row.spare or 0))), craftPart, fromPart
 end
 
 -- What to mail each alt now, from the bags only (the mailbox can't reach

@@ -288,7 +288,11 @@ function DerivedNeeds.Build(options)
         local nextOwn, nextSupply, nextAncestors, nextDepths
         crafts, derived, nextOwn, nextSupply, nextAncestors, nextDepths =
             derivePass(options, extraOwn, extraSupply, ancestors, depths)
-        if sameCounts(nextOwn, extraOwn) and sameCounts(nextSupply, extraSupply) then
+        -- Settled once the needs and the depths stop changing: equal needs
+        -- can still leave a deeper intermediate at a stale depth, and the
+        -- depths order the Craft button.
+        if sameCounts(nextOwn, extraOwn) and sameCounts(nextSupply, extraSupply)
+            and sameCounts(nextDepths, depths) then
             break
         end
         -- Every pass starts over from the lists: nothing from a stale pass

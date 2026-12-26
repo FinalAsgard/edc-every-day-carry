@@ -556,6 +556,35 @@ test.test("Supply glow items: the bank's withdrawals, the mailbox's sends, nothi
     test.assertTrue(world.state:SupplyPulseItems("mailbox")[LINEN])
 end)
 
+test.test("Supply glow items: the mailbox's sends credit the open letter, the bank's never do", function()
+    local world = bankerWorld()
+    world.state:SetCounts({ [FLOUR] = 1, [LINEN] = 20 })
+    local function letterHoldsAll(rows)
+        local credited = {}
+        local index
+        for index = 1, #rows do
+            local copy = {}
+            local key, value
+            for key, value in pairs(rows[index]) do
+                copy[key] = value
+            end
+            copy.alts = {}
+            local alt
+            for _, alt in ipairs(rows[index].alts) do
+                table.insert(copy.alts, { key = alt.key, name = alt.name, kind = alt.kind, need = 0 })
+            end
+            credited[index] = copy
+        end
+        return credited
+    end
+    test.assertTrue(world.state:SupplyPulseItems("mailbox")[LINEN], "uncredited: still a send")
+    test.assertEqual(nil, next(world.state:SupplyPulseItems("mailbox", letterHoldsAll)),
+        "the letter already holds it: Attach has nothing left, so no glow")
+    addon.BankSnapshot.Record(world.record.bank, { [LINEN] = 20 }, 100)
+    world.state:SetCounts({ [FLOUR] = 1 })
+    test.assertTrue(world.state:SupplyPulseItems("bank", letterHoldsAll)[LINEN], "the bank ignores the letter")
+end)
+
 test.test("Supply glow items are empty with no Supply work, and Mail extras hold back sends", function()
     local world = bankerWorld({ druidBags = { [BANDAGE] = 10 } })
     world.state:SetCounts({ [FLOUR] = 1, [LINEN] = 20 })

@@ -123,6 +123,22 @@ test.test("a derived reagent that is Craft (self) crafts its shortfall and deriv
     test.assertEqual(KIT, result.derived[LEATHER].from[1].craftedItemID)
 end)
 
+test.test("the passes go on until the depths settle, not only the needs", function()
+    -- A needs B, B needs C, C needs D; all listed once. B and C yield 2, so
+    -- the needs settle on pass 2 while C's depth only reaches 2 on pass 3.
+    local A, B, C, D = 201, 202, 203, 204
+    local recipes = {
+        [A] = { recipeID = 21, minYield = 1, reagents = { reagent(B, 1) } },
+        [B] = { recipeID = 22, minYield = 2, reagents = { reagent(C, 1) } },
+        [C] = { recipeID = 23, minYield = 2, reagents = { reagent(D, 1) } },
+    }
+    local result = build({ entries = { carry(A, 1), carry(B, 1), carry(C, 1) },
+        craftSelf = { [A] = true, [B] = true, [C] = true }, recipes = recipes })
+    test.assertEqual(0, result.crafts[A].depth)
+    test.assertEqual(1, result.crafts[B].depth)
+    test.assertEqual(2, result.crafts[C].depth, "C feeds B, which feeds A")
+end)
+
 test.test("a listed intermediate crafts its list min plus its derived need", function()
     local result = build({ entries = { carry(MYSTIC, 2), carry(KIT, 3) },
         craftSelf = { [MYSTIC] = true, [KIT] = true }, recipes = CHAIN, stock = { [KIT] = 1 } })

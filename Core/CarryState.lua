@@ -748,22 +748,39 @@ function State:Jobs(bankCount)
     return jobs
 end
 
+-- The reagents (DerivedNeeds.Reagents, recipe ignores left out) for
+-- crafting `count` of itemID for the alts, or nil (recipe not known).
+function State:SupplyReagents(itemID, count)
+    local record = self:Character()
+    local status, recipe = self:RecipeStatus(itemID)
+    if record == nil or status ~= "known" then
+        return nil
+    end
+    return addon.DerivedNeeds.Reagents(recipe, count, function(reagentID)
+        return Ignores.IsIgnored(record, Ignores.RECIPES, reagentID)
+    end)
+end
+
 -- Supply (SupplyPlan): what this character crafts that the other saved
 -- characters need, from their last saved lists, profiles, ignores, bags
--- and banks. Empty without a library.
+-- and banks. Empty without a library. A row to craft carries
+-- `craftsForAlts` (CraftsForAlts: whether this character's own source lets
+-- it craft the item for them), and when it does, its recipe status and
+-- reagents.
 function State:Supply(now)
     local rows = self:SupplyRows(now)
     local record = self:Character()
     local index
     for index = 1, #rows do
         local row = rows[index]
-        if row.craft > 0 and record ~= nil and self:CraftsForAlts(row.itemID) then
-            local status, recipe = self:RecipeStatus(row.itemID)
+        if row.craft > 0 then
+            row.craftsForAlts = record ~= nil and self:CraftsForAlts(row.itemID)
+        end
+        if row.craftsForAlts then
+            local status = self:RecipeStatus(row.itemID)
             row.status = status
             if status == "known" then
-                row.reagents = addon.DerivedNeeds.Reagents(recipe, row.craft, function(itemID)
-                    return Ignores.IsIgnored(record, Ignores.RECIPES, itemID)
-                end)
+                row.reagents = self:SupplyReagents(row.itemID, row.craft)
             else
                 row.statusText = addon.DerivedNeeds.STATUS_TEXT[status]
             end
@@ -859,12 +876,19 @@ function State:PulseItems(place)
 end
 
 -- The items Supply handles at `place` (PlaceJobs.SupplyItems): withdrawals
--- at the bank, sends at the mailbox. Nothing elsewhere.
-function State:SupplyPulseItems(place)
+-- at the bank, sends at the mailbox. Nothing elsewhere. credit (optional):
+-- function(rows) -> rows with the open letter credited
+-- (Errands:CreditLetter), so the mailbox sends match the Supply view and
+-- Attach; the bank's withdrawals always read the plain rows.
+function State:SupplyPulseItems(place, credit)
     if place ~= "bank" and place ~= "mailbox" then
         return {}
     end
-    return addon.PlaceJobs.SupplyItems(place, self:SupplyRows(), self:MailPromised())
+    local rows = self:SupplyRows()
+    if place == "mailbox" and credit ~= nil then
+        rows = credit(rows)
+    end
+    return addon.PlaceJobs.SupplyItems(place, rows, self:MailPromised())
 end
 
 -- Bag items already promised to Mail extras, kept out of the Supply sends.

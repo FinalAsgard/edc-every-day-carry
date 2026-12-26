@@ -37,7 +37,8 @@ end
 -- `craft` ({ shortfall, crafts, status, ... }). `short` counts the Still need
 -- items the launcher counts: those only the alts' crafts need (`supplyOnly`)
 -- are left out.
---           allSet, activeLists }.
+--           allSet, activeLists, crafts (options.crafts, every derived
+--           craft, Still need or not) }.
 -- Leave behind holds every item over its maximum: `extra` is how many to
 -- leave, and `mode` says whether a Carry count or a Limit set the maximum.
 -- Allow extras means no maximum, so those items never land here.
@@ -109,5 +110,6 @@ function CarrySummary.Build(options)
         leaveBehind = leaveBehind,
         allSet = #stillNeed == 0 and #leaveBehind == 0,
         activeLists = options.activeLists or {},
+        crafts = options.crafts or {},
     }
 end

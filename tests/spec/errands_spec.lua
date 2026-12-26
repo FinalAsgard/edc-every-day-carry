@@ -796,6 +796,21 @@ test.test("Supply sends get an Attach button per alt, with exact counts split of
     test.assertEqual(16, api.sides.bags["0:1"].count, "the rest stays, own kit included")
 end)
 
+test.test("CreditLetter lowers the recipient's need and keeps the rest of its fields (kind included)", function()
+    local supply = {
+        { itemID = 5, bags = 20, need = 6, alts = { { key = "druid", name = "Druid-Realm", need = 6, kind = "craft",
+            seenAt = 7 } } },
+    }
+    local api, errands = mailWorld({}, supply)
+    api.letter[1] = { itemID = 5, count = 4 }
+    api.recipient = "Druid"
+    local alt = errands:CreditLetter(supply)[1].alts[1]
+    test.assertEqual(2, alt.need, "4 already in the letter")
+    test.assertEqual("craft", alt.kind, "still a Craft alt, so its Craft count follows")
+    test.assertEqual(7, alt.seenAt)
+    test.assertEqual(6, supply[1].alts[1].need, "the plan's row is untouched")
+end)
+
 test.test("Attach for another character waits while the letter holds someone else's items", function()
     local api, errands = mailWorld({
         { itemID = 1, extra = 2, action = "mail", recipient = "thrall", recipientName = "Thrall-Realm" },

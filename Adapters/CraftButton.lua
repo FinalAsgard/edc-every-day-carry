@@ -108,8 +108,9 @@ function Button:InCombat()
 end
 
 -- Crafts the batch for the row's item. Call it from the click handler only.
+-- limit (optional): the most to craft (the count the button showed).
 -- Returns true, or false and why it didn't.
-function Button:Craft(itemID, wanted)
+function Button:Craft(itemID, wanted, limit)
     local context = self:Context(itemID)
     if context == nil then
         return false, "unknown recipe"
@@ -123,6 +124,10 @@ function Button:Craft(itemID, wanted)
     if offer == nil then
         return false, "nothing to craft"
     end
-    local ok = pcall(self:Api().CraftRecipe, offer.recipeID, offer.count)
+    local count = limit ~= nil and math.min(offer.count, limit) or offer.count
+    if count <= 0 then
+        return false, "nothing to craft"
+    end
+    local ok = pcall(self:Api().CraftRecipe, offer.recipeID, count)
     return ok
 end

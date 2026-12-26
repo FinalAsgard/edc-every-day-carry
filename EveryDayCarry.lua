@@ -432,7 +432,11 @@ local function startInterface(database, characterKey, character)
         exclusions = exclusions,
         supplyJob = function()
             local place = places:Place()
-            return place ~= nil and next(carry:SupplyPulseItems(place)) ~= nil
+            -- The open letter is credited as the Supply view and Attach do,
+            -- so the glow stops once Attach has nothing left.
+            return place ~= nil and next(carry:SupplyPulseItems(place, function(rows)
+                return addon.errands:CreditLetter(rows)
+            end)) ~= nil
         end,
         now = function()
             return client:GetTime()
