@@ -99,17 +99,35 @@ function State:SetCounts(counts, worn)
     self:Changed()
 end
 
+-- How long after the mailbox closes a rise in the bags still counts as
+-- taken from a letter: the bag scan is throttled, so the last pickup can be
+-- counted just after the mailbox shuts.
+CarryState.MAILBOX_GRACE_SECONDS = 1
+
 -- Whether the mailbox is open (PlaceWatcher): a rise in an item's bag count
 -- then is the player taking it from a letter.
 function State:SetMailboxOpen(open)
+    if self.mailboxOpen and open ~= true then
+        self.mailboxClosedAt = self.clock ~= nil and self.clock() or nil
+    end
     self.mailboxOpen = open == true
 end
 
--- With the mailbox open, a rise in an item's bag count from `before` is
--- taken off what is in the mail to this character, oldest first.
+-- Whether a rise in the bags now is taken from a letter: the mailbox is
+-- open, or closed within MAILBOX_GRACE_SECONDS.
+function State:AtMailbox()
+    if self.mailboxOpen then
+        return true
+    end
+    return self.mailboxClosedAt ~= nil and self.clock ~= nil
+        and self.clock() - self.mailboxClosedAt <= CarryState.MAILBOX_GRACE_SECONDS
+end
+
+-- At the mailbox (AtMailbox), a rise in an item's bag count from `before`
+-- is taken off what is in the mail to this character, oldest first.
 function State:TakeFromMailbox(before)
     local record = self:Character()
-    if not self.mailboxOpen or record == nil or type(record.incoming) ~= "table" or #record.incoming == 0 then
+    if not self:AtMailbox() or record == nil or type(record.incoming) ~= "table" or #record.incoming == 0 then
         return
     end
     local itemID, count
@@ -1048,9 +1066,11 @@ function State:BuildRequests(now, previous)
 end
 
 -- Drops what is no longer in the mail to this character: past its 30 days
--- (SupplyRequests.Expire), and for items it no longer lacks, whether or not
--- the pickup was seen (SupplyRequests.Covered). A need is the Kit check's
--- shortfall in the bags plus a storage need.
+-- (SupplyRequests.Expire), and whatever is beyond what it still lacks,
+-- whether or not the pickup was seen: each item's total in the mail is
+-- trimmed down to its live need, the excess off the oldest letters first
+-- (SupplyRequests.Trim). A need is the Kit check's shortfall in the bags
+-- plus a storage need.
 function State:ClearIncoming(record)
     if type(record.incoming) ~= "table" or #record.incoming == 0 then
         return
@@ -1063,7 +1083,7 @@ function State:ClearIncoming(record)
     for index = 1, #needs do
         storage[needs[index].itemID] = needs[index].need
     end
-    addon.SupplyRequests.Covered(record.incoming, function(itemID)
+    addon.SupplyRequests.Trim(record.incoming, function(itemID)
         local min = requirements[itemID] ~= nil and requirements[itemID].min or 0
         return math.max(0, min - (self.counts[itemID] or 0)) + (storage[itemID] or 0)
     end)

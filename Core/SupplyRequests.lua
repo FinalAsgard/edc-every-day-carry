@@ -287,19 +287,26 @@ function SupplyRequests.Take(incoming, itemID, count)
     return count - left
 end
 
--- Drops what is in the mail for items whose live need is gone (the player
--- has them, whether or not the pickup was seen). needOf: function(itemID)
--- -> how many the character still lacks. Returns how many entries went.
-function SupplyRequests.Covered(incoming, needOf)
-    local dropped = 0
+-- Trims each item's total in the mail down to its live need (the player
+-- has some or all of it, whether or not the pickup was seen), taking the
+-- excess off the oldest letters first. needOf: function(itemID) -> how many
+-- the character still lacks. Returns how many items came off.
+function SupplyRequests.Trim(incoming, needOf)
+    local totals = {}
     local index
-    for index = #incoming, 1, -1 do
-        if needOf(incoming[index].itemID) <= 0 then
-            table.remove(incoming, index)
-            dropped = dropped + 1
+    for index = 1, #incoming do
+        local entry = incoming[index]
+        totals[entry.itemID] = (totals[entry.itemID] or 0) + entry.count
+    end
+    local taken = 0
+    local itemID, total
+    for itemID, total in pairs(totals) do
+        local excess = total - math.max(0, needOf(itemID))
+        if excess > 0 then
+            taken = taken + SupplyRequests.Take(incoming, itemID, excess)
         end
     end
-    return dropped
+    return taken
 end
 
 -- What is in the mail to a character for itemID, with who sent it:

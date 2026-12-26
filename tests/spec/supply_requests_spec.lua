@@ -314,7 +314,7 @@ test.test("Supply asks again once the mail is past its 30 days", function()
     test.assertEqual(20, alfred:SupplyRows()[1].need)
 end)
 
-test.test("Take removes items from what is in the mail, oldest first; Covered drops met needs; Mail lists senders", function()
+test.test("Take removes items from what is in the mail, oldest first; Mail lists senders", function()
     local incoming = { { itemID = 10, count = 4, from = "alfred", sentAt = 1 },
         { itemID = 10, count = 6, from = "bram", sentAt = 2 }, { itemID = 11, count = 2, from = "alfred", sentAt = 3 } }
     local mail = SupplyRequests.Mail(incoming, 10)
@@ -327,14 +327,6 @@ test.test("Take removes items from what is in the mail, oldest first; Covered dr
     test.assertEqual("bram", incoming[1].from)
     test.assertEqual(4, SupplyRequests.Take(incoming, 10, 9), "only what is there comes off")
     test.assertEqual(1, #incoming)
-    test.assertEqual(1, SupplyRequests.Covered(incoming, function()
-        return 0
-    end))
-    test.assertEqual(0, #incoming)
-    local kept = { { itemID = 10, count = 1, from = "a", sentAt = 1 } }
-    test.assertEqual(0, SupplyRequests.Covered(kept, function()
-        return 3
-    end))
 end)
 
 -- Aria (playing) needs 20 of item 100 From Alfred and has 5; 12 are in the mail.
@@ -374,27 +366,58 @@ test.test("the Kit check keeps the need short but marks what is in the mail, and
 end)
 
 test.test("taking items at the mailbox clears them from the mail, oldest first", function()
-    local database, aria = mailWorld(12)
+    local database, aria, setNow = mailWorld(12)
     local record = database.characters.aria
     table.insert(record.incoming, { itemID = 100, count = 3, from = "alfred", sentAt = 950 })
-    aria:SetCounts({ [100] = 9 })
-    test.assertEqual(15, SupplyRequests.InTransit(record.incoming, 100), "mailbox closed: bags rising proves nothing")
+    aria:SetCounts({ [100] = 6 })
+    test.assertEqual(14, SupplyRequests.InTransit(record.incoming, 100), "mailbox closed: only the excess over the need goes")
     aria:SetMailboxOpen(true)
-    aria:SetCounts({ [100] = 14 })
-    test.assertEqual(10, SupplyRequests.InTransit(record.incoming, 100), "5 taken off the oldest letter")
+    aria:SetCounts({ [100] = 11 })
+    test.assertEqual(9, SupplyRequests.InTransit(record.incoming, 100), "5 taken off the oldest letter")
     test.assertEqual(900, record.incoming[1].sentAt)
-    test.assertEqual(7, record.incoming[1].count)
-    aria:SetCounts({ [100] = 12 })
-    test.assertEqual(10, SupplyRequests.InTransit(record.incoming, 100), "a fall takes nothing off")
+    test.assertEqual(6, record.incoming[1].count)
+    aria:SetCounts({ [100] = 9 })
+    test.assertEqual(9, SupplyRequests.InTransit(record.incoming, 100), "a fall takes nothing off")
     aria:SetMailboxOpen(false)
-    aria:SetCounts({ [100] = 19 })
-    test.assertEqual(10, SupplyRequests.InTransit(record.incoming, 100), "closed again: nothing taken")
+    setNow(1000 + addon.CarryState.MAILBOX_GRACE_SECONDS + 1)
+    aria:SetCounts({ [100] = 10 })
+    test.assertEqual(9, SupplyRequests.InTransit(record.incoming, 100), "closed again: nothing taken")
 end)
 
 test.test("a missed pickup clears once the need is met", function()
     local database, aria = mailWorld(12)
     aria:SetCounts({ [100] = 20 })
     test.assertEqual(0, #database.characters.aria.incoming, "the live count covers the need")
+end)
+
+test.test("a missed partial pickup trims what is in the mail to the live need, oldest letters first", function()
+    local database, aria = mailWorld(12)
+    local record = database.characters.aria
+    table.insert(record.incoming, { itemID = 100, count = 3, from = "alfred", sentAt = 950 })
+    aria:SetCounts({ [100] = 17 })
+    test.assertEqual(3, SupplyRequests.InTransit(record.incoming, 100), "no more in the mail than the 3 still lacked")
+    test.assertEqual(1, #record.incoming)
+    test.assertEqual(950, record.incoming[1].sentAt, "the excess came off the oldest letter")
+    test.assertEqual(3, needOf(aria, 100).inMail.count)
+    aria:SetCounts({ [100] = 18 })
+    test.assertEqual(2, SupplyRequests.InTransit(record.incoming, 100), "trimmed again as the need falls")
+end)
+
+test.test("a pickup in the bag scan just after the mailbox closes still comes off the mail", function()
+    local database, aria, setNow = mailWorld(12)
+    local record = database.characters.aria
+    aria:SetMailboxOpen(true)
+    aria:SetMailboxOpen(false)
+    aria:SetCounts({ [100] = 17 })
+    test.assertEqual(0, #record.incoming, "the 12 taken count as picked up")
+    test.assertEqual(3, aria:Jobs().stillNeed[1].shortfall, "the real shortfall shows")
+    test.assertEqual(3, record.requests.alfred[100].count)
+    record.incoming = { { itemID = 100, count = 3, from = "alfred", sentAt = 900 } }
+    aria:SetMailboxOpen(true)
+    aria:SetMailboxOpen(false)
+    setNow(1000 + addon.CarryState.MAILBOX_GRACE_SECONDS + 1)
+    aria:SetCounts({ [100] = 18 })
+    test.assertEqual(2, SupplyRequests.InTransit(record.incoming, 100), "long after closing a rise is not a pickup")
 end)
 
 test.test("the requester drops mail older than 30 days when its needs recompute", function()
