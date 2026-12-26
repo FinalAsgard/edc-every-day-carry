@@ -253,13 +253,20 @@ function View:Build(parent)
     return page
 end
 
--- Saves what's in a keep box, or puts the saved amount back.
+-- Saves what's in a keep box, or puts the saved amount back. The amount
+-- goes to the item the box was focused for (row.editing): the rows may
+-- re-sort while it is typed.
 function View:CommitKeep(row)
-    if row.itemID == nil or self.state:Storage()[row.itemID] == nil then
+    local itemID = row.editing or row.itemID
+    row.editing = nil
+    if itemID == nil or self.state:Storage()[itemID] == nil then
         return
     end
-    local keep = self.state:SetStorageKeep(row.itemID, row.keepBox:GetText())
-    if keep == nil then
+    local keep = self.state:SetStorageKeep(itemID, row.keepBox:GetText())
+    if keep == nil and itemID == row.itemID then
+        row.keepBox:SetText(tostring(self.state:Storage()[itemID]))
+    end
+    if itemID ~= row.itemID and row.itemID ~= nil and self.state:Storage()[row.itemID] ~= nil then
         row.keepBox:SetText(tostring(self.state:Storage()[row.itemID]))
     end
 end
@@ -350,10 +357,14 @@ function View:Row(index)
     keepBox:SetScript("OnMouseWheel", function(_, delta)
         self:StepKeep(row, delta)
     end)
+    keepBox:SetScript("OnEditFocusGained", function()
+        row.editing = row.itemID
+    end)
     keepBox:SetScript("OnEditFocusLost", function()
         self:CommitKeep(row)
     end)
     keepBox:SetScript("OnEscapePressed", function()
+        row.editing = nil
         if row.itemID ~= nil and self.state:Storage()[row.itemID] ~= nil then
             keepBox:SetText(tostring(self.state:Storage()[row.itemID]))
         end
