@@ -38,6 +38,12 @@ local MissionProfiles = {
     MESSAGE_SECONDS = 4,
     NO_PROFILES = "No profiles yet. Choose New profile above, then tick the lists it uses.",
     NOTHING = "Nothing here yet.",
+    -- Section heading colors (Theme names) and what each section means.
+    SECTION_COLORS = { onHand = "gold", leaveBehind = "short" },
+    SECTION_INFO = {
+        onHand = "On Hand: items this profile has you carry (the Carry entries of its lists).",
+        leaveBehind = "Leave Behind: items this profile limits, so extras are left behind (the Limit entries).",
+    },
     HINTS = {
         carry = "bring exactly this many",
         limit = "carry at most this many",
@@ -62,6 +68,7 @@ function MissionProfiles.Create(options)
         state = options.state,
         itemInfo = options.itemInfo,
         onNewList = options.onNewList or function() end,
+        onSetStorage = options.onSetStorage,
         characterName = options.characterName or function()
             return ""
         end,
@@ -550,17 +557,26 @@ function View:RefreshBody(chosen)
                 title = Theme.Text(list, "", "semibold", 12, "label"),
                 hint = Theme.Text(list, MissionProfiles.HINTS[section.mode], "regular", 11, "label"),
             }
-            heading.hint:SetPoint("LEFT", heading.title, "RIGHT", 8, 0)
+            heading.info = addon.KitCheck.IconButton(self, list, addon.KitCheck.INFO_ICON)
+            heading.info:ClearAllPoints()
+            heading.info:SetPoint("LEFT", heading.title, "RIGHT", 6, 0)
+            heading.info.lines = { MissionProfiles.SECTION_INFO[section.key] }
+            heading.info:Show()
+            heading.hint:SetPoint("LEFT", heading.info, "RIGHT", 8, 0)
             self.sectionHeadings[sectionIndex] = heading
         end
         if chosen == nil then
             heading.title:Hide()
+            heading.info:Hide()
             heading.hint:Hide()
         else
             if y > 0 then
                 y = y + MissionProfiles.SECTION_GAP
             end
-            heading.title:SetText(string.upper(section.title) .. " · " .. section.count)
+            heading.title:SetText(string.upper(section.title) .. " · " .. section.count
+                .. (section.count == 1 and " item" or " items"))
+            heading.title:SetTextColor(Theme.Color(MissionProfiles.SECTION_COLORS[section.key] or "label"))
+            heading.info:Show()
             heading.title:ClearAllPoints()
             heading.title:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
             heading.title:Show()
@@ -1018,6 +1034,11 @@ function View:RowActions(row)
             self.state:SetAction(itemID, kind, key, name)
         end)
     end })
+    if self.onSetStorage ~= nil then
+        table.insert(actions, { addon.KitCheck.SET_STORAGE, function()
+            self.onSetStorage(itemID)
+        end })
+    end
     table.insert(actions, { "Remove", function()
         self:Remove({ listId = listId, itemID = itemID })
     end })

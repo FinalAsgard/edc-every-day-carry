@@ -397,6 +397,9 @@ local function startInterface(database, characterKey, character)
                 state = carry,
                 itemInfo = itemInfo,
                 onNewList = openNewList,
+                onSetStorage = function(itemID)
+                    window:EditStorage(itemID)
+                end,
                 characterName = getCharacterName,
             }),
             lists = addon.MyLists.Create({
@@ -404,6 +407,9 @@ local function startInterface(database, characterKey, character)
                 state = carry,
                 itemInfo = itemInfo,
                 onNewList = openNewList,
+                onSetStorage = function(itemID)
+                    window:EditStorage(itemID)
+                end,
                 onAddExisting = function()
                     window:ShowPage("library")
                 end,

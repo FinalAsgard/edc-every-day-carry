@@ -1257,7 +1257,9 @@ end
 function View:IconButton(row, path)
     local button = self:CreateFrame("Button", row)
     button:SetSize(14, 14)
-    button:SetPoint("LEFT", row.name, "LEFT", 0, 0)
+    if row.name ~= nil then
+        button:SetPoint("LEFT", row.name, "LEFT", 0, 0)
+    end
     button.texture = button:CreateTexture(nil, "OVERLAY")
     button.texture:SetAllPoints(button)
     button.texture:SetTexture(path)
@@ -1328,6 +1330,8 @@ function View.ReserveName(row, reserve)
 end
 
 KitCheck.PlaceIcon = View.PlaceIcon
+-- The same icon button, for pages that put one beside a heading.
+KitCheck.IconButton = View.IconButton
 
 -- "12 / 20": the count carried in the short color, the need muted.
 function KitCheck.CountText(have, need)

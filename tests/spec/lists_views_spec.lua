@@ -143,11 +143,15 @@ local function newWorld(base)
             return world.place.zone, world.place.subzone
         end })
     world.lists = addon.MyLists.Create({ environment = environment, state = state, itemInfo = itemInfo,
-        onNewList = openNewList, onAddExisting = function()
+        onSetStorage = function(itemID)
+            window:EditStorage(itemID)
+        end, onNewList = openNewList, onAddExisting = function()
             window:ShowPage("library")
         end })
     world.profiles = addon.MissionProfiles.Create({ environment = environment, state = state, itemInfo = itemInfo,
-        onNewList = openNewList, characterName = function()
+        onSetStorage = function(itemID)
+            window:EditStorage(itemID)
+        end, onNewList = openNewList, characterName = function()
             return "Aria"
         end })
     world.storage = addon.StorageEditor.Create({ environment = environment, state = state, itemInfo = itemInfo,
@@ -829,15 +833,57 @@ test.test("a list's heading shows who shares it and which other profiles use it,
     openProfiles(world)
 
     local shown = texts(world, world.profiles.page)
-    test.assertContains(shown, "Shared with Brin · Also in Raid")
-    local count = select(2, string.gsub(shown, "Shared with Brin", ""))
+    test.assertContains(shown, "List shared with Brin · Also in Raid")
+    local count = select(2, string.gsub(shown, "List shared with Brin", ""))
     test.assertEqual(2, count, "once under each section")
     test.assertEqual(nil, string.find(shown, "Also in Trip", 1, true), "the viewed profile isn't named")
     world.state:SetChecked(raid, shared, false)
     world.state:SelectProfile(trip)
     world.state:Changed()
-    test.assertContains(texts(world, world.profiles.page), "Shared with Brin")
+    test.assertContains(texts(world, world.profiles.page), "List shared with Brin")
     test.assertEqual(nil, string.find(texts(world, world.profiles.page), "Also in", 1, true))
+end)
+
+test.test("the profile editor's section headings are colored, count items, and carry an info tooltip", function()
+    local world = newWorld({ carry(100, 1) })
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5), { itemID = 400, mode = "limit", count = 3,
+        allowExtras = false, anyRank = false } })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+
+    local shown = texts(world, world.profiles.page)
+    test.assertContains(shown, "ON HAND · 2 items")
+    test.assertContains(shown, "LEAVE BEHIND · 1 item")
+    local heads = world.profiles.sectionHeadings
+    test.assertContains(heads[1].info.lines[1], "the Carry entries of its lists")
+    test.assertContains(heads[2].info.lines[1], "the Limit entries")
+    test.assertTrue(heads[1].info:IsShown())
+    test.assertEqual("Interface\\FriendsFrame\\InformationIcon", heads[1].info.texture.texture)
+end)
+
+test.test("Set storage amount in the profile editor opens Manage Storage on that item", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+    local row = editorRow(world, "Major Healing Potion")
+    row.scripts.OnMouseUp(row, "RightButton")
+    local menu = world.profiles.menu
+    local at
+    local index
+    for index = 1, #menu.items do
+        if menu.items[index]:IsVisible() and menu.items[index].label.text == "Set storage amount" then
+            at = index
+        end
+    end
+    test.assertTrue(at ~= nil)
+    click(menu.items[at])
+    test.assertEqual("storage", world.window.model.page)
+    test.assertEqual(1, world.database.characters.aria.storage[200])
 end)
 
 test.test("hiding the Mission profiles page closes its row menu and both dropdowns", function()
@@ -895,7 +941,7 @@ test.test("editing a row in the profile editor changes the list itself", functio
             labels[#labels + 1] = menu.items[index].label.text
         end
     end
-    test.assertEqual("Allow extras,Move to Limit,Set Source Location ›,Set Disposition ›,Remove", table.concat(labels, ","))
+    test.assertEqual("Allow extras,Move to Limit,Set Source Location ›,Set Disposition ›,Set storage amount,Remove", table.concat(labels, ","))
     click(menu.items[1])
     test.assertTrue(items[1].allowExtras)
 
@@ -2331,6 +2377,16 @@ local function editList(world, id)
     return world.lists.editor
 end
 
+test.test("Set storage amount in the My List editor opens Manage Storage on that item", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local editor = editList(world, id)
+    editor.rows[1].scripts.OnMouseUp(editor.rows[1], "RightButton")
+    chooseMenu(editor, "Set storage amount")
+    test.assertEqual("storage", world.window.model.page)
+    test.assertEqual(1, world.database.characters.aria.storage[200])
+end)
+
 test.test("the editor's right-click sets a row's source, with a Craft on picker listing me first", function()
     local world = newWorld()
     world.database.characters.zed = addon.Persistence.NewCharacter("Zed")
@@ -2341,7 +2397,7 @@ test.test("the editor's right-click sets a row's source, with a Craft on picker 
     test.assertFalse(row.routes:IsShown(), "no tag on the defaults")
 
     row.scripts.OnMouseUp(row, "RightButton")
-    test.assertEqual("Allow extras,Move to Limit,Set Source Location ›,Set Disposition ›,Ignore on this character,Remove",
+    test.assertEqual("Allow extras,Move to Limit,Set Source Location ›,Set Disposition ›,Set storage amount,Ignore on this character,Remove",
         editorMenuLabels(editor))
     chooseMenu(editor, "Set Source Location ›")
     test.assertTrue(editor.menuCatcher:IsShown(), "a submenu keeps the menu open")
