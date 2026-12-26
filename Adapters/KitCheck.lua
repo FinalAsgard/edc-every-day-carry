@@ -1033,7 +1033,7 @@ function View:StorageCraftSpec()
                 local name = self.itemInfo:Get(itemID) or need.name or tostring(itemID)
                 return {
                     job = "craftStorage",
-                    label = "Craft " .. (offer.items or offer.count) .. " " .. name .. " for storage",
+                    label = "Craft " .. offer.count .. " " .. name .. " for storage",
                     primary = false,
                     section = "storage",
                     itemID = itemID,

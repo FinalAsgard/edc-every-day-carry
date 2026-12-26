@@ -848,7 +848,7 @@ test.test("Supply never withdraws the kept bank stock: spare bags supply the alt
     test.assertEqual(5, SupplyPlan.Withdrawals({ row })[1].count, "only the 5 over keep come out")
 end)
 
-test.test("Craft for storage counts items, not crafts, and leaves the reagents the Kit carries", function()
+test.test("Craft for storage counts crafts, like the Kit's own button, and leaves the reagents the Kit carries", function()
     local state, database = supplyWorld(nil)
     table.insert(database.characters.aria.characterList, carry(5, 3))
     state:AddStorage(1)
@@ -858,7 +858,7 @@ test.test("Craft for storage counts items, not crafts, and leaves the reagents t
     local crafter = {
         OfferForItems = function(_, itemID, items, reserved)
             asked = { itemID = itemID, items = items, reserved = reserved }
-            return { text = "Craft 2", count = 2, items = 10 }, 2
+            return { text = "Craft 2", count = 2 }, 2
         end,
         Craft = function() end,
     }
@@ -874,7 +874,7 @@ test.test("Craft for storage counts items, not crafts, and leaves the reagents t
         itemInfo = addon.ItemInfo.Create(environment) })
     view:Build(environment.CreateFrame("Frame"))
     local spec = view:StorageCraftSpec()
-    test.assertEqual("Craft 10 Thing 1 for storage", spec.label, "2 crafts of 5 make 10")
+    test.assertEqual("Craft 2 Thing 1 for storage", spec.label, "the label counts crafts")
     test.assertEqual(9, asked.items, "keep 10 less the 1 banked")
     test.assertTrue(asked.reserved ~= nil, "the Kit's reagents are reserved")
     test.assertEqual(3, asked.reserved[5], "the Kit carries 3 of item 5")

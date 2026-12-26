@@ -85,8 +85,7 @@ function Button:Offer(itemID, wanted, reserved)
 end
 
 -- The button for a Supply row, which counts items rather than crafts: the
--- crafts are the items over the recipe's yield. Returns the offer (with
--- `items`: what its crafts make at the recipe's minimum yield) and the
+-- crafts are the items over the recipe's yield. Returns the offer and the
 -- crafts wanted (what a click passes to Craft), or nil. reserved: as Offer.
 function Button:OfferForItems(itemID, items, reserved)
     local status, recipe = self.state:RecipeStatus(itemID)
@@ -98,8 +97,6 @@ function Button:OfferForItems(itemID, items, reserved)
     if offer == nil then
         return nil
     end
-    local yield = type(recipe.minYield) == "number" and recipe.minYield >= 1 and recipe.minYield or 1
-    offer.items = offer.count * yield
     return offer, wanted
 end
 
