@@ -2969,3 +2969,36 @@ test.test("Set storage amount on a Kit check row opens Manage Storage on that it
     test.assertEqual(1, world.database.characters.aria.storage[200])
     test.assertEqual("storage", world.window.model.page)
 end)
+
+test.test("the Kit check's For Storage section lists storage shortfalls even when the Kit is squared away, and asks to open the bank when it was never seen", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 10)
+    world.window:Show()
+    test.assertContains(texts(world), "FOR STORAGE")
+    test.assertContains(texts(world), "Open your bank once so EDC can count it.")
+
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 4 } }
+    world.state:Changed()
+    local shown = texts(world)
+    test.assertContains(shown, "FOR STORAGE · 1")
+    test.assertContains(shown, "Major Healing Potion")
+    test.assertContains(shown, "/ 10")
+    test.assertFalse(string.find(shown, "STILL NEED", 1, true) ~= nil, "the need section stays about what is carried")
+
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 10 } }
+    world.state:Changed()
+    test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil, "nothing short: no section")
+end)
+
+test.test("bank overage appears in For Storage as a Take only when the disposition sends it elsewhere", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 10)
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 25 } }
+    world.window:Show()
+    world.state:Changed()
+    test.assertFalse(string.find(texts(world), "over storage", 1, true) ~= nil, "Bank disposition: stays in the bank")
+    world.state:SetAction(200, "vendor")
+    test.assertContains(texts(world), "Take 15 from bank · over storage")
+end)

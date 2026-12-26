@@ -15,6 +15,7 @@ local addon = test.newAddon(
     "Core/SupplyPlan.lua",
     "Core/SupplyGroups.lua",
     "Core/BankSnapshot.lua",
+    "Core/StorageList.lua",
     "Core/CharacterSnapshot.lua",
     "Core/PlaceJobs.lua",
     "Core/ErrandPlan.lua",
@@ -1203,4 +1204,22 @@ test.test("a letter already addressed to the full name is that character's", fun
     test.assertEqual("Attach for Thrall*", labels(errands), "not \"for someone else\"")
     api.recipient = "Thrall"
     test.assertContains(labels(errands), "someone else", "just the first name could be another Thrall")
+end)
+
+test.test("at a merchant a storage shortfall has its own Buy for storage button, apart from the red Buy", function()
+    local world = errandWorld({ vendorRow(2, 6, "vendor") })
+    local record = world.state:Character()
+    addon.CharacterRoutes.SetSource(record, 3, "vendor")
+    record.storage = { [3] = 10 }
+    record.bank = { seenAt = 1, counts = { [3] = 4 } }
+    world.api.goods[2] = { index = 1, price = 100, bundle = 1, maxStack = 20 }
+    world.api.goods[3] = { index = 2, price = 100, bundle = 1, maxStack = 20 }
+    world.api.money = 100000
+    world.places:Set("merchant")
+    test.assertEqual("Buy 6 · 6s*,Buy 6 for storage · 6s", buttonLabels(world))
+    world.errands:Start("buyStorage")
+    world.api:RunTimers()
+    test.assertEqual("done", world.runner:State().status)
+    test.assertEqual(6, world.api:CountItem(3))
+    test.assertEqual(0, world.api:CountItem(2), "the need buy is untouched")
 end)

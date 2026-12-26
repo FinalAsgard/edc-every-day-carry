@@ -881,6 +881,13 @@ function State:Jobs(bankCount)
             inBank = bankCount ~= nil and bankCount(item.itemID) or 0,
         })
     end
+    -- Storage shortfalls are bought for the bank by their own errand.
+    jobs.storage = {}
+    local needs = self:StorageNeeds()
+    for index = 1, #needs do
+        table.insert(jobs.storage, { itemID = needs[index].itemID, shortfall = needs[index].need,
+            source = self:Routes(needs[index].itemID).source, inBank = 0 })
+    end
     return jobs
 end
 
@@ -899,6 +906,34 @@ function State:StorageNeeds()
         needs[index].line = addon.RowRoutes.Tag(self:Routes(needs[index].itemID)) or "No source set"
     end
     return needs
+end
+
+-- The Kit check's For Storage section: the storage shortfalls (kind "need",
+-- StorageNeeds) and what the bank holds over its keep amount that a
+-- disposition sends elsewhere (kind "take", summary.overage), by name.
+-- Rows: { kind, itemID, name, need (need), keep, bank, spare, line (need),
+-- extra (take) }.
+function State:ForStorage()
+    local rows = {}
+    local needs = self:StorageNeeds()
+    local index
+    for index = 1, #needs do
+        local need = needs[index]
+        table.insert(rows, { kind = "need", itemID = need.itemID, name = need.name, need = need.need,
+            keep = need.keep, bank = need.bank, spare = need.spare, line = need.line })
+    end
+    local overage = self:Summary().overage or {}
+    for index = 1, #overage do
+        table.insert(rows, { kind = "take", itemID = overage[index].itemID, name = overage[index].name,
+            extra = overage[index].extra })
+    end
+    table.sort(rows, function(a, b)
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.kind < b.kind
+    end)
+    return rows
 end
 
 -- Whether stored items are waiting on a first look at the bank: the storage

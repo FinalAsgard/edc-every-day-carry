@@ -544,6 +544,7 @@ function View:BuildNeed(page)
     need.scroll, need.list = scroll, list
     need.needHeading = Theme.Text(list, "", "semibold", 12, "label")
     need.leaveHeading = Theme.Text(list, "", "semibold", 12, "label")
+    need.storageHeading = Theme.Text(list, "", "semibold", 12, "label")
     need.groupHeadings = {}
     self.need = need
 end
@@ -1001,6 +1002,46 @@ function View:CraftSpec()
     return nil
 end
 
+-- The "Craft N <item> for storage" button, or nil: the first storage
+-- shortfall sourced Craft (self) whose recipe is known and craftable now.
+-- Not a primary (red) button: it can be skipped. Returns { job, label,
+-- primary, section, onClick, itemID, count, wanted }.
+function View:StorageCraftSpec()
+    if self.crafter == nil or self.state.StorageNeeds == nil then
+        return nil
+    end
+    local needs = self.state:StorageNeeds()
+    local index
+    for index = 1, #needs do
+        local need = needs[index]
+        if self.state:Routes(need.itemID).source == "craft" then
+            local offer, wanted = self.crafter:OfferForItems(need.itemID, need.need, nil)
+            if offer ~= nil then
+                local itemID = need.itemID
+                local name = self.itemInfo:Get(itemID) or need.name or tostring(itemID)
+                return {
+                    job = "craftStorage",
+                    label = "Craft " .. offer.count .. " " .. name .. " for storage",
+                    primary = false,
+                    section = "storage",
+                    itemID = itemID,
+                    count = offer.count,
+                    wanted = wanted,
+                    onClick = function()
+                        local current = self:StorageCraftSpec()
+                        if current == nil or current.itemID ~= itemID then
+                            self:Refresh()
+                            return
+                        end
+                        self.crafter:Craft(itemID, current.wanted, math.min(offer.count, current.count))
+                    end,
+                }
+            end
+        end
+    end
+    return nil
+end
+
 -- A Craft button click: plans again from the current state and crafts only
 -- when the same item is still next, never more than the button showed
 -- (`shown`) nor than the new plan wants and the reagents allow.
@@ -1021,6 +1062,11 @@ function View:RefreshErrands()
     local craft = self:CraftSpec()
     if craft ~= nil then
         table.insert(buttons, craft)
+    end
+    -- The storage buttons come last, apart from the need buttons.
+    local storageCraft = self:StorageCraftSpec()
+    if storageCraft ~= nil then
+        table.insert(buttons, storageCraft)
     end
     local x, line = 0, 0
     local index
@@ -1456,6 +1502,7 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             local row = self:Row(rowIndex)
             local name, icon = self.itemInfo:Get(item.itemID)
             row.itemID = item.itemID
+            row.storage = nil
             row.sourceId = item.sourceId
             row.icon:SetTexture(icon)
             row.name:SetText(name)
@@ -1520,6 +1567,75 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
     return y, rowIndex, groupIndex
 end
 
+-- The For Storage section from y: one row per storage shortfall (what the
+-- bank is short of, sourced like a need) and per overage to take out of the
+-- bank (what a disposition sends elsewhere), or the open-the-bank line when
+-- the bank has never been seen. Returns the next y and row index.
+function View:StorageSection(rows, unseen, y, rowIndex)
+    local list = self.need.list
+    local heading = self.need.storageHeading
+    if #rows == 0 and not unseen then
+        heading:Hide()
+        return y, rowIndex
+    end
+    if y > 0 then
+        y = y + KitCheck.SECTION_GAP
+    end
+    heading:SetText("FOR STORAGE" .. (#rows > 0 and (" · " .. #rows) or ""))
+    heading:ClearAllPoints()
+    heading:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+    heading:Show()
+    y = y + KitCheck.SECTION_HEADING
+    if #rows == 0 then
+        local label = self:PlaceHeading(self.storageLabel)
+        label:SetText(KitCheck.OPEN_BANK_TEXT)
+        label:ClearAllPoints()
+        label:SetPoint("TOPLEFT", list, "TOPLEFT", 2, -y)
+        label:Show()
+        self.storageLabel = self.storageLabel + 1
+        return y + KitCheck.GROUP_HEADING, rowIndex
+    end
+    local index
+    for index = 1, #rows do
+        local entry = rows[index]
+        local row = self:Row(rowIndex)
+        local name, icon = self.itemInfo:Get(entry.itemID)
+        row.itemID = entry.itemID
+        row.sourceId, row.entry, row.derived = nil, nil, nil
+        row.storage = true
+        row.section = entry.kind == "need" and "need" or "leave"
+        row.icon:SetTexture(icon)
+        row.name:SetText(name)
+        row.source:SetText("")
+        row.tooltipLines, row.sourceAge, row.listName, row.group = nil, nil, nil, nil
+        View.PlaceIcon(row, row.warning, {}, name, 0)
+        View.PlaceIcon(row, row.info, {}, name, 0)
+        row.bank.age = nil
+        row.bank:Hide()
+        local route
+        if entry.kind == "need" then
+            row.count:SetText(KitCheck.CountText(entry.bank + entry.spare, entry.keep))
+            route = entry.line
+        else
+            row.count:SetText("+" .. entry.extra)
+            route = "Take " .. entry.extra .. " from bank · over storage"
+        end
+        row.routeForgotten = false
+        row.route:SetText(route)
+        row.route:SetTextColor(Theme.Color("label"))
+        row.route:Show()
+        row.count:ClearAllPoints()
+        row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+        row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
+        row:Show()
+        y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
+        rowIndex = rowIndex + 1
+    end
+    return y, rowIndex
+end
+
 function View:Refresh()
     if self.page == nil then
         return
@@ -1533,12 +1649,17 @@ function View:Refresh()
     self:RefreshSupplySwitch(supplyGroups)
     self:RefreshErrands()
     local need = self.need
+    -- For Storage shows whenever there is a shortfall (or the bank is
+    -- unseen), whether or not the Kit is short.
+    local storageRows = self.state.ForStorage ~= nil and self.state:ForStorage() or {}
+    local storageUnseen = self.state.StorageUnseen ~= nil and self.state:StorageUnseen() or false
+    self.squaredAway = summary.allSet and #storageRows == 0 and not storageUnseen
     if self.tab == "supply" then
         need:Hide()
         self.squared:Hide()
         self.supply:Show()
         self.contentHeight = self:RefreshSupply(supplyGroups)
-    elseif summary.allSet then
+    elseif self.squaredAway then
         self.supply:Hide()
         need:Hide()
         self.squared:Show()
@@ -1561,6 +1682,9 @@ function View:Refresh()
         y, rowIndex, groupIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", summary.leaveBehind, function(item)
             return KitCheck.LeaveText(item.extra, item.mode, item.max)
         end, y, rowIndex, groupIndex)
+        self.storageLabel = groupIndex
+        y, rowIndex = self:StorageSection(storageRows, storageUnseen, y, rowIndex)
+        groupIndex = self.storageLabel
         local index
         for index = groupIndex, #need.groupHeadings do
             need.groupHeadings[index]:Hide()
@@ -1568,6 +1692,7 @@ function View:Refresh()
         for index = rowIndex, #self.rows do
             self.rows[index].itemID = nil
             self.rows[index].sourceId = nil
+            self.rows[index].storage = nil
             self.rows[index].entry = nil
             self.rows[index].derived = nil
             self.rows[index].warning.lines = nil
@@ -1644,7 +1769,7 @@ end
 
 -- The header and the items (or Squared away), above the ignored line.
 function View:ItemsHeight()
-    if self.summary == nil or (self.summary.allSet and self.tab ~= "supply") then
+    if self.summary == nil or (self.squaredAway and self.tab ~= "supply") then
         return self:HeaderHeight() + KitCheck.SQUARED_HEIGHT
     end
     return self:HeaderHeight() + 12 + self.contentHeight + 6
@@ -1658,7 +1783,7 @@ function View:RowMenuActions(row)
     local actions = {}
     local listId, itemID = row.sourceId, row.itemID
     local editor = self.state:EditorFor(listId)
-    if (editor ~= nil and row.entry ~= nil) or (row.derived ~= nil and self.state:Character() ~= nil) then
+    if (editor ~= nil and row.entry ~= nil) or ((row.derived ~= nil or row.storage == true) and self.state:Character() ~= nil) then
         local _, _, characters = self.state:RouteCharacters()
         if row.section == "need" then
             table.insert(actions, { addon.RowRoutes.SOURCE_MENU .. " ›", nil, submenu = function()
