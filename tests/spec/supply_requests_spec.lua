@@ -489,6 +489,18 @@ test.test("mail for the Kit leaves the bank stock for storage: no storage need w
     test.assertEqual(10, aria:StorageNeeds()[1].need, "the Kit draws the 10 the mail leaves short")
 end)
 
+test.test("a request credits the mail once: the supplier takes off its own letters", function()
+    local database, aria = mailWorld(5)
+    local record = database.characters.aria
+    record.bank = { seenAt = 1, counts = { [100] = 15 } }
+    aria:AddStorage(100)
+    aria:SetStorageKeep(100, 10)
+    aria:Changed()
+    test.assertEqual(5, aria:StorageNeeds()[1].need, "errands: the Kit takes its mail first")
+    test.assertEqual(10, record.requests.alfred[100].count,
+        "30 wanted, 20 held: the 10 asked, of which Alfred's 5 in the mail come off on his side")
+end)
+
 test.test("a changed source does not ask again for what is in the mail from the old supplier", function()
     local database, aria = mailWorld(12)
     local record = database.characters.aria
@@ -515,7 +527,7 @@ test.test("with the bank open, the live-need trim waits for coherent counts", fu
     test.assertEqual(2, SupplyRequests.InTransit(record.incoming, 100), "closing trims to the live need")
 end)
 
-test.test("saving requests works out the own requirements and storage needs once per change", function()
+test.test("saving requests works out the own requirements once and each kind of storage need once per change", function()
     local _, aria = mailWorld(12)
     local calls = { own = 0, storage = 0 }
     local State = getmetatable(aria).__index
@@ -523,16 +535,21 @@ test.test("saving requests works out the own requirements and storage needs once
         calls.own = calls.own + 1
         return State.OwnRequirements(self)
     end
-    aria.StorageNeeds = function(self)
+    local gross = 0
+    aria.StorageNeeds = function(self, asked)
         calls.storage = calls.storage + 1
-        return State.StorageNeeds(self)
+        if asked then
+            gross = gross + 1
+        end
+        return State.StorageNeeds(self, asked)
     end
     local baseline = { own = 0, storage = 0 }
     aria:Summary()
     baseline.own, baseline.storage = calls.own, calls.storage
     calls.own, calls.storage = 0, 0
     aria:SaveRequests()
-    test.assertEqual(1, calls.storage)
+    test.assertEqual(2, calls.storage, "once for the trim and once for the requests")
+    test.assertEqual(1, gross, "the requests' storage needs leave the mail out")
     test.assertEqual(1, calls.own - baseline.own, "once, besides what one Summary needs")
 end)
 
@@ -554,8 +571,19 @@ test.test("Reconcile drops what was taken: no letter from the sender past the ma
     test.assertEqual(12, SupplyRequests.Reconcile(incoming, {}, 100 + HOUR, HOUR))
     test.assertEqual(0, #incoming)
     incoming = mailEntries()
-    test.assertEqual(12, SupplyRequests.Reconcile(incoming, { alfred = {} }, 200, HOUR),
-        "the sender's letter is in but holds none of it")
+    test.assertEqual(8, SupplyRequests.Reconcile(incoming, { alfred = {} }, HOUR, HOUR),
+        "the sender's letter holds none of it: only the entry past the delay comes off")
+    test.assertEqual(4, SupplyRequests.InTransit(incoming, 10, "alfred"))
+end)
+
+test.test("Reconcile: an older letter from the sender that holds none of it does not clear a newer entry", function()
+    local incoming = { { itemID = 10, count = 12, from = "alfred", sentAt = 100 } }
+    test.assertEqual(0, SupplyRequests.Reconcile(incoming, { alfred = {} }, 200, HOUR),
+        "the newer letter may still be in flight")
+    test.assertEqual(12, SupplyRequests.InTransit(incoming, 10, "alfred"))
+    test.assertEqual(0, SupplyRequests.Reconcile(incoming, { alfred = { [20] = 3 } }, 200, HOUR),
+        "a letter with other items does not prove this one arrived")
+    test.assertEqual(12, SupplyRequests.InTransit(incoming, 10, "alfred"))
 end)
 
 test.test("Reconcile trims a partial pickup down to what the letters hold, oldest first", function()

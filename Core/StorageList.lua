@@ -210,15 +210,16 @@ end
 -- What this character's own Kit draws from the bank: the shortfalls in
 -- summary.stillNeed, as far as the bank (as last seen) holds them, less what
 -- is in the mail for them (item.inMail): the Kit takes its mail first, as
--- its errands do. itemID -> count.
-function StorageList.Draws(summary, bankCount)
+-- its errands do. itemID -> count. gross: leave the mail out (for requests,
+-- where the supplier takes off its own letters).
+function StorageList.Draws(summary, bankCount, gross)
     local draws = {}
     local index
     for index = 1, #(summary.stillNeed or {}) do
         local item = summary.stillNeed[index]
         local bank = bankCount(item.itemID)
         if bank ~= nil then
-            local mailed = item.inMail ~= nil and item.inMail.count or 0
+            local mailed = not gross and item.inMail ~= nil and item.inMail.count or 0
             draws[item.itemID] = math.min(bank, math.max(0, item.need - (item.have or 0) - mailed))
         end
     end
@@ -259,15 +260,16 @@ end
 -- seen, less what this character's own Kit draws from it (Draws), plus the
 -- bag stock on its way there (summary.storing). Only for a bank that has
 -- been seen. Returns { { itemID, name, keep, bank (after the Kit's draw),
--- spare, need } } by name.
-function StorageList.Needs(summary, storage, bankCount, nameOf)
+-- spare, need } } by name. gross: the Kit's draw leaves its mail out
+-- (Draws).
+function StorageList.Needs(summary, storage, bankCount, nameOf, gross)
     local spare = {}
     local index
     for index = 1, #(summary.storing or {}) do
         spare[summary.storing[index].itemID] = (spare[summary.storing[index].itemID] or 0)
             + summary.storing[index].extra
     end
-    local draws = StorageList.Draws(summary, bankCount)
+    local draws = StorageList.Draws(summary, bankCount, gross)
     local needs = {}
     local itemID, keep
     for itemID, keep in pairs(storage) do

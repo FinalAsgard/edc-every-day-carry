@@ -361,15 +361,18 @@ SupplyRequests.MAIL_DELAY_SECONDS = 3600
 -- inboxCounts: { [supplierKey] = { [itemID] = count } }, one table for each
 -- known sender with a letter in the inbox (empty when its letters carry
 -- none of these items). An entry is judged when it is older than `delay` or
--- a letter from its sender is visible; for each sender and item, the judged
--- entries come down, oldest first, until the total from that sender is no
--- more than its letters hold. Younger entries with no visible letter are
--- still on their way and stay. Returns how many items came off.
+-- a visible letter from its sender carries its item; for each sender and
+-- item, the judged entries come down, oldest first, until the total from
+-- that sender is no more than its letters hold. Younger entries with no
+-- visible letter carrying the item are still on their way and stay: a
+-- sender's older letter alone does not show a newer one has arrived.
+-- Returns how many items came off.
 function SupplyRequests.Reconcile(incoming, inboxCounts, now, delay)
     inboxCounts = inboxCounts or {}
     delay = delay or SupplyRequests.MAIL_DELAY_SECONDS
     local function judged(entry)
-        return inboxCounts[entry.from] ~= nil or now - entry.sentAt >= delay
+        local held = inboxCounts[entry.from] ~= nil and inboxCounts[entry.from][entry.itemID] or 0
+        return held > 0 or now - entry.sentAt >= delay
     end
     -- Per sender and item: the total in the mail and what may come off.
     local groups = {}

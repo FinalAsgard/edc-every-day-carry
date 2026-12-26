@@ -1004,15 +1004,16 @@ end
 -- { itemID, name, need, line, inMail } where line is the source text
 -- ("Source: Vendor") and inMail ({ count, from }, or nil) the part of what
 -- is in the mail beyond the Kit's shortfall. Empty until this character's
--- bank has been seen.
-function State:StorageNeeds()
+-- bank has been seen. gross: the Kit's bank draw leaves its mail out, as a
+-- request does (the supplier takes off what it sent).
+function State:StorageNeeds(gross)
     if addon.StorageList == nil or addon.BankSnapshot == nil then
         return {}
     end
     local summary = self:Summary()
     local needs = addon.StorageList.Needs(summary, self:Storage(), function(itemID)
         return self:BankCount(itemID)
-    end, self.nameOf)
+    end, self.nameOf, gross)
     -- What is in the mail covers the Kit's shortfall first; the rest is on
     -- its way to the bank.
     local kit = {}
@@ -1088,8 +1089,8 @@ end
 -- from its own live needs, bags and bank: the Kit check's needs (its own
 -- derived reagents included, not what it crafts for others) and its storage
 -- needs, whose source is Craft on or From another character. requirements
--- and storageNeeds (optional) are OwnRequirements and StorageNeeds already
--- worked out.
+-- and storageNeeds (optional) are OwnRequirements and StorageNeeds(true)
+-- already worked out: gross of the mail, which the supplier takes off once.
 function State:BuildRequests(now, previous, requirements, storageNeeds)
     return addon.SupplyRequests.Build({
         requirements = requirements or self:OwnRequirements(),
@@ -1099,7 +1100,7 @@ function State:BuildRequests(now, previous, requirements, storageNeeds)
         routes = function(itemID)
             return self:Routes(itemID)
         end,
-        storageNeeds = storageNeeds or self:StorageNeeds(),
+        storageNeeds = storageNeeds or self:StorageNeeds(true),
         previous = previous,
         now = now,
         otherMail = function(itemID, supplier)
@@ -1152,11 +1153,11 @@ function State:SaveRequests()
         return
     end
     self.savingRequests = true
-    -- Worked out once for both: neither depends on what is in the mail.
+    -- Worked out once for both. The trim counts the mail against the live
+    -- need; a request leaves it out, for the supplier takes off its own.
     local requirements = self:OwnRequirements()
-    local needs = self:StorageNeeds()
-    self:ClearIncoming(record, requirements, needs)
-    local built = self:BuildRequests(self.clock(), record.requests, requirements, needs)
+    self:ClearIncoming(record, requirements, self:StorageNeeds())
+    local built = self:BuildRequests(self.clock(), record.requests, requirements, self:StorageNeeds(true))
     self.savingRequests = nil
     if not addon.SupplyRequests.Same(record.requests, built) then
         record.requests = built
