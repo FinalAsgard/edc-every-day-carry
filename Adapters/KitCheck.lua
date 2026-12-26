@@ -51,9 +51,6 @@ local KitCheck = {
     UNIVERSAL_NOTE = "New: a Universal list that every character shares, always on. It's on the Base loadout page.",
     NOTE_HEIGHT = 52,
     MOVING_OUT = "Moving out",
-    -- The Craft N button sits left of the count.
-    CRAFT_WIDTH = 82,
-    CRAFT_OFFSET = 66,
 }
 addon.KitCheck = KitCheck
 
@@ -89,7 +86,7 @@ function KitCheck.Create(options)
         -- Errands (optional): the one-click buttons for the open town
         -- window.
         errands = options.errands,
-        -- crafter (optional): CraftButton, the Craft N button on own-craft
+        -- crafter (optional): CraftButton, the Craft button in the errand bar for
         -- rows while a profession window is open.
         crafter = options.crafter,
         -- now(): the time, for Supply ages (optional).
@@ -825,21 +822,6 @@ function View:SupplyRow(index)
     row.detail:SetJustifyH("LEFT")
     row.count = Theme.Text(row, "", "regular", 13, "label")
     row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
-    -- The same Craft N button as Kit's, on the Craft group's rows.
-    local craft = self:CreateFrame("Button", row)
-    craft:SetSize(KitCheck.CRAFT_WIDTH, 22)
-    craft:SetPoint("RIGHT", row, "RIGHT", -KitCheck.CRAFT_OFFSET, 0)
-    craft.fill = Theme.Fill(craft, "raised")
-    craft.edges = Theme.Border(craft, "border")
-    craft.label = Theme.Text(craft, "", "semibold", 11, "text")
-    craft.label:SetPoint("CENTER", craft, "CENTER", 0, 0)
-    craft:SetScript("OnClick", function()
-        if self.crafter ~= nil and row.itemID ~= nil and craft.wanted ~= nil then
-            self.crafter:Craft(row.itemID, craft.wanted)
-        end
-    end)
-    craft:Hide()
-    row.craft = craft
     self.supplyRows[index] = row
     return row
 end
@@ -859,29 +841,6 @@ function KitCheck.SupplyDetail(entry, nameOf)
         text = text .. (text ~= "" and " · " or "") .. entry.statusText
     end
     return text
-end
-
--- The Craft N button on a Craft group row (CraftButton decides; hidden where
--- the client can't craft or no profession window is open). N follows the
--- bags, so it counts down as crafts finish and the button goes at 0.
-function View:RefreshSupplyCraft(row, kind, entry)
-    local button = row.craft
-    button.wanted = nil
-    local offer, wanted
-    if self.crafter ~= nil and kind == "craft" then
-        offer, wanted = self.crafter:OfferForItems(entry.itemID, entry.count)
-    end
-    if offer ~= nil then
-        button.wanted = wanted
-        button.label:SetText(offer.text)
-        button:Show()
-        row.name:SetPoint("RIGHT", row, "RIGHT", -(KitCheck.CRAFT_OFFSET + KitCheck.CRAFT_WIDTH + 8), 0)
-        row.detail:SetPoint("RIGHT", row, "RIGHT", -(KitCheck.CRAFT_OFFSET + KitCheck.CRAFT_WIDTH + 8), 0)
-    else
-        button:Hide()
-        row.name:SetPoint("RIGHT", row, "RIGHT", -70, 0)
-        row.detail:SetPoint("RIGHT", row, "RIGHT", -70, 0)
-    end
 end
 
 -- Draws the Supply list, grouped Bank / Mail to <name> / Craft; returns its
@@ -922,7 +881,6 @@ function View:RefreshSupply(rows)
             row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
             row.itemID = entry.itemID
             row.group = group.kind
-            self:RefreshSupplyCraft(row, group.kind, entry)
             row:Show()
             y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
             rowIndex = rowIndex + 1
@@ -1002,9 +960,70 @@ function View:HeaderHeight()
     return KitCheck.CHIPS_HEIGHT + (self.switchHeight or 0) + (self.errandHeight or 0)
 end
 
+-- The one Craft button for the errand bar, or nil: the next craftable item in
+-- the open profession, own Kit crafts first and then Supply crafts for others,
+-- in list order. The game needs one hardware click per batch, so a click
+-- crafts this item's capped batch; when that finishes (or the reagents run
+-- out) the next item takes its place on the refresh. Same on either tab.
+function View:CraftSpec()
+    if self.crafter == nil or self.summary == nil then
+        return nil
+    end
+    local seen = {}
+    local function spec(itemID, offer, wanted, fallback)
+        local name = self.itemInfo:Get(itemID) or fallback or tostring(itemID)
+        return {
+            job = "craft",
+            label = "Craft " .. offer.count .. " " .. name,
+            primary = true,
+            onClick = function()
+                self.crafter:Craft(itemID, wanted)
+            end,
+        }
+    end
+    local index
+    for index = 1, #(self.summary.stillNeed or {}) do
+        local item = self.summary.stillNeed[index]
+        local covered = false
+        if self.bankHint ~= nil and item.need ~= nil then
+            local _, _, isCovered = self.bankHint(item.itemID, item.need - (item.have or 0))
+            covered = isCovered
+        end
+        if not covered and item.craft ~= nil and item.craft.status == "known" then
+            seen[item.itemID] = true
+            local wanted = item.craft.ownCrafts or item.craft.crafts or 0
+            local offer = self.crafter:Offer(item.itemID, wanted)
+            if offer ~= nil then
+                return spec(item.itemID, offer, wanted, item.name)
+            end
+        end
+    end
+    local reserved = self.state.MailPromised ~= nil and self.state:MailPromised() or nil
+    local groups = addon.SupplyGroups.Build(self.supplyPlan or {}, reserved)
+    local groupNumber
+    for groupNumber = 1, #groups do
+        if groups[groupNumber].kind == "craft" then
+            for index = 1, #groups[groupNumber].rows do
+                local entry = groups[groupNumber].rows[index]
+                if not seen[entry.itemID] then
+                    local offer, wanted = self.crafter:OfferForItems(entry.itemID, entry.count)
+                    if offer ~= nil then
+                        return spec(entry.itemID, offer, wanted, entry.name)
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
 -- Draws the errand buttons; sets errandHeight (0 with none).
 function View:RefreshErrands()
     local buttons = self.errands ~= nil and self.errands:Buttons() or {}
+    local craft = self:CraftSpec()
+    if craft ~= nil then
+        table.insert(buttons, craft)
+    end
     local x, line = 0, 0
     local index
     for index = 1, #buttons do
@@ -1136,22 +1155,6 @@ function View:Row(index)
     -- the text that used to sit inline.
     row.warning = self:IconButton(row, KitCheck.WARNING_ICON)
     row.info = self:IconButton(row, KitCheck.INFO_ICON)
-    -- "Craft 5": one click crafts the batch (CraftButton); hidden unless the
-    -- profession window is open and the client can craft.
-    local craft = self:CreateFrame("Button", row)
-    craft:SetSize(KitCheck.CRAFT_WIDTH, 22)
-    craft:SetPoint("RIGHT", row, "RIGHT", -KitCheck.CRAFT_OFFSET, 0)
-    craft.fill = Theme.Fill(craft, "raised")
-    craft.edges = Theme.Border(craft, "border")
-    craft.label = Theme.Text(craft, "", "semibold", 11, "text")
-    craft.label:SetPoint("CENTER", craft, "CENTER", 0, 0)
-    craft:SetScript("OnClick", function()
-        if self.crafter ~= nil and row.itemID ~= nil and craft.wanted ~= nil then
-            self.crafter:Craft(row.itemID, craft.wanted)
-        end
-    end)
-    craft:Hide()
-    row.craft = craft
     row:SetScript("OnEnter", function()
         addon.ItemTooltip.Show(self.environment, row, row.itemID)
         local tooltip = self.environment.GameTooltip
@@ -1325,33 +1328,6 @@ function View:RouteLabel(section, item, covered)
     return RowRoutes.SourceLabel(routes), false
 end
 
--- The Craft N button on a Still need row this character crafts itself,
--- while the profession window is open (CraftButton decides; hidden where the
--- client can't craft). N is the crafts the row needs, capped by the reagents
--- in the bags.
-function View:RefreshCraftButton(row, section, item, covered)
-    local button = row.craft
-    button.wanted = nil
-    local offer
-    if self.crafter ~= nil and section == "need" and not covered and item.craft ~= nil
-        and item.craft.status == "known"
-    then
-        local wanted = item.craft.ownCrafts or item.craft.crafts or 0
-        offer = self.crafter:Offer(item.itemID, wanted)
-        if offer ~= nil then
-            button.wanted = wanted
-        end
-    end
-    if offer ~= nil then
-        button.label:SetText(offer.text)
-        button:Show()
-        row.name:SetPoint("RIGHT", row, "RIGHT", -(KitCheck.CRAFT_OFFSET + KitCheck.CRAFT_WIDTH + 8), 0)
-    else
-        button:Hide()
-        row.name:SetPoint("RIGHT", row, "RIGHT", -96, 0)
-    end
-end
-
 -- The info icon's tooltip lines on a From / Crafted on Still need row: the
 -- source's stock ("Thrall · 2 in bank, 10 on hand"), then how old that is.
 -- Empty otherwise.
@@ -1464,7 +1440,6 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
                     row.sourceAge = self.state:SourceAge(routes.sourceCharacter, self.now ~= nil and self.now() or nil)
                 end
             end
-            self:RefreshCraftButton(row, section, item, covered)
             row.count:ClearAllPoints()
             if route ~= nil then
                 row.route:SetText(route)

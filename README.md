@@ -132,7 +132,7 @@ On a character that crafts something another character needs, the Kit check gets
 
 ### The Craft button
 
-Rows you craft yourself get a **Craft N** button, on the Kit check (your own Craft-sourced shortfalls) and on Supply's Craft group (what alts need). It crafts as many as your reagents allow ("Craft N of M" when you can't make them all), one click per press. It only works with the matching profession window open, and it stops in combat.
+Crafting is one red button in the top bar, with the same style as Stash, Take, Buy and Attach, on both the Kit and Supply tabs. With a profession window open it reads **Craft 5 Heavy Linen Bandage**: the next craftable item in that profession, your own Craft-sourced shortfalls first and then what your alts need, in list order. It crafts as many as your reagents allow, one click per batch; when the batch finishes the button moves to the next item, and it hides when nothing is craftable in the open profession. It only works with the matching profession window open, and it stops in combat.
 
 - **Works on Forever and Retail.** Forever doesn't report how many you can make, so EDC counts the reagents in your bags instead.
 

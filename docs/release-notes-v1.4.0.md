@@ -14,7 +14,7 @@ One package for WoW Forever and WoW Retail.
 
 ## Craft button
 
-- **Craft N** appears on rows you craft yourself, on the Kit check and on Supply's Craft group. It crafts what your reagents allow ("Craft N of M" when short) and stops in combat, with the wrong profession open, or with the window closed.
+- **Craft** is one red button in the top bar, like Stash, Take, Buy and Attach, on both the Kit and Supply tabs. With a profession window open it reads "Craft 5 Heavy Linen Bandage": the next craftable item in that profession (your own crafts first, then crafts for your alts), as many as your reagents allow, one click per batch. It then moves to the next item, hides when nothing is craftable, and stops in combat, with the wrong profession open, or with the window closed.
 - The button works on both Forever and Retail. Forever doesn't report how many you can make, so EDC counts the reagents in your bags instead.
 
 ## For testers

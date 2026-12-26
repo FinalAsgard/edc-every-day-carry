@@ -376,11 +376,10 @@ local function supplyWithCrafter(crafter)
     return view
 end
 
-test.test("Supply Craft rows get the Craft N button, Bank rows do not", function()
-    local asked, crafted = {}, {}
+test.test("Supply Craft rows have no per-row button; the errand bar shows one red Craft button", function()
+    local crafted = {}
     local crafter = {
         OfferForItems = function(_, itemID, items)
-            table.insert(asked, { itemID, items })
             return { text = "Craft 5", count = 5 }, 5
         end,
         Craft = function(_, itemID, wanted)
@@ -388,36 +387,52 @@ test.test("Supply Craft rows get the Craft N button, Bank rows do not", function
         end,
     }
     local view = supplyWithCrafter(crafter)
-    test.assertFalse(view.supplyRows[1].craft:IsShown(), "Bank row")
-    test.assertTrue(view.supplyRows[2].craft:IsShown(), "Craft row")
-    test.assertEqual("Craft 5", view.supplyRows[2].craft.label.text)
-    test.assertEqual(1, #asked, "only the Craft row asks")
-    test.assertEqual(5, asked[1][2])
-    view.supplyRows[2].craft.scripts.OnClick(view.supplyRows[2].craft)
+    test.assertEqual(nil, view.supplyRows[2].craft, "no row button")
+    local button = view.errandButtons[1]
+    test.assertTrue(button:IsShown())
+    test.assertTrue(button.primary, "red like the other errands")
+    test.assertEqual("Craft 5 Thing 1", button.label.text)
+    -- The same on the Kit tab.
+    local kit = view.switchButtons ~= nil and view.switchButtons.kit or view.supplySwitch.buttons.kit
+    kit.scripts.OnClick(kit, "LeftButton")
+    test.assertTrue(view.errandButtons[1]:IsShown(), "shown on either tab")
+    button.scripts.OnClick(button)
     test.assertEqual(1, #crafted)
     test.assertEqual(1, crafted[1][1])
     test.assertEqual(5, crafted[1][2])
 end)
 
-test.test("the Supply Craft button is hidden when the crafter offers nothing, and without a crafter", function()
+test.test("the Craft button is hidden when the crafter offers nothing, and without a crafter", function()
     local view = supplyWithCrafter({ OfferForItems = function() return nil end, Craft = function() end })
-    test.assertFalse(view.supplyRows[2].craft:IsShown())
+    test.assertFalse(view.errandButtons[1] ~= nil and view.errandButtons[1]:IsShown())
     view = supplyWithCrafter(nil)
-    test.assertFalse(view.supplyRows[2].craft:IsShown())
-    view.supplyRows[2].craft.scripts.OnClick(view.supplyRows[2].craft)
+    test.assertFalse(view.errandButtons[1] ~= nil and view.errandButtons[1]:IsShown())
 end)
 
-test.test("the Supply Craft button disappears once the count reaches 0 on refresh", function()
-    local offering = true
+test.test("the Craft button moves to the next item as each one finishes, then goes", function()
+    local left = { [1] = 2, [2] = 3 }
     local crafter = {
-        OfferForItems = function()
-            return offering and { text = "Craft 2", count = 2 } or nil, 2
+        OfferForItems = function(_, itemID)
+            return left[itemID] > 0 and { text = "x", count = left[itemID] } or nil, left[itemID]
         end,
         Craft = function() end,
     }
     local view = supplyWithCrafter(crafter)
-    test.assertTrue(view.supplyRows[2].craft:IsShown())
-    offering = false
-    view:Refresh()
-    test.assertFalse(view.supplyRows[2].craft:IsShown())
+    local build = addon.SupplyGroups.Build
+    addon.SupplyGroups.Build = function()
+        return { { kind = "bank", label = "Bank", rows = { { itemID = 9, name = "Nine", count = 1, forWhom = "" } } },
+            { kind = "craft", label = "Craft", rows = { { itemID = 1, name = "One", count = 2, forWhom = "" }, { itemID = 2, name = "Two", count = 3, forWhom = "" } } } }
+    end
+    local ok, err = pcall(function()
+        view:Refresh()
+        test.assertEqual("Craft 2 Thing 1", view.errandButtons[1].label.text, "list order")
+        left[1] = 0
+        view:Refresh()
+        test.assertEqual("Craft 3 Thing 2", view.errandButtons[1].label.text, "the next item")
+        left[2] = 0
+        view:Refresh()
+        test.assertFalse(view.errandButtons[1]:IsShown(), "nothing left")
+    end)
+    addon.SupplyGroups.Build = build
+    test.assertTrue(ok, tostring(err))
 end)
