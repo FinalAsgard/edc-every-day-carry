@@ -1051,32 +1051,11 @@ function View:Row(index)
     end)
     bank:Hide()
     row.bank = bank
-    -- A yellow warning beside the name on an unscanned Craft (self) row; its
-    -- tooltip says what to do, then which professions aren't read yet.
-    local warning = self:CreateFrame("Button", row)
-    warning:SetSize(14, 14)
-    warning:SetPoint("LEFT", row.name, "LEFT", 0, 0)
-    warning.texture = warning:CreateTexture(nil, "OVERLAY")
-    warning.texture:SetAllPoints(warning)
-    warning.texture:SetTexture(KitCheck.WARNING_ICON)
-    warning:SetScript("OnEnter", function()
-        local tooltip = self.environment.GameTooltip
-        local lines = warning.lines or {}
-        if type(tooltip) == "table" and #lines > 0 then
-            tooltip:SetOwner(warning, "ANCHOR_TOP")
-            tooltip:SetText(lines[1], 1, 1, 1)
-            local index
-            for index = 2, #lines do
-                pcall(tooltip.AddLine, tooltip, lines[index], 1, 1, 1)
-            end
-            tooltip:Show()
-        end
-    end)
-    warning:SetScript("OnLeave", function()
-        addon.ItemTooltip.Hide(self.environment)
-    end)
-    warning:Hide()
-    row.warning = warning
+    -- A yellow warning beside the name on an unscanned Craft (self) row, and a
+    -- blue info icon on a From / Crafted on row; each one's tooltip carries
+    -- the text that used to sit inline.
+    row.warning = self:IconButton(row, KitCheck.WARNING_ICON)
+    row.info = self:IconButton(row, KitCheck.INFO_ICON)
     row:SetScript("OnEnter", function()
         addon.ItemTooltip.Show(self.environment, row, row.itemID)
         local tooltip = self.environment.GameTooltip
@@ -1104,6 +1083,54 @@ function View:Row(index)
     return row
 end
 
+-- A small mouse-enabled icon button on a row (hidden until a row shows it),
+-- whose tooltip is its `lines`: a title, then any further lines.
+function View:IconButton(row, path)
+    local button = self:CreateFrame("Button", row)
+    button:SetSize(14, 14)
+    button:SetPoint("LEFT", row.name, "LEFT", 0, 0)
+    button.texture = button:CreateTexture(nil, "OVERLAY")
+    button.texture:SetAllPoints(button)
+    button.texture:SetTexture(path)
+    button:SetScript("OnEnter", function()
+        local tooltip = self.environment.GameTooltip
+        local lines = button.lines or {}
+        if type(tooltip) == "table" and #lines > 0 then
+            tooltip:SetOwner(button, "ANCHOR_TOP")
+            tooltip:SetText(lines[1], 1, 1, 1)
+            local index
+            for index = 2, #lines do
+                pcall(tooltip.AddLine, tooltip, lines[index], 1, 1, 1)
+            end
+            tooltip:Show()
+        end
+    end)
+    button:SetScript("OnLeave", function()
+        addon.ItemTooltip.Hide(self.environment)
+    end)
+    button:Hide()
+    return button
+end
+
+-- Puts an icon button beside the item name, `offset` pixels past the name's
+-- end (so a second icon sits clear of the first), or hides it when it has no
+-- lines. Returns the offset for the next icon.
+function View.PlaceIcon(row, button, lines, name, offset)
+    if lines == nil or #lines == 0 then
+        button.lines = nil
+        button:Hide()
+        return offset
+    end
+    button.lines = lines
+    button:ClearAllPoints()
+    local width = tonumber((row.name:GetStringWidth())) or (#tostring(name) * 6)
+    button:SetPoint("LEFT", row.name, "LEFT", math.min(width, 150) + 4 + offset, 0)
+    button:Show()
+    return offset + 18
+end
+
+KitCheck.PlaceIcon = View.PlaceIcon
+
 -- "12 / 20": the count carried in the short color, the need muted.
 function KitCheck.CountText(have, need)
     return Theme.ColorCode("short") .. tostring(have) .. "|r" .. Theme.ColorCode("label") .. " / "
@@ -1119,6 +1146,8 @@ end
 
 -- Stock alert icon, present on WoW Forever and Retail.
 KitCheck.WARNING_ICON = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew"
+-- Stock blue "i" icon (unverified on both clients; not used elsewhere here).
+KitCheck.INFO_ICON = "Interface\\FriendsFrame\\InformationIcon"
 
 -- The warning icon's tooltip on an unscanned Craft (self) row: what to do,
 -- then the professions not read yet. Empty when there's no warning.
@@ -1187,8 +1216,8 @@ function View:RouteLabel(section, item, covered)
         return tostring(routes.sourceName) .. " " .. RowRoutes.FORGOTTEN, true
     end
     if routes.source == "craftedOn" or routes.source == "from" then
-        local inBank, onHand = self.state:Stock(routes.sourceCharacter, item.itemID)
-        return addon.CharacterSnapshot.SourceText(routes.sourceName, inBank, onHand), false
+        -- Carried by the blue info icon beside the name, not inline.
+        return nil, false
     end
     -- Craft (self): "Craft 5", or why EDC can't work it out.
     if routes.source == "craft" and item.craft ~= nil and item.craft.status ~= "unscanned" then
@@ -1198,6 +1227,28 @@ function View:RouteLabel(section, item, covered)
         end
     end
     return RowRoutes.SourceLabel(routes), false
+end
+
+-- The info icon's tooltip lines on a From / Crafted on Still need row: the
+-- source's stock ("Thrall · 2 in bank, 10 on hand"), then how old that is.
+-- Empty otherwise.
+function View:InfoLines(section, item, covered)
+    if section ~= "need" or covered then
+        return {}
+    end
+    local routes = self.state:Routes(item.itemID)
+    if routes.sourceForgotten or (routes.source ~= "craftedOn" and routes.source ~= "from") then
+        return {}
+    end
+    local inBank, onHand = self.state:Stock(routes.sourceCharacter, item.itemID)
+    local lines = { addon.CharacterSnapshot.SourceText(routes.sourceName, inBank, onHand) }
+    if routes.source == "from" then
+        local age = self.state:SourceAge(routes.sourceCharacter, self.now ~= nil and self.now() or nil)
+        if age ~= nil then
+            table.insert(lines, age)
+        end
+    end
+    return lines
 end
 
 -- A place group's heading inside a section ("Vendor · 3"), from the pool.
@@ -1282,17 +1333,8 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.routeForgotten = forgotten
             row.sourceAge = nil
             row.tooltipLines = View.TooltipLines(item, self.state.nameOf)
-            local warningLines = View.WarningLines(item)
-            if #warningLines > 0 and not covered then
-                row.warning.lines = warningLines
-                row.warning:ClearAllPoints()
-                local width = tonumber((row.name:GetStringWidth())) or (#tostring(name) * 6)
-                row.warning:SetPoint("LEFT", row.name, "LEFT", math.min(width, 150) + 4, 0)
-                row.warning:Show()
-            else
-                row.warning.lines = nil
-                row.warning:Hide()
-            end
+            local offset = View.PlaceIcon(row, row.warning, covered and {} or View.WarningLines(item), name, 0)
+            View.PlaceIcon(row, row.info, self:InfoLines(row.section, item, covered), name, offset)
             if not covered and section == "need" then
                 local routes = self.state:Routes(item.itemID)
                 if routes.source == "from" then
@@ -1382,6 +1424,8 @@ function View:Refresh()
             self.rows[index].derived = nil
             self.rows[index].warning.lines = nil
             self.rows[index].warning:Hide()
+            self.rows[index].info.lines = nil
+            self.rows[index].info:Hide()
             self.rows[index]:Hide()
         end
         local view = math.min(y, KitCheck.MAX_HEIGHT)

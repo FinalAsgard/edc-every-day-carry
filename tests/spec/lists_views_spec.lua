@@ -2218,7 +2218,9 @@ test.test("Kit check rows show the source on Still need and the action on Leave 
 
     test.assertEqual("Craft", routeText(world, "Morning Glory Dew"),
         "crafted here, with no profession read yet: the warning icon carries the text, not the row")
-    test.assertEqual("Brin Hollowmere · 0 in bank, 0 on hand", routeText(world, "Major Healing Potion"), "never seen: zero")
+    test.assertEqual("Crafted on Brin Hollowmere", routeText(world, "Major Healing Potion"), "no inline stock text")
+    test.assertEqual("Brin Hollowmere · 0 in bank, 0 on hand", kitRow(world, "Major Healing Potion").info.lines[1],
+        "never seen: zero, in the info icon")
     test.assertEqual("No source", routeText(world, "Elixir of the Mongoose"), "no source: the No source group")
     test.assertEqual("Sell", routeText(world, "Thing 400"))
     test.assertEqual("Bank", routeText(world, "Thing 500"), "Mail to me acts as Bank here")
@@ -2260,7 +2262,8 @@ test.test("Still need and Leave behind group their rows under place headings", f
     test.assertEqual("Vendor · 1,Crafted on Brin Hollowmere · 1,No source · 1,Bank · 1,Mail to Brin Hollowmere · 1,Sell · 1",
         table.concat(headings, ","))
     test.assertFalse(kitRow(world, "Thing 400").route:IsShown(), "the Sell heading already says it")
-    test.assertTrue(kitRow(world, "Major Healing Potion").route:IsShown(), "the crafter's stock still shows")
+    test.assertFalse(kitRow(world, "Major Healing Potion").route:IsShown(), "the crafter's stock is in the info icon")
+    test.assertTrue(kitRow(world, "Major Healing Potion").info:IsShown(), "the crafter's stock still shows")
 end)
 
 test.test("right-clicking a Still need row changes this character's source at once", function()
@@ -2330,7 +2333,11 @@ test.test("a Crafted on row shows the crafter's bank and bags apart, never as ca
     world.state:SetCounts({ [200] = 1 })
     world.window:Show()
 
-    test.assertEqual("Brin Hollowmere · 2 in bank, 10 on hand", routeText(world, "Major Healing Potion"))
+    test.assertEqual("Crafted on Brin Hollowmere", routeText(world, "Major Healing Potion"), "no inline stock text")
+    local info = kitRow(world, "Major Healing Potion").info
+    test.assertTrue(info:IsShown())
+    test.assertEqual("Interface\\FriendsFrame\\InformationIcon", info.texture.texture)
+    test.assertEqual("Brin Hollowmere · 2 in bank, 10 on hand", info.lines[1])
     test.assertContains(texts(world), "STILL NEED · 1", "Bryn's stock never counts toward Aria's 5")
 end)
 
@@ -2535,4 +2542,43 @@ test.test("an unscanned or unknown Craft (self) row says why and derives nothing
     world.state:Changed()
     test.assertEqual("You don't know this recipe", routeText(world, "Morning Glory Dew"))
     test.assertFalse(kitRow(world, "Morning Glory Dew").warning:IsShown(), "no warning once the recipe is read")
+end)
+
+test.test("a From row shows a blue info icon with the stock and age, clear of the warning icon", function()
+    local world = newWorld()
+    world.database.characters.alfred = addon.Persistence.NewCharacter("Alfred")
+    addon.BankSnapshot.Record(world.database.characters.alfred.bank, { [200] = 2 }, 1000)
+    addon.CharacterSnapshot.Record(world.database.characters.alfred.bags, { [200] = 10 }, 1000)
+    local from, plain = carry(200, 5), carry(300, 1)
+    setSource(world, from, "from", "alfred", "Alfred")
+    makeList(world, "Healer", "cat1", { from, plain }, true)
+    world.state:SetCounts({ [200] = 1, [300] = 0 })
+    world.window:Show()
+
+    local row = kitRow(world, "Major Healing Potion")
+    test.assertFalse(row.route:IsShown(), "no inline text to overlap other text")
+    test.assertTrue(row.info:IsShown())
+    test.assertEqual("Alfred · 2 in bank, 10 on hand", row.info.lines[1])
+    test.assertEqual(2, #row.info.lines, "the Seen line follows")
+    test.assertFalse(row.warning:IsShown(), "no warning here")
+
+    local tooltip = { lines = {} }
+    function tooltip:SetOwner() self.lines = {} end
+    function tooltip:SetText(text) self.title = text end
+    function tooltip:AddLine(text) table.insert(self.lines, text) end
+    function tooltip:Show() self.shown = true end
+    function tooltip:Hide() self.shown = false end
+    world.environment.GameTooltip = tooltip
+    row.info.scripts.OnEnter(row.info)
+    test.assertEqual("Alfred · 2 in bank, 10 on hand", tooltip.title)
+    test.assertEqual(1, #tooltip.lines)
+
+    test.assertFalse(kitRow(world, "Elixir of the Mongoose").info:IsShown(), "other rows have none")
+
+    -- Both icons on one row sit side by side.
+    local both = kitRow(world, "Major Healing Potion")
+    local nextOffset = addon.KitCheck.PlaceIcon(both, both.warning, { "warn" }, "Major Healing Potion", 0)
+    test.assertEqual(18, nextOffset, "a second icon starts past the first, 14 wide")
+    addon.KitCheck.PlaceIcon(both, both.info, { "info" }, "Major Healing Potion", nextOffset)
+    test.assertEqual(both.warning.points[1][4] + 18, both.info.points[1][4], "side by side, no overlap")
 end)
