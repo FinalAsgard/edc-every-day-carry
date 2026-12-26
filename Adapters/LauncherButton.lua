@@ -73,6 +73,7 @@ function LauncherButton.Create(options)
         settings = options.settings,
         state = options.state,
         window = options.window,
+        supplyJob = options.supplyJob,
         now = options.now or function()
             return 0
         end,
@@ -339,6 +340,7 @@ function View:Evaluate()
         over = over,
         excluded = self:IsExcluded(),
         putAway = self.putAway,
+        supplyJob = self.supplyJob ~= nil and self.supplyJob() == true,
         profile = profile ~= nil and profile.name or nil,
     })
 end

@@ -854,6 +854,29 @@ function State:PulseItems(place)
     end)
 end
 
+-- The items Supply handles at `place` (PlaceJobs.SupplyItems): withdrawals
+-- at the bank, sends at the mailbox. Nothing elsewhere.
+function State:SupplyPulseItems(place)
+    if place ~= "bank" and place ~= "mailbox" then
+        return {}
+    end
+    return addon.PlaceJobs.SupplyItems(place, self:SupplyRows(), self:MailPromised())
+end
+
+-- Bag items already promised to Mail extras, kept out of the Supply sends.
+function State:MailPromised()
+    local promised = {}
+    local jobs = self:Jobs()
+    local index
+    for index = 1, #jobs.leaveBehind do
+        local item = jobs.leaveBehind[index]
+        if item.action == "mail" then
+            promised[item.itemID] = (promised[item.itemID] or 0) + (item.extra or 0)
+        end
+    end
+    return promised
+end
+
 function State:ForgetCharacter(key)
     if self.library == nil then
         return nil, "no library"

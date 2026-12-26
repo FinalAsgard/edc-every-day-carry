@@ -11,6 +11,7 @@ local _, addon = ...
 --   over        how many items are over a limit
 --   excluded    the player is in an excluded place (no button there)
 --   putAway     right-clicked away since the last rest entry
+--   supplyJob   Supply has work at the open bank or mailbox (glows too)
 --   profile     the selected Mission Profile's name (optional)
 -- Returns { shown, glow, lines }: whether the button shows, whether it
 -- pulses red, and its tooltip lines (the title names the profile:
@@ -54,7 +55,7 @@ function LauncherState.Evaluate(facts)
         and facts.excluded ~= true and facts.putAway ~= true
     return {
         shown = shown,
-        glow = shown and wrong,
+        glow = shown and (wrong or facts.supplyJob == true),
         lines = { LauncherState.Title(facts.profile), LauncherState.CountsText(facts.short, facts.over),
             LauncherState.HINT },
     }

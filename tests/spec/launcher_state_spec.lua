@@ -28,6 +28,17 @@ test.test("it glows only while something is short or over and the button shows",
     test.assertFalse(LauncherState.Evaluate(facts({ short = 2, resting = false })).glow)
 end)
 
+test.test("Supply work at the open bank or mailbox glows the button even when the kit is squared away", function()
+    test.assertTrue(LauncherState.Evaluate(facts({ supplyJob = true })).glow)
+    test.assertFalse(LauncherState.Evaluate(facts({ supplyJob = false })).glow)
+    test.assertFalse(LauncherState.Evaluate(facts({ supplyJob = nil })).glow)
+    test.assertFalse(LauncherState.Evaluate(facts({ supplyJob = true, windowOpen = true })).glow, "not while open")
+    test.assertFalse(LauncherState.Evaluate(facts({ supplyJob = true, resting = false })).glow, "not unshown")
+    test.assertFalse(LauncherState.Evaluate(facts({ supplyJob = true, excluded = true })).glow)
+    test.assertEqual("Squared away", LauncherState.Evaluate(facts({ supplyJob = true })).lines[2],
+        "the counts are the kit's only")
+end)
+
 test.test("the tooltip names the add-on, then the counts or Squared away", function()
     local lines = LauncherState.Evaluate(facts({ short = 2, over = 1 })).lines
     test.assertEqual("EDC – Kit check", lines[1])

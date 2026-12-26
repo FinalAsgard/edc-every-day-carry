@@ -12,7 +12,9 @@ local _, addon = ...
 --   auction   extras whose action is AH: glow only, never a job that opens
 --             the Kit check
 --
--- Craft and Destroy extras never pulse anywhere.
+-- Supply adds work at two places: withdrawals for the alts at the bank,
+-- letters to send at the mailbox. Kit work wins the tab when both have
+-- some (OpenTab). Craft and Destroy extras never pulse anywhere.
 local PlaceJobs = {
     PLACES = { "bank", "merchant", "mailbox", "auction" },
     -- The action whose extras pulse at each place.
@@ -44,13 +46,50 @@ function PlaceJobs.PulseItems(place, requirements, actionOf)
     return items
 end
 
--- Whether there's an errand at `place` now. jobs:
+-- Whether there's Supply work at `place` now: withdrawals for the alts at
+-- the bank, letters to send at the mailbox. jobs.supplyWithdrawals and
+-- jobs.supplySends are SupplyPlan.Withdrawals and SupplyPlan.Sends.
+function PlaceJobs.HasSupplyJob(place, jobs)
+    jobs = jobs or {}
+    if place == "bank" then
+        return #(jobs.supplyWithdrawals or {}) > 0
+    end
+    if place == "mailbox" then
+        return #(jobs.supplySends or {}) > 0
+    end
+    return false
+end
+
+-- The items Supply handles at `place`: itemID -> true. rows: SupplyPlan's
+-- rows; reserved: itemID -> bag items already promised elsewhere (Mail
+-- extras), kept out of the sends. Only the bank and the mailbox have any.
+function PlaceJobs.SupplyItems(place, rows, reserved)
+    local items = {}
+    local list, index
+    if place == "bank" then
+        list = addon.SupplyPlan.Withdrawals(rows)
+        for index = 1, #list do
+            items[list[index].itemID] = true
+        end
+    elseif place == "mailbox" then
+        local sends = addon.SupplyPlan.Sends(rows, reserved)
+        for index = 1, #sends do
+            local item
+            for item = 1, #sends[index].items do
+                items[sends[index].items[item].itemID] = true
+            end
+        end
+    end
+    return items
+end
+
+-- Whether there's a Kit errand at `place` now. jobs:
 --   leaveBehind  { { itemID, action }, ... } (resolved actions)
 --   stillNeed    { { itemID, shortfall, source, inBank }, ... } (resolved
 --                sources; inBank from this character's last bank snapshot)
 --   sells        function(itemID) -> whether this merchant sells it
 --                (merchant only; unknown means no)
-function PlaceJobs.HasJob(place, jobs)
+function PlaceJobs.HasKitJob(place, jobs)
     if not PlaceJobs.ERRANDS[place] then
         return false
     end
@@ -60,9 +99,6 @@ function PlaceJobs.HasJob(place, jobs)
         if PlaceJobs.Pulses(place, extras[index].action) then
             return true
         end
-    end
-    if place == "mailbox" and #(jobs.supplySends or {}) > 0 then
-        return true
     end
     local short = jobs.stillNeed or {}
     for index = 1, #short do
@@ -80,10 +116,19 @@ function PlaceJobs.HasJob(place, jobs)
     return false
 end
 
--- The Kit check tab an auto-open at `place` shows: "supply" at the
--- mailbox with something to send an alt, else "kit".
+-- Whether there's an errand at `place` now: Kit work or Supply work.
+function PlaceJobs.HasJob(place, jobs)
+    return PlaceJobs.HasKitJob(place, jobs or {}) or PlaceJobs.HasSupplyJob(place, jobs)
+end
+
+-- The Kit check tab an auto-open at `place` shows: Kit when it has work
+-- there (the Supply tab's badge shows the rest), "supply" only when Supply
+-- is all there is, else "kit".
 function PlaceJobs.OpenTab(place, jobs)
-    if place == "mailbox" and #((jobs or {}).supplySends or {}) > 0 then
+    if PlaceJobs.HasKitJob(place, jobs or {}) then
+        return "kit"
+    end
+    if PlaceJobs.HasSupplyJob(place, jobs) then
         return "supply"
     end
     return "kit"

@@ -424,6 +424,10 @@ local function startInterface(database, characterKey, character)
         state = carry,
         window = window,
         exclusions = exclusions,
+        supplyJob = function()
+            local place = places:Place()
+            return place ~= nil and next(carry:SupplyPulseItems(place)) ~= nil
+        end,
         now = function()
             return client:GetTime()
         end,
@@ -433,6 +437,8 @@ local function startInterface(database, characterKey, character)
     end)
     addon.launcher:Start()
     places:OnChange(function(place)
+        -- Supply work at the bank or mailbox makes the button glow.
+        addon.launcher:Refresh()
         if place == nil then
             return
         end
@@ -443,18 +449,12 @@ local function startInterface(database, characterKey, character)
             return places:Sells(itemID)
         end
         if place == "mailbox" then
-            local promised = {}
-            local index
-            for index = 1, #jobs.leaveBehind do
-                local item = jobs.leaveBehind[index]
-                if item.action == "mail" then
-                    promised[item.itemID] = (promised[item.itemID] or 0) + (item.extra or 0)
-                end
-            end
-            jobs.supplySends = addon.SupplyPlan.Sends(carry:Supply(), promised)
+            jobs.supplySends = addon.SupplyPlan.Sends(carry:Supply(), carry:MailPromised())
+        elseif place == "bank" then
+            jobs.supplyWithdrawals = addon.SupplyPlan.Withdrawals(carry:Supply())
         end
         local opened = addon.launcher:TryPlaceOpen(addon.PlaceJobs.HasJob(place, jobs))
-        -- At the mailbox with something for an alt, it opens on Supply.
+        -- Kit work first; with only Supply work it opens on Supply.
         if opened and window.views.compact ~= nil then
             window.views.compact:SelectTab(addon.PlaceJobs.OpenTab(place, jobs))
         end

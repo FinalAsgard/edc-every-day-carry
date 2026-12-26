@@ -12,8 +12,6 @@ local _, addon = ...
 -- item (at least 0). Craft = the alts' total need − spare, at least 0,
 -- and never more than the Craft alts' own part: From alts take from what is
 -- there and add no Craft count.
--- Alt needs never make the launcher glow or open the Kit check by
--- themselves.
 local SupplyPlan = {
     -- An alt's age is dimmed past a day.
     STALE_SECONDS = 86400,
