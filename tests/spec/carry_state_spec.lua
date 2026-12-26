@@ -468,3 +468,15 @@ test.test("bank overage of a stored item with extras allowed is not taken out to
         test.assertFalse(job.itemID == 9300, "no Take")
     end
 end)
+
+test.test("stashed items and stored items on no list pulse where they go", function()
+    local database, aria = storedCarryWorld(25)
+    aria:SetCounts({ [2589] = 0, [159] = 1, [9300] = 25, [7777] = 9 })
+    aria:AddStorage(7777)
+    aria:SetStorageKeep(7777, 1)
+    aria:SetAction(7777, "vendor")
+    database.characters.aria.bank = { seenAt = 1, counts = { [7777] = 1 } }
+    test.assertTrue(aria:PulseItems("bank")[9300] ~= nil, "on its way to the bank, extras allowed or not")
+    test.assertTrue(aria:PulseItems("merchant")[7777] ~= nil, "a stored item on no list sells its excess")
+    test.assertEqual("stored", aria:PulseItems("bank")[9300], "every stack of it may go, not just the red ones")
+end)

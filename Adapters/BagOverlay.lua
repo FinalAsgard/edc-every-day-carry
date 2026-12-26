@@ -458,7 +458,15 @@ function View:Refresh()
                     if self:Carried(bag) then
                         local key = OutlineAllocation.Key(bag, slot)
                         color = outlines[key]
-                        pulse = color == "red" and pulseItems[slotItems[key]] == true
+                        local pulsing = pulseItems[slotItems[key]]
+                        if pulsing == "stored" then
+                            -- On its way to the bank (or a stored item on no
+                            -- list): every stack of it may go.
+                            color = color or "red"
+                            pulse = true
+                        else
+                            pulse = color == "red" and pulsing == true
+                        end
                     else
                         local itemID = self:BankItem(bag, slot)
                         if itemID ~= nil and (needed[itemID] or supplyItems[itemID]) then

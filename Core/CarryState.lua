@@ -1101,11 +1101,30 @@ function State:SupplyRows(now, requirements)
     })
 end
 
--- The items whose extras pulse at `place` (PlaceJobs.PulseItems).
+-- The items whose extras pulse at `place` (PlaceJobs.PulseItems): itemID ->
+-- true for the red stacks, or "stored" when any of its stacks may go (what
+-- tops up the bank pulses there whatever its disposition, and a stored item
+-- on no carry list pulses where its excess goes).
 function State:PulseItems(place)
-    return addon.PlaceJobs.PulseItems(place, self:Requirements(), function(itemID)
+    local function actionOf(itemID)
         return self:Routes(itemID).action
-    end)
+    end
+    local requirements = self:Requirements()
+    local items = addon.PlaceJobs.PulseItems(place, requirements, actionOf)
+    local summary = self:Summary()
+    local index
+    if place == "bank" then
+        for index = 1, #(summary.storing or {}) do
+            items[summary.storing[index].itemID] = "stored"
+        end
+    end
+    for index = 1, #summary.leaveBehind do
+        local itemID = summary.leaveBehind[index].itemID
+        if requirements[itemID] == nil and addon.PlaceJobs.Pulses(place, actionOf(itemID)) then
+            items[itemID] = "stored"
+        end
+    end
+    return items
 end
 
 -- The items Supply handles at `place` (PlaceJobs.SupplyItems): withdrawals

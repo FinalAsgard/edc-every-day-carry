@@ -630,3 +630,13 @@ test.test("a stored item split across two bank containers is colored by its whol
     local gold = addon.Theme.COLORS.outlineGold
     test.assertEqual(gold[1], edge(second.Items[1])[1], "16 of 20 across both tabs is gold")
 end)
+
+test.test("an item on its way to the bank pulses on every stack, not only the red ones", function()
+    local world = pulseWorld("bank", "vendor")
+    world.overlay.state.PulseItems = function()
+        return { [1] = "stored" }
+    end
+    world.overlay:Refresh()
+    test.assertTrue(world.overlay.pulsing[world.buttons[1].edcOverlay], "the kept stack too")
+    test.assertTrue(world.overlay.pulsing[world.buttons[2].edcOverlay])
+end)

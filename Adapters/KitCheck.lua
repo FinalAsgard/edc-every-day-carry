@@ -1319,6 +1319,62 @@ function KitCheck.LeaveText(extra, mode, max)
         .. (mode == "limit" and "limit " or "carry ") .. tostring(max) .. ")|r"
 end
 
+-- The Leave behind rows with what tops up the bank (summary.storing) on
+-- them as `stash`. An item the bank wants all of still has a row, with
+-- extra 0. By name, then item ID.
+function KitCheck.LeaveRows(summary)
+    local rows, byItem = {}, {}
+    local function copy(item)
+        local row = {}
+        local key, value
+        for key, value in pairs(item) do
+            row[key] = value
+        end
+        return row
+    end
+    local index
+    for index = 1, #summary.leaveBehind do
+        local row = copy(summary.leaveBehind[index])
+        row.stash = 0
+        byItem[row.itemID] = row
+        table.insert(rows, row)
+    end
+    for index = 1, #(summary.storing or {}) do
+        local item = summary.storing[index]
+        local row = byItem[item.itemID]
+        if row == nil then
+            row = copy(item)
+            row.extra, row.stash = 0, 0
+            byItem[row.itemID] = row
+            table.insert(rows, row)
+        end
+        row.stash = row.stash + item.extra
+    end
+    table.sort(rows, function(a, b)
+        local nameA, nameB = string.lower(a.name or ""), string.lower(b.name or "")
+        if nameA ~= nameB then
+            return nameA < nameB
+        end
+        return a.itemID < b.itemID
+    end)
+    return rows
+end
+
+-- A Leave behind row's count when part of it tops up the bank: "Stash 5 ·
+-- Sell 25", or "Stash 30" when it all goes to the bank (a Bank disposition
+-- stashes the rest too).
+function KitCheck.StashText(stash, extra, routes)
+    local text
+    if (extra or 0) <= 0 then
+        text = "Stash " .. tostring(stash)
+    elseif routes.action == nil or routes.action == "bank" then
+        text = "Stash " .. tostring(stash + extra)
+    else
+        text = "Stash " .. tostring(stash) .. " · " .. addon.RowRoutes.ActionLabel(routes) .. " " .. tostring(extra)
+    end
+    return Theme.ColorCode("over") .. text .. "|r"
+end
+
 -- Stock alert icon, present on WoW Forever and Retail.
 KitCheck.WARNING_ICON = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew"
 -- Stock blue "i" icon (unverified on both clients; not used elsewhere here).
@@ -1484,6 +1540,10 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
         if section == "need" then
             return RowRoutes.NeedGroup(routes, entry.covered)
         end
+        if (entry.item.extra or 0) <= 0 then
+            -- All of it tops up the bank.
+            return RowRoutes.LeaveGroup({ action = "bank" })
+        end
         return RowRoutes.LeaveGroup(routes)
     end)
     local groupNumber
@@ -1521,7 +1581,7 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             -- Own bank first: when it covers the shortfall, the bank hint says
             -- so and the source steps aside.
             local route, forgotten = self:RouteLabel(row.section, item, covered)
-            if route == group.label then
+            if route == group.label or (section == "leave" and (item.extra or 0) <= 0) then
                 route = nil
             end
             row.routeForgotten = forgotten
@@ -1679,9 +1739,13 @@ function View:Refresh()
             function(item)
                 return KitCheck.CountText(item.have, item.need)
             end, 0, 1, 1)
-        y, rowIndex, groupIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", summary.leaveBehind, function(item)
-            return KitCheck.LeaveText(item.extra, item.mode, item.max)
-        end, y, rowIndex, groupIndex)
+        y, rowIndex, groupIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", KitCheck.LeaveRows(summary),
+            function(item)
+                if (item.stash or 0) > 0 then
+                    return KitCheck.StashText(item.stash, item.extra, self.state:Routes(item.itemID))
+                end
+                return KitCheck.LeaveText(item.extra, item.mode, item.max)
+            end, y, rowIndex, groupIndex)
         self.storageLabel = groupIndex
         y, rowIndex = self:StorageSection(storageRows, storageUnseen, y, rowIndex)
         groupIndex = self.storageLabel

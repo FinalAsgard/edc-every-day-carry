@@ -3002,3 +3002,25 @@ test.test("bank overage appears in For Storage as a Take only when the dispositi
     world.state:SetAction(200, "vendor")
     test.assertContains(texts(world), "Take 15 from bank · over storage")
 end)
+
+test.test("the Kit check's Leave behind row shows what is stashed beside what goes on, and a stash alone still shows", function()
+    local world = newWorld()
+    makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 20)
+    world.state:SetAction(200, "vendor")
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 15 } }
+    world.state:SetCounts({ [200] = 40 })
+    world.window:Show()
+    local shown = texts(world)
+    test.assertContains(shown, "LEAVE BEHIND · 1")
+    test.assertContains(kitRow(world, "Major Healing Potion").count.text, "Stash 5 · Sell 30")
+
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 0 } }
+    world.state:SetCounts({ [200] = 25 })
+    shown = texts(world)
+    test.assertContains(shown, "LEAVE BEHIND · 1", "the bank wants all of the surplus: the row stays")
+    test.assertContains(kitRow(world, "Major Healing Potion").count.text, "Stash 20")
+    test.assertFalse(string.find(kitRow(world, "Major Healing Potion").count.text, "Sell", 1, true) ~= nil)
+    test.assertFalse(string.find(shown, "SQUARED AWAY", 1, true) ~= nil)
+end)
