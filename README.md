@@ -81,8 +81,22 @@ Some days need more than the Base loadout: a dungeon as a healer, a raid, an her
 A **Mission profile** is a saved set of your lists for one kind of trip. Each character has its own.
 
 - **Pick one** from the **Mission:** dropdown at the top of the Kit check. Its checked lists count on top of your Base loadout, right away.
-- **Set them up** on the Mission profiles page: **New profile**, a pencil to rename and a trash can to delete each one. Click a profile to see its plan: every list you use, by category, each with a checkbox (unchecked ones are grayed). A category's checkbox switches every list under it.
-- **Custom** is always last in the Kit check's dropdown: with it picked, a **Lists** chip appears, and you tick lists one by one.
+- **Edit them** on the Mission profiles page, which is a profile editor. A dropdown at the top picks the profile you're viewing, with **New profile...** at its end (rename and delete stay beside it). A new profile starts blank, and once it's named the **Lists** dropdown opens by itself so you can tick lists. It's the same dropdown the Kit check shows for Custom: lists by category with a checkbox each, and **New list...**, whose new list is ticked in the profile for you.
+- **Two sections** show everything the profile asks for: **On Hand** (the Carry entries of every ticked list) and **Leave Behind** (the Limit entries). Entries are grouped under a heading per list, with the Universal and character lists first. A list with entries of both kinds shows in both sections; a list with none of a kind still shows its heading, empty, so you have somewhere to drop. Each item has the same controls as the My lists editor (count, Carry/Limit, allow extras, source, disposition, remove).
+- **Drag from your bags** onto a list's heading or beside it to add the item: under On Hand it becomes a Carry entry, under Leave Behind a Limit entry. Duplicates are handled as in the My lists editor.
+- **Shared lists**: a small line under a heading names the other characters that use the list and your other profiles that include it ("Shared with Alfred, Stormblessed · Also in Raid, Gathering"). Edits change the list for all of them, and removing an item removes it for everyone.
+- On the Kit check, right-click a row and choose **Edit** to open the current profile here. On Custom it opens the item's list in My lists instead.
+- **Custom** stays off this page. It's always last in the Kit check's dropdown: with it picked, a **Lists** chip appears, and you tick lists one by one.
+
+### Manage Storage
+
+The **Manage Storage** tab is a list, per character, of items to keep in that character's own bank, each with a "keep N" amount. Add items by typing or by dragging from your bags; each row shows the icon, name, keep amount, the bank count as last seen, and a remove button. Right-click a Kit check row and choose **Set storage amount** to open the tab with that item added, scrolled into view and its amount box focused.
+
+- **Open your bank once** so EDC can count it. Until then there are no storage effects, and the Kit check and Supply say "Open your bank once so EDC can count it."
+- **Bank first.** Surplus (what Leave behind lists) first tops the bank up to the keep amount, using the bank as last seen; only the rest goes to the item's disposition. Keep 20, bank has 15, you carry 30 extra: stash 5, then mail, sell or whatever the other 25. The Kit check, the Stash, Attach and Sell buttons, the glow and promised mail all see the split. An item on your storage list but on no carry list is stashed up to the keep amount too, and its excess goes by disposition.
+- **Supply holds it back.** The keep amount is reserved like your own need, so Supply never offers it to alts.
+- **Bank colors.** With the bank open, a stored item's stacks are yellow while the bank holds fewer than the keep amount and red on the stacks over it (counted across all your bank tabs and bags). With the Bank disposition the overage simply stays in the bank. With any other disposition (Mail, Vendor, AH, Destroy...) EDC plans to take it out (a **Take**) and send it on.
+- **Shortfalls are needs.** When the bank plus your spare bag stock is below the keep amount, the gap is a storage need, sourced like any other (Craft, Vendor, From, AH, Gather). Supply always lists them under **For my bank**, and the Supply tab is always shown. The Kit check has a third section, **For Storage**, listing every storage shortfall and any overage to take out, whether or not your Kit is short. Its errand buttons are separate from the red need buttons so you can skip them in a hurry: **Buy N for storage** at a merchant and **Craft N <item> for storage** with the profession open.
 
 ### The starter kit
 
