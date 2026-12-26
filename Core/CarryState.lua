@@ -772,8 +772,8 @@ end
 -- lists' requirements with its own Craft (self) reagents added
 -- (DerivedNeeds.Build and Apply), from its saved sources, recipe cache,
 -- recipe ignores and bag and bank snapshots. Only its own kit derives (not
--- what it crafts for others), so derived needs stay one level deep. With no
--- recipe cache nothing derives.
+-- what it crafts for others); a reagent it crafts itself derives its own
+-- reagents in turn. With no recipe cache nothing derives.
 local function altRequirements(key, record, requirements, names, nameOf)
     local derivation = addon.DerivedNeeds.Build({
         requirements = requirements,

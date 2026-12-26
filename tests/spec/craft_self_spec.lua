@@ -157,18 +157,21 @@ test.test("derived needs are added to a Carry the lists already ask for", functi
     test.assertEqual(nil, raw.sourceDerived)
 end)
 
-test.test("one level only: a Craft (self) reagent shows Craft but derives nothing", function()
+test.test("a Craft (self) reagent on a Limit row reads Craft N and its own reagents join Still need", function()
+    -- Issue #128: Raw Fish is a "Never" (limit 0) on Junk, with Craft (self)
+    -- as its source, like the maintainer's Heavy Armor Kit.
     local world = newWorld({ recipes = {
         { itemID = COOKED, recipeID = 1, minYield = 1, reagents = { { itemIDs = { RAW }, count = 1 } } },
         { itemID = RAW, recipeID = 2, minYield = 1, reagents = { { itemIDs = { FLOUR }, count = 4 } } },
     } })
     addon.CharacterRoutes.SetSource(world.record, RAW, "craft", "aria", "Aria", "aria")
-    world.state:SetCounts({})
+    world.state:SetCounts({ [RAW] = 2 })
 
     local summary = world.state:Summary()
     test.assertEqual(5, needRow(summary, RAW).need)
-    test.assertEqual(nil, needRow(summary, FLOUR), "no crafting tree")
-    test.assertEqual(nil, needRow(summary, RAW).craft, "no Craft N for a derived-only reagent")
+    test.assertEqual("Craft 3", addon.DerivedNeeds.CraftText(needRow(summary, RAW).craft), "5 needed, 2 carried")
+    test.assertEqual(1, needRow(summary, RAW).craft.depth)
+    test.assertEqual(12, needRow(summary, FLOUR).need, "3 Raw Fish crafts x 4 Flour")
     test.assertEqual("craft", world.state:Routes(RAW).source, "its source still reads Craft")
 end)
 
@@ -506,7 +509,7 @@ test.test("a stale alt's derived reagent row is dimmed like any From row, and an
     test.assertEqual(0, #world.state:Supply(200), "no bag snapshot: like the existing From rows")
 end)
 
-test.test("an alt's derived reagents stay one level deep", function()
+test.test("an alt's derived reagent From another character derives nothing below it", function()
     local world = bankerWorld()
     -- Linen Cloth would be craftable from Wool by the Druid, but it's a derived
     -- reagent (From Banker), so nothing below it derives.
@@ -519,6 +522,21 @@ test.test("an alt's derived reagents stay one level deep", function()
     local rows = world.state:Supply(200)
     test.assertEqual(20, supplyRow(rows, LINEN).need)
     test.assertEqual(nil, supplyRow(rows, WOOL))
+end)
+
+test.test("an alt's derived reagent it crafts itself derives its own reagents into Supply", function()
+    local world = bankerWorld()
+    local WOOL = 90
+    NAMES[WOOL] = "Wool Cloth"
+    addon.RecipeBook.Record(world.druid.recipes, { key = "197", name = "Tailoring", recipes = {
+        { itemID = LINEN, recipeID = 8, minYield = 1, reagents = { { itemIDs = { WOOL }, count = 1 } } },
+    } }, 1)
+    addon.CharacterRoutes.SetSource(world.druid, LINEN, "craft", "druid", "Druid", "druid")
+    addon.CharacterRoutes.SetSource(world.druid, WOOL, "from", "banker", "Banker", "druid")
+    world.state:SetCounts({ [FLOUR] = 1 })
+    local rows = world.state:Supply(200)
+    test.assertEqual(nil, supplyRow(rows, LINEN), "the Druid crafts Linen Cloth now")
+    test.assertEqual(20, supplyRow(rows, WOOL).need, "10 bandages x 2 linen x 1 wool")
 end)
 
 test.test("Supply glow items: the bank's withdrawals, the mailbox's sends, nothing elsewhere", function()

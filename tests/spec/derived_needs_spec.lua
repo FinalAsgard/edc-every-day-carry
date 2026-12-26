@@ -99,12 +99,85 @@ test.test("only Craft (self) items derive, and needs go away once the shortfall 
     test.assertEqual(nil, next(done.derived))
 end)
 
-test.test("one level only: a derived reagent that is itself Craft (self) derives nothing", function()
-    local result = build({ entries = { carry(COOKED, 5) }, craftSelf = { [COOKED] = true, [RAW] = true } })
+-- The maintainer's chain (issue #128): Mystic Heavy Armor Kit needs a Heavy
+-- Armor Kit, which needs Heavy Leather. Both kits are Craft (self).
+local MYSTIC, KIT, LEATHER = 100, 110, 120
+NAMES[MYSTIC], NAMES[KIT], NAMES[LEATHER] = "Mystic Heavy Armor Kit", "Heavy Armor Kit", "Heavy Leather"
+local CHAIN = {
+    [MYSTIC] = { recipeID = 10, minYield = 1, reagents = { reagent(KIT, 1), reagent(SPICE, 1) } },
+    [KIT] = { recipeID = 11, minYield = 1, reagents = { reagent(LEATHER, 5) } },
+}
 
-    test.assertEqual(5, result.derived[RAW].count)
-    test.assertEqual(nil, result.derived[FLOUR], "Raw Fish's own recipe is never expanded")
-    test.assertEqual(nil, result.crafts[RAW], "and it has no craft row of its own")
+test.test("a derived reagent that is Craft (self) crafts its shortfall and derives its own reagents", function()
+    local result = build({ entries = { carry(MYSTIC, 4) }, craftSelf = { [MYSTIC] = true, [KIT] = true },
+        recipes = CHAIN, stock = { [MYSTIC] = 1, [KIT] = 1, [LEATHER] = 3 } })
+
+    test.assertEqual(3, result.crafts[MYSTIC].crafts)
+    test.assertEqual(0, result.crafts[MYSTIC].depth)
+    test.assertEqual(3, result.derived[KIT].count, "3 Mystic crafts x 1 kit")
+    test.assertEqual(2, result.crafts[KIT].shortfall, "3 needed, 1 in stock")
+    test.assertEqual(2, result.crafts[KIT].crafts)
+    test.assertEqual(1, result.crafts[KIT].depth)
+    test.assertEqual("Craft 2", DerivedNeeds.CraftText(result.crafts[KIT]))
+    test.assertEqual(10, result.derived[LEATHER].count, "2 kit crafts x 5 leather (stock counts on the row)")
+    test.assertEqual(KIT, result.derived[LEATHER].from[1].craftedItemID)
+end)
+
+test.test("a listed intermediate crafts its list min plus its derived need", function()
+    local result = build({ entries = { carry(MYSTIC, 2), carry(KIT, 3) },
+        craftSelf = { [MYSTIC] = true, [KIT] = true }, recipes = CHAIN, stock = { [KIT] = 1 } })
+
+    test.assertEqual(2, result.derived[KIT].count)
+    test.assertEqual(4, result.crafts[KIT].shortfall, "3 listed + 2 for Mystic - 1 in stock")
+    test.assertEqual(4, result.crafts[KIT].crafts)
+    test.assertEqual(20, result.derived[LEATHER].count)
+end)
+
+test.test("a derived reagent that isn't Craft (self) derives nothing below it", function()
+    local result = build({ entries = { carry(MYSTIC, 2) }, craftSelf = { [MYSTIC] = true }, recipes = CHAIN })
+    test.assertEqual(2, result.derived[KIT].count)
+    test.assertEqual(nil, result.crafts[KIT])
+    test.assertEqual(nil, result.derived[LEATHER])
+end)
+
+test.test("a Limit reagent of an intermediate gets the derived need added", function()
+    local requirements = Requirement.Build({ { name = "Base", entries = { carry(MYSTIC, 2), limit(LEATHER, 0) } } })
+    local result = DerivedNeeds.Build({
+        requirements = requirements,
+        isCraftSelf = function(itemID)
+            return itemID == MYSTIC or itemID == KIT
+        end,
+        stock = function()
+            return 0
+        end,
+        recipe = function(itemID)
+            if CHAIN[itemID] ~= nil then
+                return "known", CHAIN[itemID], "Leatherworking"
+            end
+            return "unknown"
+        end,
+    })
+    local merged = DerivedNeeds.Apply(requirements, result.derived, nameOf)
+    test.assertEqual(10, merged[LEATHER].min, "Never becomes carry 10")
+    test.assertEqual(10, merged[LEATHER].max)
+    test.assertEqual("Craft: Heavy Armor Kit", merged[LEATHER].minSource)
+    test.assertEqual(2, merged[KIT].min)
+end)
+
+test.test("a two-item cycle of Craft (self) recipes terminates without growing", function()
+    local A, B = 200, 210
+    local recipes = {
+        [A] = { recipeID = 20, minYield = 1, reagents = { reagent(B, 1) } },
+        [B] = { recipeID = 21, minYield = 1, reagents = { reagent(A, 1) } },
+    }
+    local result = build({ entries = { carry(A, 2) }, craftSelf = { [A] = true, [B] = true }, recipes = recipes })
+    test.assertEqual(2, result.crafts[A].crafts, "the cycle never feeds back into A's crafts")
+    test.assertEqual(2, result.crafts[B].crafts)
+    test.assertEqual(2, result.derived[B].count)
+    test.assertEqual(2, result.derived[A].count, "the need still shows")
+    local self = build({ entries = { carry(A, 2) }, craftSelf = { [A] = true },
+        recipes = { [A] = { recipeID = 20, minYield = 1, reagents = { reagent(A, 1) } } } })
+    test.assertEqual(2, self.crafts[A].crafts, "a recipe that uses its own item")
 end)
 
 test.test("an ignored crafted item (not on the requirements) derives nothing", function()
@@ -224,6 +297,9 @@ test.test("supply crafts add to the total and are kept apart as supply", functio
             return 0
         end,
         recipe = function(itemID)
+            if RECIPES[itemID] == nil then
+                return "unknown"
+            end
             return "known", RECIPES[itemID], "Cooking"
         end,
     })

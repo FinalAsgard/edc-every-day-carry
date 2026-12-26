@@ -9,9 +9,15 @@ local _, addon = ...
 --   crafts    = ceil(shortfall / the recipe's minimum yield)
 -- and each of the recipe's reagents needs crafts x the amount per craft.
 -- A reagent used by several recipes adds them up. Only recipes with status
--- "known" derive anything, and only one level: derived reagents never derive
--- more (they aren't on the requirements this reads). Optional and finishing
--- reagents never reach the recipe cache, so they never appear.
+-- "known" derive anything. A derived reagent whose own source is Craft (self)
+-- is crafted like any other Craft (self) item: its shortfall is
+--   (its list min, or 0) + its derived need - (bags + bank)
+-- and its crafts derive their own reagents, pass after pass until nothing
+-- changes (at most MAX_PASSES; a reagent that would feed back into its own
+-- crafts still shows its need but never derives again). Each craft carries
+-- `depth`: 0 for a list or Supply item, 1 + the deepest item it is a reagent
+-- for otherwise. Optional and finishing reagents never reach the recipe
+-- cache, so they never appear.
 --
 -- Retail quality ranks: a reagent slot lists every rank's item ID. The need
 -- sits on the slot's first ID, and every other rank carried in the bags
@@ -21,37 +27,34 @@ local DerivedNeeds = {
 }
 addon.DerivedNeeds = DerivedNeeds
 
-local function sortedKeys(map)
-    local keys = {}
-    local key
-    for key in pairs(map) do
-        table.insert(keys, key)
+-- Passes Build makes at most. Each pass reaches one more level of crafted
+-- reagents; real chains stop at 2 or 3, and the cap keeps a strange recipe
+-- graph from looping forever.
+DerivedNeeds.MAX_PASSES = 5
+
+local function sameCounts(a, b)
+    local key, value
+    for key, value in pairs(a) do
+        if b[key] ~= value then
+            return false
+        end
     end
-    table.sort(keys)
-    return keys
+    for key, value in pairs(b) do
+        if a[key] ~= value then
+            return false
+        end
+    end
+    return true
 end
 
--- options:
---   requirements  itemID -> requirement (Requirement.Build, after Ignores)
---   isCraftSelf   function(itemID) -> whether this character crafts it itself
---   stock         function(itemID) -> bags + bank
---   carried       function(itemID) -> bags only (other ranks; optional)
---   recipe        function(itemID) -> status, recipe, extra (RecipeBook.Lookup)
---   ignored       function(reagentItemID) -> ignored on `recipes` (optional)
---   supply        itemID -> how many of it the alts need crafted (SupplyPlan
---                 rows' `craft`; optional). Adds to the crafter's crafts.
---   supplyEligible function(itemID) -> whether this character crafts it for
---                 the alts: Craft (self), or no source at all (assumed
---                 Craft (self), never written). Required with `supply`.
--- Returns {
---   crafts  = { [craftedItemID] = { shortfall, crafts, status, professionName,
---               professionNames, ownCrafts, supplyCrafts } },
---   derived = { [reagentItemID] = { count, own, supply, from = { {
---               craftedItemID, crafts, perCraft } } } },
--- `own` is the part this character's own kit needs and `supply` the part
--- only the alts' crafts need: the glow counts `own` alone.
--- }
-function DerivedNeeds.Build(options)
+-- One derivation pass. extraOwn / extraSupply: itemID -> what the previous
+-- pass's crafts need of it (own kit / alts' crafts), added to its list min
+-- when it is Craft (self) itself. ancestors: itemID -> set of the crafted
+-- items it is (transitively) a reagent for, from the previous pass. Returns
+-- crafts, derived, and the next pass's extraOwn, extraSupply, ancestors and
+-- depths. A derived need only crafts when the reagent's own source is Craft
+-- (self): the "no source means Craft (self)" rule is for Supply rows only.
+local function derivePass(options, extraOwn, extraSupply, ancestors, depths)
     local requirements = options.requirements or {}
     local carried = options.carried or function()
         return 0
@@ -61,31 +64,51 @@ function DerivedNeeds.Build(options)
     end
     local supply = options.supply or {}
     local crafts, gross, grossSupply, ranks = {}, {}, {}, {}
+    local cyclicOwn, cyclicSupply = {}, {}
+    local nextAncestors, nextDepths = {}, {}
     local derived = {}
-    local keys = sortedKeys(requirements)
-    local seen = {}
-    local index
-    for index = 1, #keys do
-        seen[keys[index]] = true
-    end
+    local keys, seen = {}, {}
     local itemID
-    for itemID in pairs(supply) do
-        if not seen[itemID] then
-            table.insert(keys, itemID)
+    local function add(id)
+        if not seen[id] then
+            seen[id] = true
+            table.insert(keys, id)
         end
     end
+    for itemID in pairs(requirements) do
+        add(itemID)
+    end
+    for itemID in pairs(supply) do
+        add(itemID)
+    end
+    for itemID in pairs(extraOwn) do
+        add(itemID)
+    end
+    for itemID in pairs(extraSupply) do
+        add(itemID)
+    end
     table.sort(keys)
+    local index
     for index = 1, #keys do
         itemID = keys[index]
         local requirement = requirements[itemID]
-        local own = requirement ~= nil and requirement.min > 0 and options.isCraftSelf(itemID)
+        local listMin = requirement ~= nil and math.max(0, requirement.min) or 0
+        local ownNeed = listMin + (extraOwn[itemID] or 0)
+        local derivedSupply = extraSupply[itemID] or 0
+        local craftSelf = (ownNeed > 0 or derivedSupply > 0) and options.isCraftSelf(itemID) == true
+        local own = ownNeed > 0 and craftSelf
         local forAlts = (supply[itemID] or 0) > 0 and options.supplyEligible ~= nil
             and options.supplyEligible(itemID) == true
-        if own or forAlts then
-            local shortfall = own and math.max(0, requirement.min - (options.stock(itemID) or 0)) or 0
-            local altCount = forAlts and supply[itemID] or 0
+        local stock = (own or forAlts or (craftSelf and derivedSupply > 0)) and (options.stock(itemID) or 0) or 0
+        local shortfall = own and math.max(0, ownNeed - stock) or 0
+        -- What the alts' crafts need of it past this character's own need,
+        -- less the stock left over once the own need is covered.
+        local supplyShortfall = craftSelf and math.max(0, ownNeed + derivedSupply - stock) - shortfall or 0
+        local altCount = (forAlts and supply[itemID] or 0) + supplyShortfall
+        if own or altCount > 0 then
             local status, recipe, extra = options.recipe(itemID)
-            local entry = { shortfall = shortfall, crafts = 0, ownCrafts = 0, supplyCrafts = 0, status = status }
+            local entry = { shortfall = shortfall, crafts = 0, ownCrafts = 0, supplyCrafts = 0, status = status,
+                depth = depths[itemID] or 0 }
             if status == "known" then
                 entry.professionName = extra
                 entry.ownCrafts = math.ceil(shortfall / recipe.minYield)
@@ -98,14 +121,31 @@ function DerivedNeeds.Build(options)
                 crafts[itemID] = entry
             end
             if status == "known" and entry.crafts > 0 then
+                local myAncestors = ancestors[itemID] or {}
                 local slot
                 for slot = 1, #recipe.reagents do
                     local reagent = recipe.reagents[slot]
                     local key = reagent.itemIDs[1]
                     if not ignored(key) then
                         local perCraft = reagent.count
-                        gross[key] = (gross[key] or 0) + entry.ownCrafts * perCraft
-                        grossSupply[key] = (grossSupply[key] or 0) + entry.supplyCrafts * perCraft
+                        local ownPart, supplyPart = entry.ownCrafts * perCraft, entry.supplyCrafts * perCraft
+                        gross[key] = (gross[key] or 0) + ownPart
+                        grossSupply[key] = (grossSupply[key] or 0) + supplyPart
+                        if key == itemID or myAncestors[key] then
+                            -- A cycle: the need still shows, but it never
+                            -- feeds back into the reagent's own crafts.
+                            cyclicOwn[key] = (cyclicOwn[key] or 0) + ownPart
+                            cyclicSupply[key] = (cyclicSupply[key] or 0) + supplyPart
+                        else
+                            local set = nextAncestors[key] or {}
+                            nextAncestors[key] = set
+                            set[itemID] = true
+                            local ancestor
+                            for ancestor in pairs(myAncestors) do
+                                set[ancestor] = true
+                            end
+                            nextDepths[key] = math.max(nextDepths[key] or 0, entry.depth + 1)
+                        end
                         derived[key] = derived[key] or { from = {} }
                         table.insert(derived[key].from, { craftedItemID = itemID, crafts = entry.crafts,
                             perCraft = perCraft })
@@ -183,6 +223,58 @@ function DerivedNeeds.Build(options)
         for _, from in ipairs(entry.from) do
             table.insert(target.from, from)
         end
+    end
+    -- What the next pass adds to each reagent's own need: its derived need,
+    -- less any part that only a cycle asks for.
+    local nextOwn, nextSupply = {}, {}
+    local need
+    for key, need in pairs(derived) do
+        local ownPart = math.max(0, (need.own or 0) - (cyclicOwn[key] or 0))
+        local supplyPart = math.max(0, (need.supply or 0) - (cyclicSupply[key] or 0))
+        if ownPart > 0 then
+            nextOwn[key] = ownPart
+        end
+        if supplyPart > 0 then
+            nextSupply[key] = supplyPart
+        end
+    end
+    return crafts, derived, nextOwn, nextSupply, nextAncestors, nextDepths
+end
+
+-- options:
+--   requirements  itemID -> requirement (Requirement.Build, after Ignores)
+--   isCraftSelf   function(itemID) -> whether this character crafts it itself
+--   stock         function(itemID) -> bags + bank
+--   carried       function(itemID) -> bags only (other ranks; optional)
+--   recipe        function(itemID) -> status, recipe, extra (RecipeBook.Lookup)
+--   ignored       function(reagentItemID) -> ignored on `recipes` (optional)
+--   supply        itemID -> how many of it the alts need crafted (SupplyPlan
+--                 rows' `craft`; optional). Adds to the crafter's crafts.
+--   supplyEligible function(itemID) -> whether this character crafts it for
+--                 the alts: Craft (self), or no source at all (assumed
+--                 Craft (self), never written). Required with `supply`.
+-- Returns {
+--   crafts  = { [craftedItemID] = { shortfall, crafts, status, professionName,
+--               professionNames, ownCrafts, supplyCrafts, depth } },
+--   derived = { [reagentItemID] = { count, own, supply, from = { {
+--               craftedItemID, crafts, perCraft } } } },
+-- `own` is the part this character's own kit needs and `supply` the part
+-- only the alts' crafts need: the glow counts `own` alone.
+-- }
+function DerivedNeeds.Build(options)
+    local extraOwn, extraSupply, ancestors, depths = {}, {}, {}, {}
+    local crafts, derived
+    local pass
+    for pass = 1, DerivedNeeds.MAX_PASSES do
+        local nextOwn, nextSupply, nextAncestors, nextDepths
+        crafts, derived, nextOwn, nextSupply, nextAncestors, nextDepths =
+            derivePass(options, extraOwn, extraSupply, ancestors, depths)
+        if sameCounts(nextOwn, extraOwn) and sameCounts(nextSupply, extraSupply) then
+            break
+        end
+        -- Every pass starts over from the lists: nothing from a stale pass
+        -- is added twice.
+        extraOwn, extraSupply, ancestors, depths = nextOwn, nextSupply, nextAncestors, nextDepths
     end
     return { crafts = crafts, derived = derived }
 end

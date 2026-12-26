@@ -961,9 +961,10 @@ function View:HeaderHeight()
 end
 
 -- The one Craft button for the errand bar, or nil: the next craftable item in
--- the open profession, own Kit crafts first and then Supply crafts for others,
--- in list order. The game needs one hardware click per batch, so a click
--- crafts this item's capped batch; when that finishes (or the reagents run
+-- the open profession, own Kit crafts first (intermediate crafts before the
+-- items that use them) and then Supply crafts for others, in list order. The
+-- game needs one hardware click per batch, so a click crafts this item's
+-- capped batch; when that finishes (or the reagents run
 -- out) the next item takes its place on the refresh. Same on either tab.
 function View:CraftSpec()
     if self.crafter == nil or self.summary == nil then
@@ -981,6 +982,9 @@ function View:CraftSpec()
             end,
         }
     end
+    -- Intermediate crafts come before the items that use them (deepest
+    -- first), then list order.
+    local candidates = {}
     local index
     for index = 1, #(self.summary.stillNeed or {}) do
         local item = self.summary.stillNeed[index]
@@ -991,11 +995,24 @@ function View:CraftSpec()
         end
         if not covered and item.craft ~= nil and item.craft.status == "known" then
             seen[item.itemID] = true
-            local wanted = item.craft.ownCrafts or item.craft.crafts or 0
-            local offer = self.crafter:Offer(item.itemID, wanted)
-            if offer ~= nil then
-                return spec(item.itemID, offer, wanted, item.name)
-            end
+            table.insert(candidates, { item = item, order = index, depth = item.craft.depth or 0 })
+        end
+    end
+    table.sort(candidates, function(a, b)
+        if a.depth ~= b.depth then
+            return a.depth > b.depth
+        end
+        return a.order < b.order
+    end)
+    for index = 1, #candidates do
+        local item = candidates[index].item
+        -- An intermediate's whole count goes into the crafts that use it,
+        -- the alts' share included.
+        local wanted = candidates[index].depth > 0 and item.craft.crafts
+            or item.craft.ownCrafts or item.craft.crafts or 0
+        local offer = self.crafter:Offer(item.itemID, wanted)
+        if offer ~= nil then
+            return spec(item.itemID, offer, wanted, item.name)
         end
     end
     local reserved = self.state.MailPromised ~= nil and self.state:MailPromised() or nil

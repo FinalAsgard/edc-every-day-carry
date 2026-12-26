@@ -436,3 +436,33 @@ test.test("the Craft button moves to the next item as each one finishes, then go
     addon.SupplyGroups.Build = build
     test.assertTrue(ok, tostring(err))
 end)
+
+test.test("the Craft button offers an intermediate craft before the item that uses it", function()
+    local asked = {}
+    local crafter = {
+        Offer = function(_, itemID, wanted)
+            table.insert(asked, { itemID, wanted })
+            return { count = wanted }
+        end,
+        OfferForItems = function()
+            return nil
+        end,
+        Craft = function() end,
+    }
+    local view = supplyWithCrafter(crafter)
+    view.supplyPlan = {}
+    view.summary = { stillNeed = {
+        { itemID = 100, name = "Mystic", need = 3, have = 0,
+            craft = { status = "known", crafts = 3, ownCrafts = 3, depth = 0 } },
+        { itemID = 110, name = "Kit", need = 3, have = 1,
+            craft = { status = "known", crafts = 2, ownCrafts = 2, depth = 1 } },
+        { itemID = 120, name = "Leather", need = 10, have = 0 },
+    } }
+    local spec = view:CraftSpec()
+    test.assertEqual("Craft 2 Thing 110", spec.label, "deepest first")
+    test.assertEqual(110, asked[1][1])
+    crafter.Offer = function(_, itemID, wanted)
+        return itemID == 100 and { count = wanted } or nil
+    end
+    test.assertEqual("Craft 3 Thing 100", view:CraftSpec().label, "then the item that uses it")
+end)
