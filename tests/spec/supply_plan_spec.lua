@@ -347,3 +347,70 @@ test.test("Supply groups: an item moves from Bank to Mailbox once it is in the b
     test.assertEqual("", groups(4, 6, { [1] = 6 }), "the druid already has it: the row drops")
     test.assertEqual(0, #addon.SupplyGroups.Build({}))
 end)
+
+-- The Craft N button on the Supply tab's Craft rows.
+local function supplyWithCrafter(crafter)
+    local state = supplyWorld({})
+    local environment = FakeFrames.install({
+        C_Item = {
+            GetItemInfo = function(itemID)
+                return "Thing " .. itemID, nil, 1, 1, 1, "", "", 20, "", "icon"
+            end,
+            RequestLoadItemDataByID = function() end,
+        },
+    })
+    local view = addon.KitCheck.Create({ environment = environment, state = state, crafter = crafter,
+        itemInfo = addon.ItemInfo.Create(environment), now = function()
+            return 200
+        end })
+    view:Build(environment.CreateFrame("Frame"))
+    local supply = view.supplySwitch.buttons.supply
+    supply.scripts.OnClick(supply, "LeftButton")
+    return view
+end
+
+test.test("Supply Craft rows get the Craft N button, Bank rows do not", function()
+    local asked, crafted = {}, {}
+    local crafter = {
+        OfferForItems = function(_, itemID, items)
+            table.insert(asked, { itemID, items })
+            return { text = "Craft 5", count = 5 }, 5
+        end,
+        Craft = function(_, itemID, wanted)
+            table.insert(crafted, { itemID, wanted })
+        end,
+    }
+    local view = supplyWithCrafter(crafter)
+    test.assertFalse(view.supplyRows[1].craft:IsShown(), "Bank row")
+    test.assertTrue(view.supplyRows[2].craft:IsShown(), "Craft row")
+    test.assertEqual("Craft 5", view.supplyRows[2].craft.label.text)
+    test.assertEqual(1, #asked, "only the Craft row asks")
+    test.assertEqual(5, asked[1][2])
+    view.supplyRows[2].craft.scripts.OnClick(view.supplyRows[2].craft)
+    test.assertEqual(1, #crafted)
+    test.assertEqual(1, crafted[1][1])
+    test.assertEqual(5, crafted[1][2])
+end)
+
+test.test("the Supply Craft button is hidden when the crafter offers nothing, and without a crafter", function()
+    local view = supplyWithCrafter({ OfferForItems = function() return nil end, Craft = function() end })
+    test.assertFalse(view.supplyRows[2].craft:IsShown())
+    view = supplyWithCrafter(nil)
+    test.assertFalse(view.supplyRows[2].craft:IsShown())
+    view.supplyRows[2].craft.scripts.OnClick(view.supplyRows[2].craft)
+end)
+
+test.test("the Supply Craft button disappears once the count reaches 0 on refresh", function()
+    local offering = true
+    local crafter = {
+        OfferForItems = function()
+            return offering and { text = "Craft 2", count = 2 } or nil, 2
+        end,
+        Craft = function() end,
+    }
+    local view = supplyWithCrafter(crafter)
+    test.assertTrue(view.supplyRows[2].craft:IsShown())
+    offering = false
+    view:Refresh()
+    test.assertFalse(view.supplyRows[2].craft:IsShown())
+end)

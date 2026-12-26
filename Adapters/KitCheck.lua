@@ -825,6 +825,21 @@ function View:SupplyRow(index)
     row.detail:SetJustifyH("LEFT")
     row.count = Theme.Text(row, "", "regular", 13, "label")
     row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+    -- The same Craft N button as Kit's, on the Craft group's rows.
+    local craft = self:CreateFrame("Button", row)
+    craft:SetSize(KitCheck.CRAFT_WIDTH, 22)
+    craft:SetPoint("RIGHT", row, "RIGHT", -KitCheck.CRAFT_OFFSET, 0)
+    craft.fill = Theme.Fill(craft, "raised")
+    craft.edges = Theme.Border(craft, "border")
+    craft.label = Theme.Text(craft, "", "semibold", 11, "text")
+    craft.label:SetPoint("CENTER", craft, "CENTER", 0, 0)
+    craft:SetScript("OnClick", function()
+        if self.crafter ~= nil and row.itemID ~= nil and craft.wanted ~= nil then
+            self.crafter:Craft(row.itemID, craft.wanted)
+        end
+    end)
+    craft:Hide()
+    row.craft = craft
     self.supplyRows[index] = row
     return row
 end
@@ -844,6 +859,29 @@ function KitCheck.SupplyDetail(entry, nameOf)
         text = text .. (text ~= "" and " · " or "") .. entry.statusText
     end
     return text
+end
+
+-- The Craft N button on a Craft group row (CraftButton decides; hidden where
+-- the client can't craft or no profession window is open). N follows the
+-- bags, so it counts down as crafts finish and the button goes at 0.
+function View:RefreshSupplyCraft(row, kind, entry)
+    local button = row.craft
+    button.wanted = nil
+    local offer, wanted
+    if self.crafter ~= nil and kind == "craft" then
+        offer, wanted = self.crafter:OfferForItems(entry.itemID, entry.count)
+    end
+    if offer ~= nil then
+        button.wanted = wanted
+        button.label:SetText(offer.text)
+        button:Show()
+        row.name:SetPoint("RIGHT", row, "RIGHT", -(KitCheck.CRAFT_OFFSET + KitCheck.CRAFT_WIDTH + 8), 0)
+        row.detail:SetPoint("RIGHT", row, "RIGHT", -(KitCheck.CRAFT_OFFSET + KitCheck.CRAFT_WIDTH + 8), 0)
+    else
+        button:Hide()
+        row.name:SetPoint("RIGHT", row, "RIGHT", -70, 0)
+        row.detail:SetPoint("RIGHT", row, "RIGHT", -70, 0)
+    end
 end
 
 -- Draws the Supply list, grouped Bank / Mail to <name> / Craft; returns its
@@ -881,6 +919,7 @@ function View:RefreshSupply(rows)
             row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
             row.itemID = entry.itemID
             row.group = group.kind
+            self:RefreshSupplyCraft(row, group.kind, entry)
             row:Show()
             y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
             rowIndex = rowIndex + 1

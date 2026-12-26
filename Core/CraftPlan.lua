@@ -84,6 +84,17 @@ function CraftPlan.MaxCrafts(recipe, have, numAvailable)
     return math.max(0, most or 0)
 end
 
+-- The crafts that make `items` of the item: each craft yields at least
+-- minYield, so it is the items divided by that, rounded up (the Supply tab
+-- counts items; the craft call counts crafts).
+function CraftPlan.CraftsFor(items, minYield)
+    if type(items) ~= "number" or items <= 0 then
+        return 0
+    end
+    local yield = type(minYield) == "number" and minYield >= 1 and minYield or 1
+    return math.ceil(items / yield)
+end
+
 -- Whether the button may show: { enabled, windowOpen, openProfession,
 -- recipeProfession }. Returns true, or false and why.
 function CraftPlan.Gate(options)

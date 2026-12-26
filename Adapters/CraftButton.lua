@@ -82,6 +82,22 @@ function Button:Offer(itemID, wanted)
     return offer
 end
 
+-- The button for a Supply row, which counts items rather than crafts: the
+-- crafts are the items over the recipe's yield. Returns the offer and the
+-- crafts wanted (what a click passes to Craft), or nil.
+function Button:OfferForItems(itemID, items)
+    local status, recipe = self.state:RecipeStatus(itemID)
+    if status ~= "known" or recipe == nil then
+        return nil
+    end
+    local wanted = CraftPlan.CraftsFor(items, recipe.minYield)
+    local offer = self:Offer(itemID, wanted)
+    if offer == nil then
+        return nil
+    end
+    return offer, wanted
+end
+
 function Button:InCombat()
     local lockdown = self.environment.InCombatLockdown
     if type(lockdown) ~= "function" then
