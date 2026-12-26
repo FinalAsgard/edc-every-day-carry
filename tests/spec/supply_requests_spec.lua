@@ -431,3 +431,33 @@ test.test("the requester drops mail older than 30 days when its needs recompute"
     test.assertEqual(0, #record.incoming)
     test.assertEqual(nil, needOf(aria, 100).inMail)
 end)
+
+test.test("For Storage need rows show what is in the mail, and their errands leave it out", function()
+    local database, aria = mailWorld(12)
+    local record = database.characters.aria
+    record.bank = { seenAt = 1, counts = { [300] = 2 } }
+    aria:AddStorage(300)
+    aria:SetStorageKeep(300, 10)
+    aria:SetSource(300, "from", "alfred", "Alfred")
+    aria:AddStorage(100)
+    aria:SetStorageKeep(100, 10)
+    record.incoming = { { itemID = 100, count = 20, from = "alfred", sentAt = 900 },
+        { itemID = 300, count = 8, from = "alfred", sentAt = 950 } }
+    aria:Changed()
+    test.assertEqual(20, SupplyRequests.InTransit(record.incoming, 100), "15 for the kit and 5 of the bank's 10")
+    local rows = {}
+    for _, row in ipairs(aria:ForStorage()) do
+        rows[row.itemID] = row
+    end
+    test.assertEqual(8, rows[300].need, "in the mail is not in the bank yet")
+    test.assertEqual(8, rows[300].inMail.count, "a storage-only item's mail is all for the bank")
+    test.assertEqual("Alfred", rows[300].inMail.from[1])
+    test.assertEqual(10, rows[100].need)
+    test.assertEqual(5, rows[100].inMail.count, "the kit's 15 come first, the other 5 go to the bank")
+    local storage = {}
+    for _, job in ipairs(aria:Jobs().storage) do
+        storage[job.itemID] = job.shortfall
+    end
+    test.assertEqual(0, storage[300], "nothing to buy for storage: it is all in the mail")
+    test.assertEqual(5, storage[100])
+end)

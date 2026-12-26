@@ -264,28 +264,35 @@ function State:Crafts()
     return derivation.crafts
 end
 
+-- What is in the mail to this character for itemID, with who sent it by
+-- name: { count, from = { names } }, or nil when nothing is.
+function State:MailFor(itemID)
+    local record = self:Character()
+    if record == nil or type(record.incoming) ~= "table" or #record.incoming == 0 then
+        return nil
+    end
+    local now = self.clock ~= nil and self.clock() or nil
+    local mail = addon.SupplyRequests.Mail(record.incoming, itemID, now)
+    if mail == nil then
+        return nil
+    end
+    local _, names = self:RouteCharacters()
+    local from = {}
+    local at
+    for at = 1, #mail.from do
+        table.insert(from, names[mail.from[at]] or mail.from[at])
+    end
+    return { count = mail.count, from = from }
+end
+
 -- Marks each Still need item with what is in the mail to this character for
 -- it: `inMail` = { count, from = { names } }. In the mail is not carried (the
 -- Kit stays short), but the errands leave out the part it covers.
 function State:AnnotateMail(summary)
-    local record = self:Character()
-    if record == nil or type(record.incoming) ~= "table" or #record.incoming == 0 then
-        return
-    end
-    local _, names = self:RouteCharacters()
-    local now = self.clock ~= nil and self.clock() or nil
     local index
     for index = 1, #summary.stillNeed do
         local item = summary.stillNeed[index]
-        local mail = addon.SupplyRequests.Mail(record.incoming, item.itemID, now)
-        if mail ~= nil then
-            local from = {}
-            local at
-            for at = 1, #mail.from do
-                table.insert(from, names[mail.from[at]] or mail.from[at])
-            end
-            item.inMail = { count = mail.count, from = from }
-        end
+        item.inMail = self:MailFor(item.itemID)
     end
 end
 
@@ -972,25 +979,41 @@ function State:Jobs(bankCount)
     jobs.storage = {}
     local needs = self:StorageNeeds()
     for index = 1, #needs do
-        table.insert(jobs.storage, { itemID = needs[index].itemID, shortfall = needs[index].need,
-            source = self:Routes(needs[index].itemID).source, inBank = 0 })
+        local mailed = needs[index].inMail ~= nil and needs[index].inMail.count or 0
+        table.insert(jobs.storage, { itemID = needs[index].itemID,
+            shortfall = math.max(0, needs[index].need - mailed), source = self:Routes(needs[index].itemID).source, inBank = 0 })
     end
     return jobs
 end
 
 -- The storage shortfalls with how each is sourced (StorageList.Needs), as
--- { itemID, name, need, line } where line is the source text ("Source:
--- Vendor"). Empty until this character's bank has been seen.
+-- { itemID, name, need, line, inMail } where line is the source text
+-- ("Source: Vendor") and inMail ({ count, from }, or nil) the part of what
+-- is in the mail beyond the Kit's shortfall. Empty until this character's
+-- bank has been seen.
 function State:StorageNeeds()
     if addon.StorageList == nil or addon.BankSnapshot == nil then
         return {}
     end
-    local needs = addon.StorageList.Needs(self:Summary(), self:Storage(), function(itemID)
+    local summary = self:Summary()
+    local needs = addon.StorageList.Needs(summary, self:Storage(), function(itemID)
         return self:BankCount(itemID)
     end, self.nameOf)
+    -- What is in the mail covers the Kit's shortfall first; the rest is on
+    -- its way to the bank.
+    local kit = {}
     local index
+    for index = 1, #summary.stillNeed do
+        local item = summary.stillNeed[index]
+        kit[item.itemID] = (kit[item.itemID] or 0) + math.max(0, item.need - (item.have or 0))
+    end
     for index = 1, #needs do
-        needs[index].line = addon.RowRoutes.Tag(self:Routes(needs[index].itemID)) or "No source set"
+        local need = needs[index]
+        need.line = addon.RowRoutes.Tag(self:Routes(need.itemID)) or "No source set"
+        local mail = self:MailFor(need.itemID)
+        if mail ~= nil and mail.count > (kit[need.itemID] or 0) then
+            need.inMail = { count = mail.count - (kit[need.itemID] or 0), from = mail.from }
+        end
     end
     return needs
 end
@@ -999,6 +1022,7 @@ end
 -- StorageNeeds) and what the bank holds over its keep amount that a
 -- disposition sends elsewhere (kind "take", summary.overage), by name.
 -- Rows: { kind, itemID, name, need (need), keep, bank, spare, line (need),
+-- inMail (need: the part of what is in the mail on its way to the bank),
 -- extra (take) }.
 function State:ForStorage()
     local rows = {}
@@ -1007,7 +1031,7 @@ function State:ForStorage()
     for index = 1, #needs do
         local need = needs[index]
         table.insert(rows, { kind = "need", itemID = need.itemID, name = need.name, need = need.need,
-            keep = need.keep, bank = need.bank, spare = need.spare, line = need.line })
+            keep = need.keep, bank = need.bank, spare = need.spare, line = need.line, inMail = need.inMail })
     end
     local overage = self:Summary().overage or {}
     for index = 1, #overage do
