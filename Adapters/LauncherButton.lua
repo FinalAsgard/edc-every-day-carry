@@ -322,7 +322,7 @@ end
 
 function View:Counts()
     local summary = self.state:Summary()
-    return #summary.stillNeed, #summary.leaveBehind
+    return summary.short or #summary.stillNeed, #summary.leaveBehind
 end
 
 -- LauncherState's verdict for now.

@@ -21,6 +21,14 @@ addon.CarryState = CarryState
 local State = {}
 State.__index = State
 
+-- Redraws after an edit that worked; passes its result on.
+local function changedIf(state, ok, reason)
+    if ok ~= nil then
+        state:Changed()
+    end
+    return ok, reason
+end
+
 -- options:
 --   base          the character's saved character list (an item-entry
 --                 array, edited in place so it saves with the character)
@@ -31,6 +39,9 @@ State.__index = State
 --   nameOf        function(itemID) -> name, for sorting
 --   library       the Library (optional: without it, only Base applies)
 --   characterKey  this character's key in the library
+--   recipeContext function() -> professions, available: the character's
+--                 professions ({ { key, name } }, nil when they can't be read)
+--                 and whether this client can read recipes (optional)
 function CarryState.Create(options)
     local state = setmetatable({
         base = options.base,
@@ -39,6 +50,7 @@ function CarryState.Create(options)
         nameOf = options.nameOf,
         library = options.library,
         characterKey = options.characterKey,
+        recipeContext = options.recipeContext,
         counts = {},
         listeners = {},
         editors = {},
@@ -93,17 +105,118 @@ function State:Sources()
     return ActiveRequirements.Sources(self:SourceOptions())
 end
 
+-- How this character makes itemID (RecipeBook.Lookup): status, recipe, extra.
+function State:RecipeStatus(itemID)
+    local record = self:Character()
+    local professions, available
+    if self.recipeContext ~= nil then
+        professions, available = self.recipeContext()
+    end
+    return addon.RecipeBook.Lookup(record ~= nil and record.recipes or nil, itemID, professions, available)
+end
+
+-- This character's own count of itemID: bags plus its last-seen bank.
+function State:OwnStock(itemID)
+    local record = self:Character()
+    local bank = record ~= nil and addon.BankSnapshot ~= nil and addon.BankSnapshot.Count(record.bank, itemID) or 0
+    return (self.counts[itemID] or 0) + (bank or 0)
+end
+
+-- Whether this character crafts itemID for the alts: its own source is Craft
+-- (self), or it has none (Craft (self) is assumed for Supply and its
+-- reagents only; nothing is written). A source the crafter set wins.
+function State:CraftsForAlts(itemID)
+    local record = self:Character()
+    if record == nil then
+        return false
+    end
+    local key, routeNames = self:RouteCharacters()
+    local source = addon.CharacterRoutes.Resolve(record, itemID, key, routeNames).source
+    return source == "craft" or source == nil
+end
+
+-- DerivedNeeds.Build over the lists' requirements, with `supply` (itemID ->
+-- items the alts need crafted) or without.
+function State:Derive(requirements, supply)
+    local record = self:Character()
+    local key, routeNames = self:RouteCharacters()
+    return addon.DerivedNeeds.Build({
+        requirements = requirements,
+        isCraftSelf = function(itemID)
+            return addon.CharacterRoutes.Resolve(record, itemID, key, routeNames).source == "craft"
+        end,
+        supply = supply,
+        supplyEligible = function(itemID)
+            return self:CraftsForAlts(itemID)
+        end,
+        stock = function(itemID)
+            return self:OwnStock(itemID)
+        end,
+        carried = function(itemID)
+            return self.counts[itemID] or 0
+        end,
+        recipe = function(itemID)
+            return self:RecipeStatus(itemID)
+        end,
+        ignored = function(itemID)
+            return Ignores.IsIgnored(record, Ignores.RECIPES, itemID)
+        end,
+    })
+end
+
+-- The requirements with only this character's own derived needs added: what
+-- Supply measures the crafter's own kit by (no alts' crafts, so no loop).
+function State:OwnRequirements()
+    local requirements = ActiveRequirements.Build(self:SourceOptions())
+    if self:Character() == nil then
+        return requirements
+    end
+    return addon.DerivedNeeds.Apply(requirements, self:Derive(requirements).derived, self.nameOf)
+end
+
+-- The lists' requirements, their names, and the Craft (self) derivation
+-- (DerivedNeeds.Build) over them, with the alts' crafts added: what the
+-- alts' Supply needs crafted counts toward the crafts, and its reagents join
+-- the derived needs (marked `supply`, so they never count toward the glow).
+function State:Derivation()
+    local requirements, names = ActiveRequirements.Build(self:SourceOptions())
+    local record = self:Character()
+    if record == nil then
+        return requirements, names, { crafts = {}, derived = {} }
+    end
+    local supply
+    local rows = self:SupplyRows(nil, requirements)
+    local index
+    for index = 1, #rows do
+        if rows[index].craft > 0 then
+            supply = supply or {}
+            supply[rows[index].itemID] = rows[index].craft
+        end
+    end
+    return requirements, names, self:Derive(requirements, supply)
+end
+
+-- What applies right now: the lists' requirements with the derived reagent
+-- needs added (DerivedNeeds.Apply).
 function State:Requirements()
-    return (ActiveRequirements.Build(self:SourceOptions()))
+    local requirements, _, derivation = self:Derivation()
+    return addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf)
+end
+
+-- The Craft (self) items with their shortfall, crafts and recipe status.
+function State:Crafts()
+    local _, _, derivation = self:Derivation()
+    return derivation.crafts
 end
 
 function State:Summary()
-    local requirements, names = ActiveRequirements.Build(self:SourceOptions())
+    local requirements, names, derivation = self:Derivation()
     return CarrySummary.Build({
-        requirements = requirements,
+        requirements = addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf),
         carried = self.counts,
         nameOf = self.nameOf,
         activeLists = names,
+        crafts = derivation.crafts,
     })
 end
 
@@ -195,7 +308,7 @@ function State:CanIgnore(listId)
     if self:Character() == nil then
         return false
     end
-    return listId == Ignores.UNIVERSAL or listId == Ignores.CHARACTER
+    return listId == Ignores.UNIVERSAL or listId == Ignores.CHARACTER or listId == Ignores.RECIPES
         or (listId ~= nil and self:IsLinked(listId))
 end
 
@@ -246,12 +359,14 @@ function State:Ignored()
     for index = 1, #all do
         local ignore = all[index]
         local counting = ignore.listId == Ignores.UNIVERSAL or ignore.listId == Ignores.CHARACTER
-            or (self.library ~= nil and self.library:IsActive(self.characterKey, ignore.listId))
+            or ignore.listId == Ignores.RECIPES or (self.library ~= nil and self.library:IsActive(self.characterKey, ignore.listId))
         if counting then
             if ignore.listId == Ignores.UNIVERSAL then
                 ignore.listName = ActiveRequirements.UNIVERSAL
             elseif ignore.listId == Ignores.CHARACTER then
                 ignore.listName = self.characterName or ActiveRequirements.BASE
+            elseif ignore.listId == Ignores.RECIPES then
+                ignore.listName = Ignores.RECIPES_NAME
             else
                 ignore.listName = self:List(ignore.listId).name
             end
@@ -547,10 +662,44 @@ function State:EditorFor(listId)
     return self:ListEditor(listId)
 end
 
--- What a Kit check row's deciding entry means here (RowRoutes.Resolve).
-function State:Routes(entry)
+-- What this character's source and disposition for itemID mean here
+-- (CharacterRoutes.Resolve).
+function State:Routes(itemID)
     local key, names = self:RouteCharacters()
-    return addon.RowRoutes.Resolve(entry, key, names)
+    return addon.CharacterRoutes.Resolve(self:Character(), itemID, key, names)
+end
+
+-- This character's stored choice for itemID ({ kind, character,
+-- characterName }), or nil: what the Source and Disposition menus check.
+function State:SourceChoice(itemID)
+    local record = self:Character()
+    return record ~= nil and type(record.sources) == "table" and record.sources[itemID] or nil
+end
+
+function State:ActionChoice(itemID)
+    local record = self:Character()
+    return record ~= nil and type(record.actions) == "table" and record.actions[itemID] or nil
+end
+
+-- Sets this character's source for itemID on every list that carries it
+-- (CharacterRoutes.SetSource: kind nil clears it). Returns true, or nil and
+-- why.
+function State:SetSource(itemID, kind, key, name)
+    local record = self:Character()
+    if record == nil then
+        return nil, "no character"
+    end
+    return changedIf(self, addon.CharacterRoutes.SetSource(record, itemID, kind, key, name,
+        self.characterKey))
+end
+
+-- Sets this character's disposition for itemID (kind nil: back to Bank).
+function State:SetAction(itemID, kind, key, name)
+    local record = self:Character()
+    if record == nil then
+        return nil, "no character"
+    end
+    return changedIf(self, addon.CharacterRoutes.SetAction(record, itemID, kind, key, name))
 end
 
 -- What character `key` has of `itemID` from its last snapshots: bank
@@ -559,6 +708,14 @@ end
 function State:Stock(key, itemID)
     local record = self.library ~= nil and self.library:Character(key) or nil
     return addon.CharacterSnapshot.Stock(record, itemID)
+end
+
+-- When character `key`'s bags were last seen ("Seen 3 days ago"), or "not
+-- seen yet": shown only in a From or Crafted on row's tooltip, never as
+-- dimming.
+function State:SourceAge(key, now)
+    local record = self.library ~= nil and self.library:Character(key) or nil
+    return addon.CharacterSnapshot.AgeText(record ~= nil and record.bags or nil, now) or "not seen yet"
 end
 
 -- The Kit check's rows with their routes resolved, for PlaceJobs:
@@ -570,7 +727,7 @@ function State:Jobs(bankCount)
     local index
     for index = 1, #summary.leaveBehind do
         local item = summary.leaveBehind[index]
-        local routes = self:Routes(item.entry)
+        local routes = self:Routes(item.itemID)
         table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra, action = routes.action,
             recipient = routes.action == "mail" and routes.actionCharacter or nil,
             recipientName = routes.action == "mail" and routes.actionName or nil })
@@ -580,7 +737,7 @@ function State:Jobs(bankCount)
         table.insert(jobs.stillNeed, {
             itemID = item.itemID,
             shortfall = item.need - (item.have or 0),
-            source = self:Routes(item.entry).source,
+            source = self:Routes(item.itemID).source,
             inBank = bankCount ~= nil and bankCount(item.itemID) or 0,
         })
     end
@@ -591,6 +748,61 @@ end
 -- characters need, from their last saved lists, profiles, ignores, bags
 -- and banks. Empty without a library.
 function State:Supply(now)
+    local rows = self:SupplyRows(now)
+    local record = self:Character()
+    local index
+    for index = 1, #rows do
+        local row = rows[index]
+        if row.craft > 0 and record ~= nil and self:CraftsForAlts(row.itemID) then
+            local status, recipe = self:RecipeStatus(row.itemID)
+            row.status = status
+            if status == "known" then
+                row.reagents = addon.DerivedNeeds.Reagents(recipe, row.craft, function(itemID)
+                    return Ignores.IsIgnored(record, Ignores.RECIPES, itemID)
+                end)
+            else
+                row.statusText = addon.DerivedNeeds.STATUS_TEXT[status]
+            end
+        end
+    end
+    return rows
+end
+
+-- Another character's requirements as its own Kit check sees them: its
+-- lists' requirements with its own Craft (self) reagents added
+-- (DerivedNeeds.Build and Apply), from its saved sources, recipe cache,
+-- recipe ignores and bag and bank snapshots. Only its own kit derives (not
+-- what it crafts for others), so derived needs stay one level deep. With no
+-- recipe cache nothing derives.
+local function altRequirements(key, record, requirements, names, nameOf)
+    local derivation = addon.DerivedNeeds.Build({
+        requirements = requirements,
+        isCraftSelf = function(itemID)
+            return addon.CharacterRoutes.Resolve(record, itemID, key, names).source == "craft"
+        end,
+        stock = function(itemID)
+            local bank, bags = addon.CharacterSnapshot.Stock(record, itemID)
+            return bank + bags
+        end,
+        carried = function(itemID)
+            return addon.CharacterSnapshot.Count(record.bags, itemID)
+        end,
+        recipe = function(itemID)
+            return addon.RecipeBook.Lookup(record.recipes, itemID)
+        end,
+        ignored = function(itemID)
+            return Ignores.IsIgnored(record, Ignores.RECIPES, itemID)
+        end,
+    })
+    return addon.DerivedNeeds.Apply(requirements, derivation.derived, nameOf)
+end
+
+-- The plain Supply rows (SupplyPlan.Build), measured against this
+-- character's own kit without the alts' crafts. Each alt's requirements
+-- include its own derived reagents, so a reagent it gets From (or Craft on)
+-- this character is supplied like any list item. `requirements` (optional):
+-- the lists' requirements, when the caller has them.
+function State:SupplyRows(now, requirements)
     if self.library == nil or self.characterKey == nil then
         return {}
     end
@@ -599,20 +811,28 @@ function State:Supply(now)
     for index = 1, #characters do
         characters[index].record = self.library:Character(characters[index].key)
     end
-    local own = self:Requirements()
+    local own
+    if self:Character() == nil then
+        own = {}
+    elseif requirements ~= nil then
+        own = addon.DerivedNeeds.Apply(requirements, self:Derive(requirements).derived, self.nameOf)
+    else
+        own = self:OwnRequirements()
+    end
     local record = self:Character()
+    local _, names = self:RouteCharacters()
     return addon.SupplyPlan.Build({
         currentKey = self.characterKey,
         characters = characters,
         requirementsFor = function(key, altRecord)
-            return (ActiveRequirements.Build({
+            return altRequirements(key, altRecord, (ActiveRequirements.Build({
                 universal = self.universal,
                 character = altRecord.characterList or {},
                 characterName = altRecord.displayName,
                 library = self.library,
                 characterKey = key,
                 record = altRecord,
-            }))
+            })), names, self.nameOf)
         end,
         ownNeed = function(itemID)
             return own[itemID] ~= nil and own[itemID].min or 0
@@ -629,8 +849,8 @@ end
 
 -- The items whose extras pulse at `place` (PlaceJobs.PulseItems).
 function State:PulseItems(place)
-    return addon.PlaceJobs.PulseItems(place, self:Requirements(), function(entry)
-        return self:Routes(entry).action
+    return addon.PlaceJobs.PulseItems(place, self:Requirements(), function(itemID)
+        return self:Routes(itemID).action
     end)
 end
 
@@ -676,13 +896,6 @@ function State:CopyInstead(id)
     check(copyId)
     self:Changed()
     return copyId
-end
-
-local function changedIf(state, ok, reason)
-    if ok ~= nil then
-        state:Changed()
-    end
-    return ok, reason
 end
 
 function State:AddCategory(name)

@@ -1,0 +1,228 @@
+local _, addon = ...
+
+-- The recipe cache: what this character's professions can craft, as read
+-- from the profession window by the adapters. Saved in characters[key].recipes:
+--   profession key -> { name, scannedAt, stale, recipes = {
+--       [craftedItemID] = { recipeID, minYield, reagents = { { itemIDs = { ... }, count } } } } }
+-- `itemIDs` holds more than one ID only where a reagent slot accepts several
+-- quality ranks. Pure: no game calls.
+--
+-- A scan, in the one normalized form every reader produces:
+--   { key = "165", name = "Leatherworking", recipes = { { itemID, recipeID, minYield, reagents } } }
+local RecipeBook = {}
+addon.RecipeBook = RecipeBook
+
+local function isWhole(value)
+    return type(value) == "number" and value >= 1 and value == math.floor(value)
+end
+
+local function wellFormedReagents(reagents)
+    if type(reagents) ~= "table" or #reagents == 0 then
+        return nil
+    end
+    local kept = {}
+    local index
+    for index = 1, #reagents do
+        local reagent = reagents[index]
+        if type(reagent) ~= "table" or type(reagent.count) ~= "number" or reagent.count <= 0
+            or type(reagent.itemIDs) ~= "table"
+        then
+            return nil
+        end
+        local itemIDs = {}
+        local slot
+        for slot = 1, #reagent.itemIDs do
+            if not isWhole(reagent.itemIDs[slot]) then
+                return nil
+            end
+            table.insert(itemIDs, reagent.itemIDs[slot])
+        end
+        if #itemIDs == 0 then
+            return nil
+        end
+        table.insert(kept, { itemIDs = itemIDs, count = reagent.count })
+    end
+    return kept
+end
+
+-- A recipe entry (without its crafted item), or nil when it can't be trusted:
+-- a whole recipe ID, a positive yield and well-formed reagents.
+local function wellFormedRecipe(recipe)
+    if type(recipe) ~= "table" or not isWhole(recipe.recipeID) or type(recipe.minYield) ~= "number"
+        or recipe.minYield <= 0
+    then
+        return nil
+    end
+    local reagents = wellFormedReagents(recipe.reagents)
+    if reagents == nil then
+        return nil
+    end
+    return { recipeID = recipe.recipeID, minYield = recipe.minYield, reagents = reagents }
+end
+
+-- Whether `candidate` beats `current` when two recipes make one item: the
+-- highest minimum yield, then the lowest recipe ID.
+local function better(candidate, current)
+    if current == nil then
+        return true
+    end
+    if candidate.minYield ~= current.minYield then
+        return candidate.minYield > current.minYield
+    end
+    return candidate.recipeID < current.recipeID
+end
+
+-- Replaces the scanned profession's entries as a whole (so recipes that are
+-- gone drop out), seen at `now`. Returns false for a scan with no usable key.
+function RecipeBook.Record(cache, scan, now)
+    if type(cache) ~= "table" or type(scan) ~= "table" or type(scan.key) ~= "string" or scan.key == "" then
+        return false
+    end
+    local recipes = {}
+    local index
+    for index = 1, #(type(scan.recipes) == "table" and scan.recipes or {}) do
+        local entry = scan.recipes[index]
+        local recipe = type(entry) == "table" and isWhole(entry.itemID) and wellFormedRecipe(entry) or nil
+        if recipe ~= nil and better(recipe, recipes[entry.itemID]) then
+            recipes[entry.itemID] = recipe
+        end
+    end
+    cache[scan.key] = {
+        name = type(scan.name) == "string" and scan.name or scan.key,
+        scannedAt = now,
+        recipes = recipes,
+    }
+    return true
+end
+
+function RecipeBook.Forget(cache, professionKey)
+    if type(cache) == "table" and cache[professionKey] ~= nil then
+        cache[professionKey] = nil
+        return true
+    end
+    return false
+end
+
+-- Dev testing: empties the cache in place (the scanner holds the same table),
+-- so every profession reads as unscanned. Returns how many it dropped.
+function RecipeBook.Clear(cache)
+    local keys = {}
+    local key
+    for key in pairs(type(cache) == "table" and cache or {}) do
+        table.insert(keys, key)
+    end
+    for _, key in ipairs(keys) do
+        cache[key] = nil
+    end
+    return #keys
+end
+
+-- Clears the recipe cache of every character in `characters` (and nothing
+-- else about them). Returns the professions dropped and the characters seen.
+function RecipeBook.ClearAll(characters)
+    local dropped, seen = 0, 0
+    local _, character
+    for _, character in pairs(type(characters) == "table" and characters or {}) do
+        if type(character) == "table" and type(character.recipes) == "table" then
+            dropped = dropped + RecipeBook.Clear(character.recipes)
+            seen = seen + 1
+        end
+    end
+    return dropped, seen
+end
+
+-- Keeps the cache but rescans that profession the next time it's opened.
+function RecipeBook.MarkStale(cache, professionKey)
+    if type(cache) == "table" and type(cache[professionKey]) == "table" then
+        cache[professionKey].stale = true
+    end
+end
+
+function RecipeBook.IsStale(cache, professionKey)
+    return type(cache) == "table" and type(cache[professionKey]) == "table" and cache[professionKey].stale == true
+end
+
+function RecipeBook.Scanned(cache, professionKey)
+    return type(cache) == "table" and type(cache[professionKey]) == "table"
+end
+
+-- Looks up how this character makes `itemID`.
+--   cache        the character's recipes
+--   professions  the character's professions, { { key, name } ... }, or nil
+--                when they can't be read
+--   available    false when this client can't read recipes at all
+-- Returns status, recipe, extra:
+--   "known"       recipe, and the profession's name
+--   "unscanned"   nil, and the names of the professions not read yet
+--   "unknown"     every profession read and none makes this item
+--   "unavailable" this client can't read recipes
+-- When more than one recipe makes an item, the highest minimum yield wins,
+-- then the lowest recipe ID.
+function RecipeBook.Lookup(cache, itemID, professions, available)
+    if available == false then
+        return "unavailable"
+    end
+    cache = type(cache) == "table" and cache or {}
+    local best, bestProfession
+    local keys = {}
+    local key
+    for key in pairs(cache) do
+        table.insert(keys, key)
+    end
+    table.sort(keys)
+    local index
+    for index = 1, #keys do
+        local profession = cache[keys[index]]
+        local recipe = type(profession) == "table" and type(profession.recipes) == "table"
+            and profession.recipes[itemID] or nil
+        if recipe ~= nil and better(recipe, best) then
+            best, bestProfession = recipe, profession.name
+        end
+    end
+    if best ~= nil then
+        return "known", best, bestProfession
+    end
+    if type(professions) ~= "table" then
+        return "unscanned", nil, {}
+    end
+    local unscanned = {}
+    for index = 1, #professions do
+        local profession = professions[index]
+        if type(profession) == "table" and cache[profession.key] == nil then
+            table.insert(unscanned, profession.name or profession.key)
+        end
+    end
+    if #unscanned > 0 then
+        return "unscanned", nil, unscanned
+    end
+    return "unknown"
+end
+
+-- A repaired copy of a saved cache: only well-formed professions and recipe
+-- entries (positive yields, positive reagent counts, at least one item ID).
+function RecipeBook.Repair(cache)
+    local repaired = {}
+    if type(cache) ~= "table" then
+        return repaired
+    end
+    local key, profession
+    for key, profession in pairs(cache) do
+        if type(key) == "string" and key ~= "" and type(profession) == "table" then
+            local recipes = {}
+            local itemID, recipe
+            for itemID, recipe in pairs(type(profession.recipes) == "table" and profession.recipes or {}) do
+                local kept = isWhole(itemID) and wellFormedRecipe(recipe) or nil
+                if kept ~= nil then
+                    recipes[itemID] = kept
+                end
+            end
+            repaired[key] = {
+                name = type(profession.name) == "string" and profession.name or key,
+                scannedAt = type(profession.scannedAt) == "number" and profession.scannedAt or nil,
+                stale = profession.stale == true or nil,
+                recipes = recipes,
+            }
+        end
+    end
+    return repaired
+end

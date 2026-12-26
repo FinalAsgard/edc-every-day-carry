@@ -18,6 +18,9 @@ Core/CharacterKey.lua
 Core/Profiles.lua
 Core/Ignores.lua
 Core/RowRoutes.lua
+Core/CharacterRoutes.lua
+Core/RecipeBook.lua
+Core/DerivedNeeds.lua
 Core/RouteMenus.lua
 Core/Persistence.lua
 Core/Lifecycle.lua
@@ -71,6 +74,7 @@ Adapters/Errands.lua
 Adapters/BagOverlay.lua
 Adapters/TooltipHook.lua
 Adapters/BankWatcher.lua
+Adapters/RecipeScanner.lua
 Adapters/QuoteCard.lua
 Adapters/MinimapButton.lua
 Adapters/AddonOptions.lua

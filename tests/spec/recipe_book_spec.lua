@@ -1,0 +1,141 @@
+local test = require("tests.test_helper")
+
+local addon = test.newAddon("Core/RecipeBook.lua")
+local RecipeBook = addon.RecipeBook
+
+local function scan(key, name, recipes)
+    return { key = key, name = name, recipes = recipes }
+end
+
+local function recipe(itemID, recipeID, minYield, reagents)
+    return { itemID = itemID, recipeID = recipeID, minYield = minYield,
+        reagents = reagents or { { itemIDs = { 700 }, count = 1 } } }
+end
+
+test.test("Record replaces the profession's entries as a whole", function()
+    local cache = {}
+    test.assertTrue(RecipeBook.Record(cache, scan("185", "Cooking", { recipe(500, 11, 1), recipe(501, 12, 1) }), 100))
+    test.assertEqual("Cooking", cache["185"].name)
+    test.assertEqual(100, cache["185"].scannedAt)
+    test.assertEqual(11, cache["185"].recipes[500].recipeID)
+    RecipeBook.Record(cache, scan("185", "Cooking", { recipe(501, 12, 1) }), 200)
+    test.assertEqual(nil, cache["185"].recipes[500], "a recipe that is gone drops out")
+    test.assertEqual(200, cache["185"].scannedAt)
+    RecipeBook.Record(cache, scan("171", "Alchemy", { recipe(600, 21, 1) }), 300)
+    test.assertEqual(12, cache["185"].recipes[501].recipeID, "another profession is untouched")
+    test.assertFalse(RecipeBook.Record(cache, { name = "x", recipes = {} }, 1), "a scan needs a key")
+end)
+
+test.test("Record skips malformed recipes and keeps the best of two for one item", function()
+    local cache = {}
+    RecipeBook.Record(cache, scan("185", "Cooking", {
+        recipe(500, 11, 0),
+        recipe(501, 12, 1, { { itemIDs = {}, count = 1 } }),
+        recipe(502, 13, 1, { { itemIDs = { 7 }, count = 0 } }),
+        recipe(503, 14, 1, {}),
+        recipe(504, 15, 1),
+        recipe(504, 16, 3),
+        recipe(504, 14, 3),
+    }), 1)
+    test.assertEqual(nil, cache["185"].recipes[500])
+    test.assertEqual(nil, cache["185"].recipes[501])
+    test.assertEqual(nil, cache["185"].recipes[502])
+    test.assertEqual(nil, cache["185"].recipes[503])
+    test.assertEqual(14, cache["185"].recipes[504].recipeID, "highest yield, then lowest recipe ID")
+    test.assertEqual(3, cache["185"].recipes[504].minYield)
+end)
+
+test.test("Forget drops a profession and Stale marks one for a rescan", function()
+    local cache = {}
+    RecipeBook.Record(cache, scan("185", "Cooking", { recipe(500, 11, 1) }), 1)
+    RecipeBook.MarkStale(cache, "185")
+    test.assertTrue(RecipeBook.IsStale(cache, "185"))
+    RecipeBook.Record(cache, scan("185", "Cooking", { recipe(500, 11, 1) }), 2)
+    test.assertFalse(RecipeBook.IsStale(cache, "185"), "a scan clears it")
+    test.assertTrue(RecipeBook.Forget(cache, "185"))
+    test.assertFalse(RecipeBook.Forget(cache, "185"))
+    test.assertFalse(RecipeBook.Scanned(cache, "185"))
+end)
+
+test.test("Lookup reports known, unscanned, unknown and unavailable", function()
+    local cache = {}
+    local professions = { { key = "185", name = "Cooking" }, { key = "171", name = "Alchemy" } }
+    RecipeBook.Record(cache, scan("185", "Cooking", { recipe(500, 11, 2) }), 1)
+
+    local status, found, extra = RecipeBook.Lookup(cache, 500, professions)
+    test.assertEqual("known", status)
+    test.assertEqual(11, found.recipeID)
+    test.assertEqual("Cooking", extra)
+
+    status, found, extra = RecipeBook.Lookup(cache, 999, professions)
+    test.assertEqual("unscanned", status)
+    test.assertEqual(nil, found)
+    test.assertEqual("Alchemy", extra[1], "names the professions not read yet")
+    test.assertEqual(1, #extra)
+
+    RecipeBook.Record(cache, scan("171", "Alchemy", {}), 2)
+    test.assertEqual("unknown", (RecipeBook.Lookup(cache, 999, professions)))
+    test.assertEqual("unavailable", (RecipeBook.Lookup(cache, 500, professions, false)))
+    test.assertEqual("unscanned", (RecipeBook.Lookup({}, 500, nil)), "professions that can't be read")
+end)
+
+test.test("Lookup picks the highest minimum yield, then the lowest recipe ID, across professions", function()
+    local cache = {}
+    RecipeBook.Record(cache, scan("1", "A", { recipe(500, 30, 1) }), 1)
+    RecipeBook.Record(cache, scan("2", "B", { recipe(500, 20, 2) }), 1)
+    RecipeBook.Record(cache, scan("3", "C", { recipe(500, 10, 2) }), 1)
+    local _, found, extra = RecipeBook.Lookup(cache, 500, {})
+    test.assertEqual(10, found.recipeID)
+    test.assertEqual("C", extra)
+end)
+
+test.test("Repair keeps only well-formed professions and recipe entries", function()
+    local repaired = RecipeBook.Repair({
+        ["185"] = { name = "Cooking", scannedAt = 5, stale = true, recipes = {
+            [500] = { recipeID = 11, minYield = 1, reagents = { { itemIDs = { 700, 701 }, count = 2 } } },
+            [501] = { recipeID = 12, minYield = -1, reagents = { { itemIDs = { 700 }, count = 1 } } },
+            [502] = { recipeID = 13, minYield = 1, reagents = { { itemIDs = { 700 }, count = 0 } } },
+            [503] = { recipeID = 14, minYield = 1, reagents = { { itemIDs = {}, count = 1 } } },
+            [504] = "junk",
+            [-5] = { recipeID = 15, minYield = 1, reagents = { { itemIDs = { 700 }, count = 1 } } },
+            future = { recipeID = 16, minYield = 1, reagents = { { itemIDs = { 700 }, count = 1 } } },
+        } },
+        [7] = { name = "bad key", recipes = {} },
+        ["171"] = "junk",
+        ["164"] = { recipes = "junk" },
+    })
+    test.assertEqual("Cooking", repaired["185"].name)
+    test.assertEqual(5, repaired["185"].scannedAt)
+    test.assertTrue(repaired["185"].stale)
+    test.assertEqual(701, repaired["185"].recipes[500].reagents[1].itemIDs[2])
+    local count = 0
+    for _ in pairs(repaired["185"].recipes) do
+        count = count + 1
+    end
+    test.assertEqual(1, count)
+    test.assertEqual(nil, repaired[7])
+    test.assertEqual(nil, repaired["171"])
+    test.assertEqual("164", repaired["164"].name)
+    test.assertEqual(0, #repaired["164"].recipes)
+    test.assertEqual(0, #RecipeBook.Repair("junk"))
+end)
+
+test.test("Clear empties a recipe cache in place and ClearAll touches only recipes", function()
+    local cache = {}
+    RecipeBook.Record(cache, scan("185", "Cooking", { recipe(500, 11, 1) }), 1)
+    RecipeBook.Record(cache, scan("171", "Alchemy", { recipe(600, 21, 1) }), 1)
+    local same = cache
+    test.assertEqual(2, RecipeBook.Clear(cache))
+    test.assertTrue(same == cache and next(cache) == nil)
+    test.assertFalse(RecipeBook.Scanned(cache, "185"))
+    test.assertEqual(0, RecipeBook.Clear(nil))
+
+    local characters = { a = { recipes = {}, characterList = { 1 } }, b = { recipes = {}, ignores = { x = 1 } } }
+    RecipeBook.Record(characters.a.recipes, scan("185", "Cooking", { recipe(500, 11, 1) }), 1)
+    RecipeBook.Record(characters.b.recipes, scan("171", "Alchemy", { recipe(600, 21, 1) }), 1)
+    local dropped, seen = RecipeBook.ClearAll(characters)
+    test.assertEqual(2, dropped)
+    test.assertEqual(2, seen)
+    test.assertEqual(1, characters.a.characterList[1], "other data stays")
+    test.assertEqual(1, characters.b.ignores.x)
+end)

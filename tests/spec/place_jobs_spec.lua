@@ -17,15 +17,11 @@ test.test("each place pulses its own action's extras; Craft and Destroy never pu
     end
 end)
 
-test.test("the pulse set holds the items whose deciding row's action matches the place", function()
-    local bankRow, sellRow, craftRow = { action = nil }, { action = "vendor" }, { action = "craft" }
-    local requirements = {
-        [1] = { maxEntry = bankRow },
-        [2] = { maxEntry = sellRow },
-        [3] = { maxEntry = craftRow },
-    }
-    local function actionOf(entry)
-        return entry.action or "bank"
+test.test("the pulse set holds the items whose disposition on this character matches the place", function()
+    local requirements = { [1] = {}, [2] = {}, [3] = {} }
+    local dispositions = { [2] = "vendor", [3] = "craft" }
+    local function actionOf(itemID)
+        return dispositions[itemID] or "bank"
     end
 
     local atBank = PlaceJobs.PulseItems("bank", requirements, actionOf)

@@ -4,7 +4,7 @@ local FakeFrames = require("tests.fake_frames")
 local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
-    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
+    "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
@@ -2028,6 +2028,15 @@ local function editorMenuLabels(editor)
     return table.concat(labels, ",")
 end
 
+-- Sets this character's (Aria's) source or disposition for a row's item.
+local function setSource(world, entry, ...)
+    return addon.CharacterRoutes.SetSource(world.database.characters.aria, entry.itemID, ...)
+end
+
+local function setAction(world, entry, ...)
+    return addon.CharacterRoutes.SetAction(world.database.characters.aria, entry.itemID, ...)
+end
+
 -- Opens list `id` in My lists' editor and returns the editor.
 local function editList(world, id)
     openMyLists(world)
@@ -2049,30 +2058,35 @@ test.test("the editor's right-click sets a row's source, with a Craft on picker 
         editorMenuLabels(editor))
     chooseMenu(editor, "Set Source Location ›")
     test.assertTrue(editor.menuCatcher:IsShown(), "a submenu keeps the menu open")
-    test.assertEqual("None✓,Vendor,AH,Gather,Craft on ›", editorMenuLabels(editor))
+    test.assertEqual("None✓,Vendor,AH,Gather,Craft (self),Craft on ›,From ›", editorMenuLabels(editor))
     chooseMenu(editor, "Craft on ›")
-    test.assertEqual("Craft (me),Brin Hollowmere,Zed", editorMenuLabels(editor))
+    test.assertEqual("Brin Hollowmere,Zed", editorMenuLabels(editor), "other characters only")
     chooseMenu(editor, "Brin Hollowmere")
 
     local entry = world.database.lists[id].items[1]
+    local sources = world.database.characters.aria.sources
     test.assertFalse(editor.menuCatcher:IsShown())
-    test.assertEqual("craft", entry.source)
-    test.assertEqual("bryn", entry.sourceCharacter, "stored by key")
+    test.assertEqual("craft", sources[200].kind, "on this character, not the row")
+    test.assertEqual("bryn", sources[200].character, "stored by key")
+    test.assertEqual(nil, entry.source, "the row holds no route")
     test.assertTrue(row.routes:IsShown())
     test.assertEqual("Source: Craft on Brin Hollowmere", row.routes.text, "shown by name")
 
     row.scripts.OnMouseUp(row, "RightButton")
     chooseMenu(editor, "Set Source Location ›")
-    test.assertEqual("None,Vendor,AH,Gather,Craft on ›✓", editorMenuLabels(editor))
+    test.assertEqual("None,Vendor,AH,Gather,Craft (self),Craft on ›✓,From ›", editorMenuLabels(editor))
     chooseMenu(editor, "Craft on ›")
-    test.assertEqual("Craft (me),Brin Hollowmere✓,Zed", editorMenuLabels(editor))
-    chooseMenu(editor, "Craft (me)")
+    test.assertEqual("Brin Hollowmere✓,Zed", editorMenuLabels(editor))
+    editor:CloseMenu()
+    row.scripts.OnMouseUp(row, "RightButton")
+    chooseMenu(editor, "Set Source Location ›")
+    chooseMenu(editor, "Craft (self)")
     test.assertEqual("Source: Craft", row.routes.text, "Craft on this character reads Craft")
 
     row.scripts.OnMouseUp(row, "RightButton")
     chooseMenu(editor, "Set Source Location ›")
     chooseMenu(editor, "None")
-    test.assertEqual(nil, entry.source)
+    test.assertEqual(nil, sources[200])
     test.assertFalse(row.routes:IsShown())
 end)
 
@@ -2088,8 +2102,8 @@ test.test("the editor's right-click sets an action on every row, with Mail to li
     chooseMenu(editor, "Set Disposition ›")
     test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
     chooseMenu(editor, "Vendor")
-    local entry = world.database.lists[id].items[1]
-    test.assertEqual("vendor", entry.action)
+    local actions = world.database.characters.aria.actions
+    test.assertEqual("vendor", actions[300].kind)
     test.assertEqual("Disposition: Sell", row.routes.text)
 
     row.scripts.OnMouseUp(row, "RightButton")
@@ -2097,14 +2111,14 @@ test.test("the editor's right-click sets an action on every row, with Mail to li
     chooseMenu(editor, "Mail to ›")
     test.assertEqual("Bank (me),Brin Hollowmere", editorMenuLabels(editor))
     chooseMenu(editor, "Brin Hollowmere")
-    test.assertEqual("bryn", entry.actionCharacter)
+    test.assertEqual("bryn", actions[300].character)
     test.assertEqual("Disposition: Mail to Brin Hollowmere", row.routes.text)
 
     row.scripts.OnMouseUp(row, "RightButton")
     chooseMenu(editor, "Set Disposition ›")
     test.assertEqual("Bank,Mail to ›✓,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
     chooseMenu(editor, "Bank")
-    test.assertEqual("bank", entry.action, "Bank can be picked outright")
+    test.assertEqual("bank", actions[300].kind, "Bank can be picked outright")
     test.assertFalse(row.routes:IsShown(), "and looks like no action")
 end)
 
@@ -2112,14 +2126,14 @@ test.test("a row naming a forgotten character keeps the name, dimmed", function(
     local world = newWorld()
     local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
     local items = world.database.lists[id].items
-    addon.RowRoutes.SetSource(items[1], "craft", "gone", "Gone Away")
+    setSource(world, items[1], "craft", "gone", "Gone Away")
     local editor = editList(world, id)
 
     test.assertEqual("Source: Craft on Gone Away (forgotten)", editor.rows[1].routes.text)
     test.assertEqual(addon.Theme.COLORS.faint[1], editor.rows[1].routes.color[1])
 end)
 
-test.test("a shared list shares its sources and actions with every character using it", function()
+test.test("a shared list's characters each keep their own source", function()
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3", { carry(200, 5) })
     world.library:Link("aria", id)
@@ -2127,42 +2141,29 @@ test.test("a shared list shares its sources and actions with every character usi
     local row = editor.rows[1]
     row.scripts.OnMouseUp(row, "RightButton")
     chooseMenu(editor, "Set Source Location ›")
-    chooseMenu(editor, "Craft on ›")
-    chooseMenu(editor, "Craft (me)")
+    chooseMenu(editor, "Craft (self)")
 
     local bryn = addon.CarryState.Create({ base = world.database.characters.bryn.characterList,
         universal = world.database.universalList, library = world.library, characterKey = "bryn",
         nameOf = function() return "" end })
-    local shared = world.database.lists[id].items[1]
-    local function tag(state)
-        local key, names = state:RouteCharacters()
-        return addon.RowRoutes.Tag(shared, key, names)
-    end
-    test.assertEqual("Source: Craft", tag(world.state))
-    test.assertEqual("Source: Craft on Aria", tag(bryn), "Bryn sees who crafts it")
+    test.assertEqual("Source: Craft", addon.RowRoutes.Tag(world.state:Routes(200)))
+    test.assertEqual(nil, addon.RowRoutes.Tag(bryn:Routes(200)), "Bryn's source is Bryn's own")
+    test.assertEqual(nil, world.database.lists[id].items[1].source, "the shared row holds no route")
 end)
 
-test.test("the read-only Library view shows the same tags", function()
+test.test("the read-only Library view shows no sources or dispositions", function()
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3", { carry(200, 5), carry(100, 2) })
     local items = world.database.lists[id].items
-    addon.RowRoutes.SetSource(items[1], "craft", "bryn", "Brin Hollowmere")
-    addon.RowRoutes.SetAction(items[1], "vendor")
+    setSource(world, items[1], "craft", "bryn", "Brin Hollowmere")
+    setAction(world, items[1], "vendor")
     openLibrary(world)
     click(browserRow(world, "Molten Core"))
 
-    local tags = {}
-    local index
-    for index = 1, #world.browser.itemRows do
-        local row = world.browser.itemRows[index]
-        if row:IsVisible() then
-            table.insert(tags, row.name.text .. "=" .. (row.routes:IsShown() and row.routes.text or ""))
-        end
-    end
-    local text = table.concat(tags, ",")
-    test.assertContains(text, "Major Healing Potion=Source: Craft on Brin Hollowmere · Disposition: Sell")
-    test.assertContains(text, "Morning Glory Dew=")
-    test.assertEqual(nil, string.find(text, "Morning Glory Dew=B", 1, true))
+    local shown = texts(world)
+    test.assertContains(shown, "Major Healing Potion")
+    test.assertEqual(nil, string.find(shown, "Source:", 1, true))
+    test.assertEqual(nil, string.find(shown, "Disposition:", 1, true))
 end)
 
 -- A visible Kit check row's route text ("" when hidden).
@@ -2202,20 +2203,21 @@ test.test("Kit check rows show the source on Still need and the action on Leave 
     local world = newWorld()
     world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
     local mine, theirs, plain = carry(100, 5), carry(200, 5), carry(300, 1)
-    addon.RowRoutes.SetSource(mine, "craft", "aria", "Aria")
-    addon.RowRoutes.SetSource(theirs, "craft", "bryn", "Brin Hollowmere")
+    setSource(world, mine, "craft", "aria", "Aria")
+    setSource(world, theirs, "craft", "bryn", "Brin Hollowmere")
     local sell = { itemID = 400, mode = "limit", count = 0 }
-    addon.RowRoutes.SetAction(sell, "vendor")
+    setAction(world, sell, "vendor")
     local toMe = { itemID = 500, mode = "limit", count = 0 }
-    addon.RowRoutes.SetAction(toMe, "mail", "aria", "Aria")
+    setAction(world, toMe, "mail", "aria", "Aria")
     local toBryn = { itemID = 600, mode = "limit", count = 0 }
-    addon.RowRoutes.SetAction(toBryn, "mail", "bryn", "Brin Hollowmere")
+    setAction(world, toBryn, "mail", "bryn", "Brin Hollowmere")
     local banked = { itemID = 700, mode = "limit", count = 0 }
     makeList(world, "Healer", "cat1", { mine, theirs, plain, sell, toMe, toBryn, banked }, true)
     world.state:SetCounts({ [400] = 2, [500] = 2, [600] = 2, [700] = 2 })
     world.window:Show()
 
-    test.assertEqual("Craft", routeText(world, "Morning Glory Dew"), "crafted here")
+    test.assertEqual("Craft", routeText(world, "Morning Glory Dew"),
+        "crafted here, with no profession read yet: the warning icon carries the text, not the row")
     test.assertEqual("Brin Hollowmere · 0 in bank, 0 on hand", routeText(world, "Major Healing Potion"), "never seen: zero")
     test.assertEqual("No source", routeText(world, "Elixir of the Mongoose"), "no source: the No source group")
     test.assertEqual("Sell", routeText(world, "Thing 400"))
@@ -2225,20 +2227,23 @@ test.test("Kit check rows show the source on Still need and the action on Leave 
 
     local bryn = addon.CarryState.Create({ base = {}, library = world.library, characterKey = "bryn",
         nameOf = function() return "" end })
-    test.assertEqual("bank", bryn:Routes(toBryn).action, "and Mail to Bryn is Bank on Bryn")
-    test.assertEqual("craft", bryn:Routes(theirs).source, "and Craft on Bryn reads Craft there")
+    local brynRecord = world.database.characters.bryn
+    addon.CharacterRoutes.SetAction(brynRecord, 600, "mail", "bryn", "Brin Hollowmere")
+    addon.CharacterRoutes.SetSource(brynRecord, 200, "craft", "bryn", "Brin Hollowmere")
+    test.assertEqual("bank", bryn:Routes(600).action, "and Mail to Bryn is Bank on Bryn")
+    test.assertEqual("craft", bryn:Routes(200).source, "and Craft on Bryn reads Craft there")
 end)
 
 test.test("Still need and Leave behind group their rows under place headings", function()
     local world = newWorld()
     world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
     local vendor, theirs, plain = carry(100, 5), carry(200, 5), carry(300, 1)
-    addon.RowRoutes.SetSource(vendor, "vendor")
-    addon.RowRoutes.SetSource(theirs, "craft", "bryn", "Brin Hollowmere")
+    setSource(world, vendor, "vendor")
+    setSource(world, theirs, "craft", "bryn", "Brin Hollowmere")
     local sell = { itemID = 400, mode = "limit", count = 0 }
-    addon.RowRoutes.SetAction(sell, "vendor")
+    setAction(world, sell, "vendor")
     local toBryn = { itemID = 600, mode = "limit", count = 0 }
-    addon.RowRoutes.SetAction(toBryn, "mail", "bryn", "Brin Hollowmere")
+    setAction(world, toBryn, "mail", "bryn", "Brin Hollowmere")
     local banked = { itemID = 700, mode = "limit", count = 0 }
     makeList(world, "Healer", "cat1", { vendor, theirs, plain, sell, toBryn, banked }, true)
     world.state:SetCounts({ [400] = 2, [600] = 2, [700] = 2 })
@@ -2258,7 +2263,7 @@ test.test("Still need and Leave behind group their rows under place headings", f
     test.assertTrue(kitRow(world, "Major Healing Potion").route:IsShown(), "the crafter's stock still shows")
 end)
 
-test.test("right-clicking a Still need row changes the deciding list's source at once", function()
+test.test("right-clicking a Still need row changes this character's source at once", function()
     local world = newWorld()
     local healer = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
     world.window:Show()
@@ -2267,15 +2272,16 @@ test.test("right-clicking a Still need row changes the deciding list's source at
     test.assertEqual("Set Source Location ›,Ignore on this character", rowMenuLabels(world))
     chooseRowMenu(world, "Set Source Location ›")
     test.assertTrue(world.kitCheck.rowCatcher:IsShown(), "the submenu opens in place")
-    test.assertEqual("None✓,Vendor,AH,Gather,Craft on ›", rowMenuLabels(world))
+    test.assertEqual("None✓,Vendor,AH,Gather,Craft (self)", rowMenuLabels(world))
     chooseRowMenu(world, "AH")
 
     test.assertFalse(world.kitCheck.rowCatcher:IsShown())
-    test.assertEqual("ah", world.database.lists[healer].items[1].source)
+    test.assertEqual("ah", world.database.characters.aria.sources[200].kind)
+    test.assertEqual(nil, world.database.lists[healer].items[1].source, "the list is untouched")
     test.assertEqual("AH", routeText(world, "Major Healing Potion"), "the row updates at once")
 end)
 
-test.test("right-clicking a Leave behind row changes the deciding list's action, for every character using it", function()
+test.test("right-clicking a Leave behind row on a shared list changes this character's disposition only", function()
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3", { { itemID = 300, mode = "limit", count = 0 } })
     world.library:Link("aria", id)
@@ -2291,8 +2297,9 @@ test.test("right-clicking a Leave behind row changes the deciding list's action,
     test.assertEqual("Bank (me),Brin Hollowmere", rowMenuLabels(world))
     chooseRowMenu(world, "Brin Hollowmere")
 
-    local row = world.database.lists[id].items[1]
-    test.assertEqual("bryn", row.actionCharacter, "the shared list changed")
+    test.assertEqual("bryn", world.database.characters.aria.actions[300].character)
+    test.assertEqual(nil, world.database.lists[id].items[1].action, "the shared list is untouched")
+    test.assertEqual(nil, world.database.characters.bryn.actions[300], "Bryn's disposition is untouched")
     test.assertEqual("Mail to Brin Hollowmere", routeText(world, "Elixir of the Mongoose"))
 end)
 
@@ -2304,12 +2311,12 @@ test.test("Universal and character list rows get the submenus too", function()
     click(kitRow(world, "Morning Glory Dew"), "RightButton")
     chooseRowMenu(world, "Set Source Location ›")
     chooseRowMenu(world, "Gather")
-    test.assertEqual("gather", world.database.universalList[1].source)
+    test.assertEqual("gather", world.database.characters.aria.sources[100].kind)
 
     click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
     chooseRowMenu(world, "Set Source Location ›")
     chooseRowMenu(world, "Vendor")
-    test.assertEqual("vendor", world.database.characters.aria.characterList[1].source)
+    test.assertEqual("vendor", world.database.characters.aria.sources[300].kind)
 end)
 
 test.test("a Crafted on row shows the crafter's bank and bags apart, never as carried", function()
@@ -2318,7 +2325,7 @@ test.test("a Crafted on row shows the crafter's bank and bags apart, never as ca
     addon.BankSnapshot.Record(world.database.characters.bryn.bank, { [200] = 2 }, 1000)
     addon.CharacterSnapshot.Record(world.database.characters.bryn.bags, { [200] = 10 }, 1000)
     local row = carry(200, 5)
-    addon.RowRoutes.SetSource(row, "craft", "bryn", "Brin Hollowmere")
+    setSource(world, row, "craft", "bryn", "Brin Hollowmere")
     makeList(world, "Healer", "cat1", { row }, true)
     world.state:SetCounts({ [200] = 1 })
     world.window:Show()
@@ -2330,29 +2337,29 @@ end)
 test.test("on the Kit check a forgotten character keeps its name, dimmed, and acts as no source or Bank", function()
     local world = newWorld()
     local short = carry(200, 5)
-    addon.RowRoutes.SetSource(short, "craft", "gone", "Gone Away")
+    setSource(world, short, "craft", "gone", "Gone Away")
     local extra = { itemID = 300, mode = "limit", count = 0 }
-    addon.RowRoutes.SetAction(extra, "mail", "gone", "Gone Away")
+    setAction(world, extra, "mail", "gone", "Gone Away")
     makeList(world, "Healer", "cat1", { short, extra }, true)
     world.state:SetCounts({ [300] = 3 })
     world.window:Show()
 
     test.assertEqual("Gone Away (forgotten)", routeText(world, "Major Healing Potion"))
     test.assertEqual(addon.Theme.COLORS.faint[1], kitRow(world, "Major Healing Potion").route.color[1])
-    test.assertEqual(nil, world.state:Routes(short).source, "no source")
+    test.assertEqual(nil, world.state:Routes(short.itemID).source, "no source")
     test.assertEqual("Bank · Gone Away (forgotten)", routeText(world, "Elixir of the Mongoose"))
-    test.assertEqual("bank", world.state:Routes(extra).action, "acts as Bank")
+    test.assertEqual("bank", world.state:Routes(extra.itemID).action, "acts as Bank")
 end)
 
 test.test("the state's jobs and pulse set use each row's resolved routes", function()
     local world = newWorld()
     world.database.characters.bryn = addon.Persistence.NewCharacter("Brin Hollowmere")
     local toMe = { itemID = 100, mode = "limit", count = 0 }
-    addon.RowRoutes.SetAction(toMe, "mail", "aria", "Aria")
+    setAction(world, toMe, "mail", "aria", "Aria")
     local toBryn = { itemID = 200, mode = "limit", count = 0 }
-    addon.RowRoutes.SetAction(toBryn, "mail", "bryn", "Brin Hollowmere")
+    setAction(world, toBryn, "mail", "bryn", "Brin Hollowmere")
     local buy = carry(300, 5)
-    addon.RowRoutes.SetSource(buy, "vendor")
+    setSource(world, buy, "vendor")
     makeList(world, "Healer", "cat1", { toMe, toBryn, buy }, true)
     world.state:SetCounts({ [100] = 1, [200] = 1, [300] = 1 })
 
@@ -2451,4 +2458,81 @@ test.test("an unrelated refresh keeps the profile column's scroll; choosing a pr
     local top = 29 * (addon.MissionProfiles.PROFILE_ROW + 2)
     test.assertTrue(column.offset <= top and top + addon.MissionProfiles.PROFILE_ROW <= column.offset + column.viewHeight,
         "Trip 30 scrolled into view")
+end)
+
+-- Craft (self) on the Kit check (#111): Morning Glory Dew (100) is cooked
+-- from 2 Major Healing Potion (200) and 1 Elixir of the Mongoose (300).
+local function craftWorld()
+    local world = newWorld({ carry(100, 3) })
+    local aria = world.database.characters.aria
+    addon.CharacterRoutes.SetSource(aria, 100, "craft", "aria", "Aria", "aria")
+    addon.RecipeBook.Record(aria.recipes, { key = "185", name = "Cooking", recipes = {
+        { itemID = 100, recipeID = 1, minYield = 1,
+            reagents = { { itemIDs = { 200 }, count = 2 }, { itemIDs = { 300 }, count = 1 } } },
+    } }, 1)
+    world.state:SetCounts({})
+    world.window:Show()
+    return world
+end
+
+test.test("a Craft (self) row reads Craft N and its reagents say what they're for", function()
+    local world = craftWorld()
+
+    test.assertEqual("Craft 3", routeText(world, "Morning Glory Dew"))
+    local potion = kitRow(world, "Major Healing Potion")
+    test.assertEqual("for Morning Glory Dew", potion.source.text)
+    test.assertEqual("0 / 6", potion.count.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    test.assertEqual("Morning Glory Dew: 3 crafts × 2", potion.tooltipLines[1])
+    test.assertEqual("No source", routeText(world, "Elixir of the Mongoose"), "grouped like any Still need row")
+end)
+
+test.test("a derived row offers Set Source Location and Ignore on recipes", function()
+    local world = craftWorld()
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    test.assertEqual("Set Source Location ›,Ignore on this character", rowMenuLabels(world))
+    chooseRowMenu(world, "Set Source Location ›")
+    chooseRowMenu(world, "Vendor")
+    test.assertEqual("vendor", world.database.characters.aria.sources[300].kind)
+    test.assertEqual("Vendor", routeText(world, "Elixir of the Mongoose"))
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    chooseRowMenu(world, "Ignore on this character")
+    test.assertTrue(world.state:IsIgnored(addon.Ignores.RECIPES, 300))
+    test.assertEqual(nil, string.find(texts(world), "Elixir of the Mongoose", 1, true), "only the ignored line keeps it")
+    test.assertContains(texts(world), "Ignoring 1 item")
+end)
+
+test.test("an unscanned or unknown Craft (self) row says why and derives nothing", function()
+    local world = newWorld({ carry(100, 3) })
+    addon.CharacterRoutes.SetSource(world.database.characters.aria, 100, "craft", "aria", "Aria", "aria")
+    world.state:SetCounts({})
+    world.window:Show()
+    test.assertEqual("Craft", routeText(world, "Morning Glory Dew"))
+    test.assertEqual(nil, string.find(texts(world), "Open the profession window", 1, true), "no inline text")
+    test.assertEqual(nil, string.find(texts(world), "Major Healing Potion", 1, true))
+
+    local tooltip = { lines = {} }
+    function tooltip:SetOwner() self.lines = {} end
+    function tooltip:SetText(text) self.title = text end
+    function tooltip:AddLine(text) table.insert(self.lines, text) end
+    function tooltip:Show() self.shown = true end
+    function tooltip:Hide() self.shown = false end
+    world.environment.GameTooltip = tooltip
+    local row = kitRow(world, "Morning Glory Dew")
+    test.assertTrue(row.warning:IsShown(), "the warning icon shows on the unscanned row")
+    test.assertEqual("Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew", row.warning.texture.texture)
+    row.warning.scripts.OnEnter(row.warning)
+    test.assertEqual("Open the profession window that crafts this item", tooltip.title)
+    test.assertEqual(0, #tooltip.lines, "no professions named here, so nothing follows the first line")
+    row.warning.scripts.OnLeave(row.warning)
+    test.assertFalse(tooltip.shown)
+
+    world.state.recipeContext = function()
+        return { { key = "185", name = "Cooking" } }, true
+    end
+    addon.RecipeBook.Record(world.database.characters.aria.recipes, { key = "185", name = "Cooking", recipes = {} }, 1)
+    world.state:Changed()
+    test.assertEqual("You don't know this recipe", routeText(world, "Morning Glory Dew"))
+    test.assertFalse(kitRow(world, "Morning Glory Dew").warning:IsShown(), "no warning once the recipe is read")
 end)

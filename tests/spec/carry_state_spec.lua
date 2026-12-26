@@ -1,8 +1,8 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/RouteMenus.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
-    "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua", "Core/SupplyPlan.lua",
-    "Core/TooltipLine.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
+    "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua", "Core/SupplyPlan.lua", "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua",
+    "Core/TooltipLine.lua", "Core/PlaceJobs.lua")
 
 local function newState(base)
     local state = addon.CarryState.Create({ base = base })
@@ -252,4 +252,61 @@ test.test("ignoring locks when carried; a bag scan ends an unlocked ignore once 
 
     state:Unignore("universal", 200)
     test.assertFalse(state:IsIgnored("universal", 200))
+end)
+
+-- Two characters sharing one library list, each with its own state.
+local function sharedWorld()
+    local database = addon.Persistence.NewDatabase()
+    database.characters.aria = addon.Persistence.NewCharacter("Aria")
+    database.characters.thrall = addon.Persistence.NewCharacter("Thrall")
+    local library = addon.Library.Create(database)
+    local id = library:CreateList("Cloth", "aria")
+    library:Link("thrall", id)
+    table.insert(database.lists[id].items, { itemID = 2589, mode = "limit", count = 0, allowExtras = false,
+        anyRank = false })
+    table.insert(database.lists[id].items, carry(159, 5))
+    local function stateFor(key)
+        local record = database.characters[key]
+        addon.Profiles.SetChecked(record, "custom", id, true)
+        local state = addon.CarryState.Create({ base = record.characterList, library = library,
+            characterKey = key, characterName = record.displayName })
+        state:SetCounts({ [2589] = 4, [159] = 1 })
+        return state
+    end
+    return database, stateFor("aria"), stateFor("thrall")
+end
+
+test.test("SetSource and SetAction edit this character's tables and redraw", function()
+    local database, aria = sharedWorld()
+    local changes = 0
+    aria:OnChange(function()
+        changes = changes + 1
+    end)
+    test.assertTrue(aria:SetSource(159, "vendor"))
+    test.assertTrue(aria:SetAction(2589, "vendor"))
+    test.assertEqual(2, changes)
+    test.assertEqual("vendor", database.characters.aria.sources[159].kind)
+    test.assertEqual("vendor", aria:SourceChoice(159).kind)
+    test.assertEqual("vendor", aria:ActionChoice(2589).kind)
+    test.assertEqual("invalid source", select(2, aria:SetSource(159, "teleport")))
+    test.assertEqual(2, changes, "a refused change doesn't redraw")
+    test.assertTrue(aria:SetAction(2589, nil))
+    test.assertEqual(nil, aria:ActionChoice(2589), "back to Bank")
+end)
+
+test.test("two characters sharing a list dispose of and source the same item differently", function()
+    local _, aria, thrall = sharedWorld()
+    aria:SetAction(2589, "vendor")
+    aria:SetSource(159, "vendor")
+    thrall:SetSource(159, "craft", "thrall", "Thrall")
+
+    test.assertTrue(aria:PulseItems("merchant")[2589], "Aria sells the cloth")
+    test.assertEqual(nil, thrall:PulseItems("merchant")[2589])
+    test.assertTrue(thrall:PulseItems("bank")[2589], "Thrall banks it")
+
+    local ariaJobs, thrallJobs = aria:Jobs(), thrall:Jobs()
+    test.assertEqual("vendor", ariaJobs.leaveBehind[1].action)
+    test.assertEqual("bank", thrallJobs.leaveBehind[1].action)
+    test.assertEqual("vendor", ariaJobs.stillNeed[1].source)
+    test.assertEqual("craft", thrallJobs.stillNeed[1].source, "Craft (self) on Thrall")
 end)

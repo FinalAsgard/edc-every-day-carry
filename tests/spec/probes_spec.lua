@@ -60,7 +60,8 @@ test.test("every probe runs on a client that has none of the APIs", function()
     local environment = readOnly({})
     local name, run
     for name, run in pairs({ Bags = Probes.Bags, Rest = Probes.Rest, Auras = Probes.Auras, BagFrames = Probes.BagFrames,
-        Tooltip = Probes.Tooltip, Bank = Probes.Bank }) do
+        Tooltip = Probes.Tooltip, Bank = Probes.Bank,
+        TradeSkill = Probes.TradeSkill }) do
         local ok, lines = pcall(run, environment)
         test.assertTrue(ok, name .. " ran: " .. tostring(lines))
         test.assertTrue(#lines > 0, name .. " printed something")
@@ -69,6 +70,7 @@ test.test("every probe runs on a client that has none of the APIs", function()
     test.assertContains(joined(Probes.Rest(environment)), "IsResting: missing")
     test.assertContains(joined(Probes.Auras(environment)), "Aura API: missing")
     test.assertContains(joined(Probes.Tooltip(environment)), "GameTooltip: missing")
+    test.assertContains(joined(Probes.TradeSkill(environment)), "C_TradeSkillUI: missing")
     test.assertContains(joined(Probes.BagFrames(environment)), "No bag frame is open")
 end)
 
@@ -367,7 +369,7 @@ test.test("RegisterAll adds the issue's five topics, auras, then item", function
     local probe = addon.Probe.Create()
     Probes.RegisterAll(probe, readOnly({}))
 
-    test.assertEqual("bags,rest,auras,bagframes,tooltip,bank,errands,item", table.concat(probe.order, ","))
+    test.assertEqual("bags,rest,auras,bagframes,tooltip,bank,errands,tradeskill,item", table.concat(probe.order, ","))
     local lines = probe:Lines("rest")
     test.assertContains(lines[1], "Probe: rest")
     test.assertContains(joined(lines), "IsResting: missing")
@@ -387,4 +389,66 @@ test.test("the errands probe lists the container, merchant and mail calls it fin
     test.assertContains(lines, "GetMerchantNumItems yes")
     test.assertContains(lines, "BuyMerchantItem missing")
     test.assertContains(lines, "ATTACHMENTS_MAX_SEND 12")
+end)
+
+local function tradeSkillEnvironment(overrides)
+    local recipes = {
+        [11] = { name = "Iron Oven", learned = true },
+        [12] = { name = "Roast Boar", learned = false },
+    }
+    local schematics = {
+        [11] = { outputItemID = 500, quantityMin = 1, quantityMax = 2, reagentSlotSchematics = {
+            { reagentType = 1, quantityRequired = 3, reagents = { { itemID = 700 } } },
+            { reagentType = 1, quantityRequired = 2, reagents = { { itemID = 701 }, { itemID = 702 } } },
+        } },
+        [12] = { outputItemID = 501, quantityMin = 1, quantityMax = 1, reagentSlotSchematics = {} },
+    }
+    local environment = {
+        C_TradeSkillUI = {
+            GetAllRecipeIDs = function() return { 11, 12 } end,
+            GetRecipeInfo = function(id) return recipes[id] end,
+            GetRecipeSchematic = function(id) return schematics[id] end,
+            GetBaseProfessionInfo = function() return { professionName = "Cooking", professionID = 185 } end,
+        },
+        GetProfessions = function() return 1, nil, nil, nil, 2 end,
+        GetProfessionInfo = function(index) return index == 1 and "Tailoring" or "Cooking" end,
+    }
+    local key, value
+    for key, value in pairs(overrides or {}) do
+        environment[key] = value
+    end
+    return readOnly(environment)
+end
+
+test.test("tradeskill reports the calls, professions, learned counts and a recipe dump", function()
+    local lines = joined(Probes.TradeSkill(tradeSkillEnvironment()))
+
+    test.assertContains(lines, "C_TradeSkillUI: present")
+    test.assertContains(lines, "Calls present: GetAllRecipeIDs, GetRecipeInfo, GetRecipeSchematic, GetBaseProfessionInfo")
+    test.assertContains(lines, "Calls missing: GetChildProfessionInfo, IsTradeSkillLinked, IsTradeSkillGuild")
+    test.assertContains(lines, "Recipes readable: yes")
+    test.assertContains(lines, "TRADE_SKILL_SHOW=unknown")
+    test.assertContains(lines, "Professions: Tailoring, Cooking")
+    test.assertContains(lines, "Open profession: Cooking (id 185)")
+    test.assertContains(lines, "Recipe IDs: 2 total, 1 learned")
+    test.assertContains(lines, "Recipe 1: Iron Oven (id 11, learned true, output item 500, quantityMin 1, quantityMax 2)")
+    test.assertContains(lines, "Slot 1: type 1, quantity 3, items 700")
+    test.assertContains(lines, "Slot 2: type 1, quantity 2, items 701/702 (more than one: quality ranks)")
+    test.assertContains(lines, "Recipe 2: Roast Boar (id 12, learned false")
+end)
+
+test.test("tradeskill is unavailable when a schematic call is missing, and asks for an open window", function()
+    local environment = tradeSkillEnvironment()
+    environment.C_TradeSkillUI.GetRecipeSchematic = nil
+    local lines = joined(Probes.TradeSkill(environment))
+    test.assertContains(lines, "Recipes readable: no (unavailable)")
+    test.assertContains(lines, "Calls missing: GetRecipeSchematic")
+
+    local closed = tradeSkillEnvironment()
+    closed.C_TradeSkillUI.GetAllRecipeIDs = function() return {} end
+    test.assertContains(joined(Probes.TradeSkill(closed)), "Open a profession window")
+
+    local broken = tradeSkillEnvironment()
+    broken.C_TradeSkillUI.GetRecipeInfo = function() error("boom") end
+    test.assertContains(joined(Probes.TradeSkill(broken)), "Recipe IDs: 2 total, 0 learned")
 end)

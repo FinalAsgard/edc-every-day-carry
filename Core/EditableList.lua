@@ -90,11 +90,3 @@ end
 function List:SetAllowExtras(itemID, allow)
     return plain(self, ListEditing.SetAllowExtras(self.entries, itemID, allow))
 end
-
-function List:SetSource(itemID, kind, characterKey, characterName)
-    return plain(self, ListEditing.SetSource(self.entries, itemID, kind, characterKey, characterName))
-end
-
-function List:SetAction(itemID, kind, characterKey, characterName)
-    return plain(self, ListEditing.SetAction(self.entries, itemID, kind, characterKey, characterName))
-end

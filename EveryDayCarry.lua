@@ -111,6 +111,25 @@ if addon.Identity.isDev then
         print(addon.Identity.chatPrefix .. " Starter kit set up again: deleted " .. #preview.lists .. " list(s) and "
             .. preview.profiles .. " profile(s). Other characters get it at their next login.")
     end), { hidden = true })
+    -- `/edcdev resetrecipes` forgets the recipes this character has learned
+    -- (`all` for every character), so Craft rows show as unscanned again.
+    router:Register("resetrecipes", "dev: forget learned recipes (add 'all' for every character)", whenReady(function(arguments)
+        local database = persistence:GetDatabase()
+        local everyone = string.lower(arguments or "") == "all"
+        local dropped, seen
+        if everyone then
+            dropped, seen = addon.RecipeBook.ClearAll(database.characters)
+        else
+            local character = database.characters[addon.characterKey]
+            dropped, seen = addon.RecipeBook.Clear(character and character.recipes), 1
+        end
+        if addon.carry ~= nil then
+            addon.carry:Changed()
+        end
+        print(addon.Identity.chatPrefix .. " Forgot " .. dropped .. " scanned profession(s) for "
+            .. (everyone and (seen .. " character(s)") or "this character")
+            .. ". Open a profession window to scan it again.")
+    end), { hidden = true })
 end
 addon.router = router
 
@@ -141,6 +160,15 @@ local function startInterface(database, characterKey, character)
         end,
         library = library,
         characterKey = characterKey,
+        -- Craft (self): the professions and whether recipes can be read, from
+        -- the recipe scanner (built below).
+        recipeContext = function()
+            local recipeScanner = addon.recipeScanner
+            if recipeScanner == nil then
+                return nil, nil
+            end
+            return recipeScanner:Professions(), recipeScanner:Available()
+        end,
     })
     local scanner = addon.BagScanner.Create(environment)
     -- Every rescan (already debounced) and logout also save these bags
@@ -203,6 +231,17 @@ local function startInterface(database, characterKey, character)
         end,
     })
     addon.bankWatcher:Start()
+    -- This character's recipes, learned from its own profession windows.
+    character.recipes = type(character.recipes) == "table" and character.recipes or {}
+    addon.recipeScanner = addon.RecipeScanner.Create({
+        environment = environment,
+        recipes = character.recipes,
+        now = epoch,
+        onChange = function()
+            carry:Changed()
+        end,
+    })
+    addon.recipeScanner:Start()
     -- Which town window is open: the bank, a merchant, the mailbox or the
     -- Auction House (glow, and opening by itself where there's a job).
     local places = addon.PlaceWatcher.Create(environment)

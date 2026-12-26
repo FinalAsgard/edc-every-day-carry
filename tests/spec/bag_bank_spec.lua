@@ -4,7 +4,7 @@ local FakeFrames = require("tests.fake_frames")
 local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
-    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
+    "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/Requirement.lua",
@@ -420,8 +420,8 @@ local function pulseWorld(place, action)
     local places = stubPlaces(place)
     local state = stubState({ [1] = { min = 20, max = 20 }, [2] = { min = 10, max = 10 } })
     state.PulseItems = function(_, at)
-        return addon.PlaceJobs.PulseItems(at, { [1] = { maxEntry = { action = action } } }, function(entry)
-            return entry.action
+        return addon.PlaceJobs.PulseItems(at, { [1] = {} }, function()
+            return action
         end)
     end
     local overlay = addon.BagOverlay.Create({

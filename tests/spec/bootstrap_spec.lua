@@ -8,7 +8,7 @@ local MANIFEST_FILES = {
     "Core/CharacterKey.lua",
     "Core/Profiles.lua",
     "Core/Ignores.lua",
-    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
+    "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua",
     "Core/Lifecycle.lua",
     "Core/LibraryCheck.lua",
@@ -61,6 +61,7 @@ local MANIFEST_FILES = {
     "Adapters/BagOverlay.lua",
     "Adapters/TooltipHook.lua",
     "Adapters/BankWatcher.lua",
+    "Adapters/RecipeScanner.lua",
     "Adapters/QuoteCard.lua",
     "Adapters/MinimapButton.lua",
     "Adapters/AddonOptions.lua",
@@ -257,7 +258,7 @@ local function registerBootstrapTest(variant)
         fire(world, "PLAYER_LOGIN")
 
         local database = world.environment[variant.savedVariables]
-        test.assertEqual(3, database.schemaVersion)
+        test.assertEqual(4, database.schemaVersion)
         test.assertEqual(expectedKey, addon.characterKey)
         local character = database.characters[expectedKey]
         test.assertEqual(variant.client == "Forever" and "Aria Stormwind" or "Thrall-Area52", character.displayName)
@@ -314,7 +315,9 @@ test.test("Forever: a first-name save moves to the full name, and a namesake sta
     test.assertEqual(100, characters["aria box"].characterList[1].itemID, "with its lists")
     test.assertEqual("Aria", characters["aria box"].displayName)
     test.assertEqual("Aria Box", characters["aria box"].fullName)
-    test.assertEqual("aria box", characters.brin.characterList[1].actionCharacter, "Brin's Mail to follows it")
+    test.assertEqual("aria box", characters.brin.actions[200].character,
+        "Brin's Mail to moved to Brin's dispositions (v4) and follows the rename")
+    test.assertEqual(nil, characters.brin.characterList[1].action, "the row holds no route")
 
     local lark = newWorld("EveryDayCarry_Camelot.toc", "EveryDayCarry", 1)
     lark.environment.EveryDayCarryDB = world.environment.EveryDayCarryDB
@@ -358,7 +361,7 @@ test.test("a missing library is reported once and saved data still starts", func
     test.assertContains(world.messages[1], "[EDC]")
     test.assertContains(world.messages[1], "Missing libraries: LibDataBroker-1.1, LibDBIcon-1.0.")
     test.assertContains(world.messages[1], "tools/Fetch-Libraries.ps1")
-    test.assertEqual(3, world.environment.EveryDayCarryDB.schemaVersion)
+    test.assertEqual(4, world.environment.EveryDayCarryDB.schemaVersion)
 end)
 
 test.test("without LibStub every library is reported missing, without errors", function()
@@ -424,6 +427,34 @@ test.test("only the Dev build has resetkit, and it asks for confirm before reset
     end
     test.assertEqual("Cloth", database.lists[database.starterKit.lists.junkCloth].name, "and made again")
     test.assertContains(dev.messages[#dev.messages], "Starter kit set up again")
+end)
+
+test.test("only the Dev build has resetrecipes, and it clears recipes and nothing else", function()
+    local world, addon = loggedIn()
+    test.assertEqual(nil, addon.router.commands.resetrecipes, "not in the release build")
+    slash(world, "resetrecipes")
+    test.assertEqual(nil, string.find(table.concat(world.messages, "\n"), "Forgot", 1, true), "nothing is cleared")
+    world.messages = {}
+    slash(world, "help")
+    test.assertEqual(nil, string.find(table.concat(world.messages, "\n"), "resetrecipes", 1, true))
+
+    local dev, devAddon = loggedIn("EveryDayCarryDev_Camelot.toc", "EveryDayCarryDev")
+    test.assertTrue(devAddon.router.commands.resetrecipes.hidden)
+    local database = devAddon.persistence:GetDatabase()
+    local mine = database.characters["aria stormwind"]
+    local other = { recipes = { ["185"] = { name = "Cooking", recipes = {} } }, bank = { keep = true } }
+    database.characters["bob other"] = other
+    mine.recipes["171"] = { name = "Alchemy", recipes = {} }
+    mine.recipes["185"] = { name = "Cooking", recipes = {} }
+    local listsBefore = database.lists
+    devAddon.router:Execute("resetrecipes")
+    test.assertEqual(nil, next(mine.recipes), "this character is cleared")
+    test.assertTrue(other.recipes["185"] ~= nil, "others are kept without 'all'")
+    test.assertTrue(database.lists == listsBefore and database.characters["aria stormwind"] == mine)
+    test.assertContains(dev.messages[#dev.messages], "Open a profession window")
+    devAddon.router:Execute("resetrecipes all")
+    test.assertEqual(nil, next(other.recipes))
+    test.assertTrue(other.bank.keep, "other data stays")
 end)
 
 test.test("/edc toggles the window and /edc settings opens Settings", function()

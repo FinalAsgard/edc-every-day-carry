@@ -1,7 +1,7 @@
 local _, addon = ...
 
--- The game-facing `/edc probe` topics: bags, rest, auras, bagframes, tooltip
--- and bank. Each one only reads what the running client offers, so the owner can
+-- The game-facing `/edc probe` topics: bags, rest, auras, bagframes, tooltip,
+-- bank, errands, item and tradeskill. Each one only reads what the running client offers, so the owner can
 -- paste the output into the Forever API issue (#9) and later slices can pick
 -- the right API. Every game call is guarded: a missing API is reported as
 -- "missing", never raised.
@@ -603,6 +603,106 @@ function Probes.Errands(environment)
     }
 end
 
+-- The trade-skill reader: which C_TradeSkillUI calls exist, the events, the
+-- character's professions, and (with a profession window open) a few recipes.
+local TRADESKILL_CALLS = { "GetAllRecipeIDs", "GetRecipeInfo", "GetRecipeSchematic", "GetBaseProfessionInfo",
+    "GetChildProfessionInfo", "IsTradeSkillLinked", "IsTradeSkillGuild" }
+local RECIPE_DUMP_LIMIT = 3
+
+local function recipeLines(api, ids)
+    local lines = {}
+    local index
+    for index = 1, math.min(RECIPE_DUMP_LIMIT, #ids) do
+        local id = ids[index]
+        local info = call(api.GetRecipeInfo, id)
+        info = type(info) == "table" and info or {}
+        local schematic = call(api.GetRecipeSchematic, id, false)
+        schematic = type(schematic) == "table" and schematic or {}
+        table.insert(lines, "Recipe " .. index .. ": " .. text(info.name) .. " (id " .. text(id) .. ", learned "
+            .. text(info.learned) .. ", output item " .. text(schematic.outputItemID) .. ", quantityMin "
+            .. text(schematic.quantityMin) .. ", quantityMax " .. text(schematic.quantityMax) .. ")")
+        local slots = type(schematic.reagentSlotSchematics) == "table" and schematic.reagentSlotSchematics or {}
+        local slotIndex
+        for slotIndex = 1, #slots do
+            local slot = slots[slotIndex]
+            local itemIDs = {}
+            local reagents = type(slot.reagents) == "table" and slot.reagents or {}
+            local reagentIndex
+            for reagentIndex = 1, #reagents do
+                table.insert(itemIDs, text(reagents[reagentIndex].itemID))
+            end
+            table.insert(lines, "  Slot " .. slotIndex .. ": type " .. text(slot.reagentType) .. ", quantity "
+                .. text(slot.quantityRequired) .. ", items " .. (#itemIDs > 0 and table.concat(itemIDs, "/") or "none")
+                .. (#itemIDs > 1 and " (more than one: quality ranks)" or ""))
+        end
+    end
+    return lines
+end
+
+function Probes.TradeSkill(environment)
+    local api = namespace(environment, "C_TradeSkillUI")
+    if api == nil then
+        return { "C_TradeSkillUI: missing (recipes are unavailable on this client)" }
+    end
+    local present, missing = {}, {}
+    local index
+    for index = 1, #TRADESKILL_CALLS do
+        local name = TRADESKILL_CALLS[index]
+        table.insert(type(api[name]) == "function" and present or missing, name)
+    end
+    local lines = {
+        "C_TradeSkillUI: present",
+        "Calls present: " .. (#present > 0 and table.concat(present, ", ") or "none"),
+        "Calls missing: " .. (#missing > 0 and table.concat(missing, ", ") or "none"),
+        eventLine(environment, { "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED",
+            "TRADE_SKILL_CLOSE", "NEW_RECIPE_LEARNED", "SKILL_LINES_CHANGED" }),
+    }
+    local readable = type(api.GetAllRecipeIDs) == "function" and type(api.GetRecipeInfo) == "function"
+        and type(api.GetRecipeSchematic) == "function"
+    table.insert(lines, "Recipes readable: " .. (readable and "yes" or "no (unavailable)"))
+
+    local professions = {}
+    local first, second, archaeology, fishing, cooking = call(environment.GetProfessions)
+    local indexes = { first, second, archaeology, fishing, cooking }
+    for index = 1, 5 do
+        if indexes[index] ~= nil then
+            local name = call(environment.GetProfessionInfo, indexes[index])
+            table.insert(professions, text(name))
+        end
+    end
+    table.insert(lines, "Professions: " .. (#professions > 0 and table.concat(professions, ", ") or "none found"))
+
+    local base = call(api.GetBaseProfessionInfo)
+    local child = call(api.GetChildProfessionInfo)
+    if type(base) == "table" or type(child) == "table" then
+        base = type(base) == "table" and base or {}
+        child = type(child) == "table" and child or {}
+        table.insert(lines, "Open profession: " .. text(base.professionName or child.professionName) .. " (id "
+            .. text(base.professionID or child.professionID) .. ")")
+    end
+    if not readable then
+        return lines
+    end
+    local ids = call(api.GetAllRecipeIDs)
+    if type(ids) ~= "table" or #ids == 0 then
+        table.insert(lines, "(Open a profession window and run this again to dump recipes.)")
+        return lines
+    end
+    local learned = 0
+    for index = 1, #ids do
+        local info = call(api.GetRecipeInfo, ids[index])
+        if type(info) == "table" and info.learned then
+            learned = learned + 1
+        end
+    end
+    table.insert(lines, "Recipe IDs: " .. #ids .. " total, " .. learned .. " learned")
+    local more = recipeLines(api, ids)
+    for index = 1, #more do
+        table.insert(lines, more[index])
+    end
+    return lines
+end
+
 -- Adds what an EDC part reports about itself (its ProbeLines) to `lines`.
 function Probes.With(lines, part)
     if type(part) == "table" and type(part.ProbeLines) == "function" then
@@ -637,6 +737,9 @@ function Probes.RegisterAll(probe, environment)
     end)
     probe:Register("errands", "the container, merchant and mail calls errands use", function()
         return Probes.With(Probes.Errands(environment), addon.errands)
+    end)
+    probe:Register("tradeskill", "the trade-skill API, your professions and a few recipes", function()
+        return Probes.With(Probes.TradeSkill(environment), addon.recipeScanner)
     end)
     probe:Register("item", "an item's details and quality rank by ID, owned or not", function(arguments)
         return Probes.Item(environment, arguments)

@@ -13,8 +13,8 @@ local _, addon = ...
 -- goes to Carry), so Leave behind can say "(carry 20)" or "(limit 0)".
 -- minSourceId and maxSourceId are the deciding sources' ids, when they
 -- have one (the Universal list and library lists do). minEntry and maxEntry
--- are the deciding rows themselves: the source shown for a shortfall comes
--- from minEntry, the action for an extra from maxEntry (RowRoutes).
+-- are the deciding rows themselves. Sources and dispositions don't come
+-- from them: they belong to each character (CharacterRoutes).
 local Requirement = {
     UNBOUNDED = math.huge,
 }

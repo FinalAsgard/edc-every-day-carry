@@ -593,8 +593,8 @@ function View:Row(index)
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
 
-    -- A dim tag after the name when the row has a source or an action off
-    -- the defaults ("Thrall · Sell").
+    -- A dim tag after the name when this character's source or disposition
+    -- for the item is off the defaults ("Source: Craft on Thrall · ...").
     row.routes = Theme.Text(row, "", "regular", 11, "label")
     row.routes:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
     row.routes:SetJustifyH("LEFT")
@@ -735,7 +735,7 @@ function View:Section(heading, hint, title, entries, y, rowIndex)
         end
         row.name:SetText(itemName)
         -- Source and action, dim, after the name; the pill tag follows them.
-        local routeTag, forgotten = addon.RowRoutes.Tag(entry, self.routeKey, self.routeNames)
+        local routeTag, forgotten = addon.RowRoutes.Tag(self.state:Routes(entry.itemID))
         local routeWidth = 0
         row.tag:ClearAllPoints()
         if routeTag ~= nil then
@@ -844,7 +844,6 @@ function View:Refresh()
     else
         self.subheading:SetText("")
     end
-    self.routeKey, self.routeNames = self.state:RouteCharacters()
     local carry, limit = {}, {}
     local index
     for index = 1, #self:Entries() do
@@ -1000,24 +999,18 @@ function View:MenuActions(row)
     return actions
 end
 
--- The row's entry on the list being edited, or nil.
-function View:Entry(itemID)
-    local index = addon.ListEditing.Find(self:Entries(), itemID)
-    return index ~= nil and self:Entries()[index] or nil
-end
-
 -- "Source ›" and "Action ›": the same choices as the Kit check's.
 function View:SourceActions(itemID)
     local _, _, characters = self.state:RouteCharacters()
-    return addon.RouteMenus.Source(self:Entry(itemID), characters, function(kind, key, name)
-        self:Target():SetSource(itemID, kind, key, name)
+    return addon.RouteMenus.Source(self.state:SourceChoice(itemID), characters, function(kind, key, name)
+        self.state:SetSource(itemID, kind, key, name)
     end)
 end
 
 function View:ActionActions(itemID)
     local _, _, characters = self.state:RouteCharacters()
-    return addon.RouteMenus.Action(self:Entry(itemID), characters, function(kind, key, name)
-        self:Target():SetAction(itemID, kind, key, name)
+    return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters, function(kind, key, name)
+        self.state:SetAction(itemID, kind, key, name)
     end)
 end
 

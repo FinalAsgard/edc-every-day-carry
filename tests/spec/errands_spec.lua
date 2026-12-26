@@ -4,7 +4,7 @@ local FakeFrames = require("tests.fake_frames")
 local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
-    "Core/RowRoutes.lua", "Core/RouteMenus.lua",
+    "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
     "Core/SettingsModel.lua",
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
@@ -388,6 +388,24 @@ local function errandWorld(base, saved)
     local state = addon.CarryState.Create({ base = base, nameOf = function(itemID)
         return "Thing " .. itemID
     end })
+    -- Sources and dispositions belong to the character: the rows' picks
+    -- move onto its record.
+    local record = { displayName = "Aria", linkedLists = {}, ignores = {},
+        profiles = { { id = "custom", name = "Custom", lists = {} } }, selectedProfile = "custom" }
+    state.Character = function()
+        return record
+    end
+    local index
+    for index = 1, #(base or {}) do
+        local row = base[index]
+        if row.source ~= nil then
+            addon.CharacterRoutes.SetSource(record, row.itemID, row.source)
+        end
+        if row.action ~= nil then
+            addon.CharacterRoutes.SetAction(record, row.itemID, row.action)
+        end
+        addon.CharacterRoutes.StripRow(row)
+    end
     local api = fakeApi()
     local places = { listeners = {} }
     function places:Place()
@@ -461,6 +479,40 @@ test.test("clicking Stash runs it with progress on the button, and the buttons f
     world.api:RunTimers()
     world.state:SetCounts({ [1] = 20 })
     test.assertEqual("", buttonLabels(world), "nothing left to stash")
+end)
+
+-- Supply at the bank: the alts' letters (CodeRabbit round 2 on PR #114).
+local function supplyRow(itemID, need, bank, bags)
+    return { itemID = itemID, need = need, bank = bank, bags = bags, ownNeed = 0, reserve = 0,
+        spare = bank + bags, craft = 0, kind = "from" }
+end
+
+test.test("a Supply withdrawal waits for settled counts, like any shortfall", function()
+    local world = errandWorld({ carry(1, 1) })
+    world.api.sides.bags["0:1"] = { itemID = 1, count = 1 }
+    world.api.sides.bags["0:2"] = { itemID = 9, count = 5 }
+    world.api.sides.bank["-1:1"] = { itemID = 9, count = 10 }
+    local rows = { supplyRow(9, 5, 10, 0) }
+    world.state.Supply = function()
+        return rows
+    end
+    world.state:SetCounts({ [1] = 1 })
+    world.places:Set("bank")
+    test.assertEqual("", buttonLabels(world), "the saved counts lag the bags: nothing withdrawn yet")
+    rows = { supplyRow(9, 5, 10, 5) }
+    world.state:SetCounts({ [1] = 1, [9] = 5 })
+    test.assertEqual("", buttonLabels(world), "settled: the bags already hold the alt's 5")
+end)
+
+test.test("stock in the bags for the Supply letters is never stashed; only the rest is", function()
+    local world = errandWorld({ { itemID = 9, mode = "limit", count = 0, action = "bank" } })
+    world.api.sides.bags["0:1"] = { itemID = 9, count = 8 }
+    world.state.Supply = function()
+        return { supplyRow(9, 5, 0, 8) }
+    end
+    world.state:SetCounts({ [9] = 8 })
+    world.places:Set("bank")
+    test.assertEqual("Stash 3*", buttonLabels(world), "5 stay for the alt's letter")
 end)
 
 test.test("a full bank says so, and the next click plans again", function()

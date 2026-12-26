@@ -1,153 +1,90 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/RowRoutes.lua", "Core/ListEditing.lua")
+local addon = test.newAddon("Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua")
 local RowRoutes = addon.RowRoutes
-local ListEditing = addon.ListEditing
+local CharacterRoutes = addon.CharacterRoutes
+local RouteMenus = addon.RouteMenus
 
 local NAMES = { aria = "Aria", thrall = "Thrall", shaman = "Shaman" }
 
-local function carry(itemID)
-    return { itemID = itemID, mode = "carry", count = 1, allowExtras = false, anyRank = false }
+-- Character `current`'s routes for one item set as given.
+local function routesFor(source, sourceKey, action, actionKey, current)
+    local record = {}
+    if source ~= nil then
+        CharacterRoutes.SetSource(record, 100, source, sourceKey, sourceKey and (NAMES[sourceKey] or "Gone"))
+    end
+    if action ~= nil then
+        CharacterRoutes.SetAction(record, 100, action, actionKey, actionKey and (NAMES[actionKey] or "Gone"))
+    end
+    return CharacterRoutes.Resolve(record, 100, current or "aria", NAMES)
 end
 
-test.test("a row with neither field has no source and acts as Bank, with no tag", function()
-    local entry = carry(100)
-
-    test.assertEqual(nil, RowRoutes.Source(entry))
-    test.assertEqual("bank", RowRoutes.Action(entry))
-    local routes = RowRoutes.Resolve(entry, "aria", NAMES)
-    test.assertEqual(nil, routes.source)
-    test.assertEqual("bank", routes.action)
-    test.assertEqual(nil, RowRoutes.Tag(entry, "aria", NAMES))
+test.test("no source and Bank have no tag, Bank picked outright included", function()
+    test.assertEqual(nil, RowRoutes.Tag(routesFor()))
+    test.assertEqual(nil, RowRoutes.Tag(routesFor(nil, nil, "bank")))
+    test.assertEqual(nil, RowRoutes.Tag(nil))
 end)
 
-test.test("Bank picked outright behaves exactly like no action", function()
-    local entry = carry(100)
-    test.assertTrue(RowRoutes.SetAction(entry, "bank"))
-
-    test.assertEqual("bank", RowRoutes.Action(entry))
-    test.assertEqual("bank", RowRoutes.Resolve(entry, "aria", NAMES).action)
-    test.assertEqual(nil, RowRoutes.Tag(entry, "aria", NAMES), "no tag for Bank")
+test.test("tags show only what's off the defaults", function()
+    test.assertEqual("Source: Craft on Thrall", RowRoutes.Tag(routesFor("craft", "thrall")))
+    test.assertEqual("Source: Craft", RowRoutes.Tag(routesFor("craft", "thrall", nil, nil, "thrall")))
+    test.assertEqual("Source: Vendor", RowRoutes.Tag(routesFor("vendor")))
+    test.assertEqual("Source: AH", RowRoutes.Tag(routesFor("ah")))
+    test.assertEqual("Source: Gather", RowRoutes.Tag(routesFor("gather")))
+    test.assertEqual("Disposition: Mail to Shaman", RowRoutes.Tag(routesFor(nil, nil, "mail", "shaman")))
+    test.assertEqual("Disposition: Mail to Aria", RowRoutes.Tag(routesFor(nil, nil, "mail", "aria")),
+        "Mail to me still shows what was picked")
+    test.assertEqual("Disposition: Sell", RowRoutes.Tag(routesFor(nil, nil, "vendor")))
+    test.assertEqual("Disposition: Craft", RowRoutes.Tag(routesFor(nil, nil, "craft")))
+    test.assertEqual("Disposition: Destroy", RowRoutes.Tag(routesFor(nil, nil, "destroy")))
+    test.assertEqual("Disposition: AH", RowRoutes.Tag(routesFor(nil, nil, "ah")))
+    test.assertEqual("Source: Vendor · Disposition: Sell", RowRoutes.Tag(routesFor("vendor", nil, "vendor")))
 end)
 
-test.test("sources set and clear; Craft needs a character and Limit rows refuse a source", function()
-    local entry = carry(100)
-    test.assertTrue(RowRoutes.SetSource(entry, "vendor"))
-    test.assertEqual("vendor", RowRoutes.Source(entry))
-
-    test.assertEqual("no character", select(2, RowRoutes.SetSource(entry, "craft")))
-    test.assertEqual("invalid source", select(2, RowRoutes.SetSource(entry, "mail")))
-    test.assertEqual("vendor", RowRoutes.Source(entry), "a refused change keeps the old source")
-
-    test.assertTrue(RowRoutes.SetSource(entry, "craft", "thrall", "Thrall"))
-    local kind, key, name = RowRoutes.Source(entry)
-    test.assertEqual("craft", kind)
-    test.assertEqual("thrall", key)
-    test.assertEqual("Thrall", name)
-
-    test.assertTrue(RowRoutes.SetSource(entry, "gather"))
-    test.assertEqual(nil, entry.sourceCharacter, "only Craft keeps a character")
-    test.assertTrue(RowRoutes.SetSource(entry, nil))
-    test.assertEqual(nil, RowRoutes.Source(entry))
-
-    local limit = { itemID = 200, mode = "limit", count = 0 }
-    test.assertEqual("limit rows have no source", select(2, RowRoutes.SetSource(limit, "vendor")))
-end)
-
-test.test("a Limit row's leftover source is ignored", function()
-    local entry = carry(100)
-    RowRoutes.SetSource(entry, "vendor")
-    entry.mode = "limit"
-
-    test.assertEqual(nil, RowRoutes.Source(entry))
-    test.assertEqual(nil, RowRoutes.Tag(entry, "aria", NAMES))
-end)
-
-test.test("actions set and clear; Mail needs a character", function()
-    local entry = carry(100)
-    test.assertEqual("no character", select(2, RowRoutes.SetAction(entry, "mail")))
-    test.assertEqual("invalid action", select(2, RowRoutes.SetAction(entry, "gather")))
-
-    test.assertTrue(RowRoutes.SetAction(entry, "mail", "shaman", "Shaman"))
-    local kind, key = RowRoutes.Action(entry)
-    test.assertEqual("mail", kind)
-    test.assertEqual("shaman", key)
-
-    test.assertTrue(RowRoutes.SetAction(entry, "destroy"))
-    test.assertEqual("destroy", RowRoutes.Action(entry))
-    test.assertEqual(nil, entry.actionCharacter)
-    test.assertTrue(RowRoutes.SetAction(entry, nil))
-    test.assertEqual("bank", RowRoutes.Action(entry))
-end)
-
-test.test("Craft on this character resolves to Craft, on another to Crafted on <name>", function()
-    local entry = carry(100)
-    RowRoutes.SetSource(entry, "craft", "thrall", "Thrall")
-
-    local onThrall = RowRoutes.Resolve(entry, "thrall", NAMES)
-    test.assertEqual("craft", onThrall.source)
-    local onAria = RowRoutes.Resolve(entry, "aria", NAMES)
-    test.assertEqual("craftedOn", onAria.source)
-    test.assertEqual("thrall", onAria.sourceCharacter)
-    test.assertEqual("Thrall", onAria.sourceName)
-end)
-
-test.test("characters are shown by their current name, looked up by key", function()
-    local entry = carry(100)
-    RowRoutes.SetSource(entry, "craft", "thrall", "Old Name")
-
-    test.assertEqual("Thrall", RowRoutes.Resolve(entry, "aria", NAMES).sourceName)
-    test.assertEqual("Source: Craft on Thrall", RowRoutes.Tag(entry, "aria", NAMES))
-end)
-
-test.test("Mail to this character acts as Bank there, and as Mail elsewhere", function()
-    local entry = carry(100)
-    RowRoutes.SetAction(entry, "mail", "aria", "Aria")
-
-    test.assertEqual("bank", RowRoutes.Resolve(entry, "aria", NAMES).action)
-    local onThrall = RowRoutes.Resolve(entry, "thrall", NAMES)
-    test.assertEqual("mail", onThrall.action)
-    test.assertEqual("Aria", onThrall.actionName)
-end)
-
-test.test("a forgotten character keeps its name and acts as no source or Bank", function()
-    local entry = carry(100)
-    RowRoutes.SetSource(entry, "craft", "gone", "Gone")
-    RowRoutes.SetAction(entry, "mail", "gone", "Gone")
-
-    local routes = RowRoutes.Resolve(entry, "aria", NAMES)
-    test.assertEqual(nil, routes.source)
-    test.assertTrue(routes.sourceForgotten)
-    test.assertEqual("Gone", routes.sourceName)
-    test.assertEqual("bank", routes.action)
-    test.assertTrue(routes.actionForgotten)
-    local tag, forgotten = RowRoutes.Tag(entry, "aria", NAMES)
+test.test("a forgotten character's tag keeps the name and says so", function()
+    local tag, forgotten = RowRoutes.Tag(routesFor("craft", "gone", "mail", "gone"))
     test.assertEqual("Source: Craft on Gone (forgotten) · Disposition: Mail to Gone (forgotten)", tag)
     test.assertTrue(forgotten)
 end)
 
-test.test("tags show only what's off the defaults", function()
-    local function tagFor(source, sourceKey, action, actionKey, current)
-        local entry = carry(100)
-        if source ~= nil then
-            RowRoutes.SetSource(entry, source, sourceKey, sourceKey and NAMES[sourceKey])
+test.test("menus check the character's current choice", function()
+    local characters = RowRoutes.PickerCharacters({ { key = "aria", name = "Aria" },
+        { key = "thrall", name = "Thrall" } }, "aria")
+    local function checked(actions)
+        local index
+        for index = 1, #actions do
+            if actions[index][3] then
+                return actions[index][1]
+            end
         end
-        if action ~= nil then
-            RowRoutes.SetAction(entry, action, actionKey, actionKey and NAMES[actionKey])
-        end
-        return RowRoutes.Tag(entry, current or "aria", NAMES)
     end
-    test.assertEqual("Source: Craft on Thrall", tagFor("craft", "thrall"))
-    test.assertEqual("Source: Craft", tagFor("craft", "thrall", nil, nil, "thrall"))
-    test.assertEqual("Source: Vendor", tagFor("vendor"))
-    test.assertEqual("Source: AH", tagFor("ah"))
-    test.assertEqual("Source: Gather", tagFor("gather"))
-    test.assertEqual("Disposition: Mail to Shaman", tagFor(nil, nil, "mail", "shaman"))
-    test.assertEqual("Disposition: Sell", tagFor(nil, nil, "vendor"))
-    test.assertEqual("Disposition: Craft", tagFor(nil, nil, "craft"))
-    test.assertEqual("Disposition: Destroy", tagFor(nil, nil, "destroy"))
-    test.assertEqual("Disposition: AH", tagFor(nil, nil, "ah"))
-    test.assertEqual("Source: Vendor · Disposition: Sell", tagFor("vendor", nil, "vendor"))
+    test.assertEqual("None", checked(RouteMenus.Source(nil, characters, function() end)))
+    test.assertEqual("AH", checked(RouteMenus.Source({ kind = "ah" }, characters, function() end)))
+    test.assertEqual("Craft on ›", checked(RouteMenus.Source({ kind = "craft", character = "thrall" }, characters,
+        function() end)))
+    test.assertEqual("Craft (self)", checked(RouteMenus.Source({ kind = "craft", character = "aria" }, characters,
+        function() end)))
+    test.assertEqual("Bank", checked(RouteMenus.Action(nil, characters, function() end)), "no entry is Bank")
+    test.assertEqual("Destroy", checked(RouteMenus.Action({ kind = "destroy" }, characters, function() end)))
+    local picked
+    local source = RouteMenus.Source(nil, characters, function(kind, key)
+        picked = tostring(kind) .. ":" .. tostring(key)
+    end)
+    source[#source - 2][2]()
+    test.assertEqual("craft:aria", picked, "Craft (self) is the character's own key")
+    local craft = source[#source - 1].submenu()
+    test.assertEqual("Thrall", craft[1][1], "other characters only")
+    test.assertEqual(1, #craft)
+    craft[1][2]()
+    test.assertEqual("craft:thrall", picked)
+    test.assertEqual("From ›", source[#source][1])
+    local from = source[#source].submenu()
+    test.assertEqual("Thrall", from[1][1], "From lists other characters only")
+    test.assertEqual(1, #from)
+    from[1][2]()
+    test.assertEqual("from:thrall", picked)
+    test.assertEqual("From ›", checked(RouteMenus.Source({ kind = "from", character = "thrall" }, characters,
+        function() end)))
 end)
 
 test.test("pickers list this character first, then the rest alphabetically", function()
@@ -168,58 +105,15 @@ test.test("pickers list this character first, then the rest alphabetically", fun
     test.assertEqual(nil, picked[2].current)
 end)
 
-test.test("repair drops broken fields and adds nothing to older rows", function()
-    local old = RowRoutes.Repair(carry(100))
-    test.assertEqual(nil, old.source)
-    test.assertEqual(nil, old.action)
-
-    local broken = RowRoutes.Repair({ itemID = 1, mode = "carry", source = "craft", action = "teleport",
-        actionCharacter = "aria" })
-    test.assertEqual(nil, broken.source, "Craft without a character")
-    test.assertEqual(nil, broken.action)
-    test.assertEqual(nil, broken.actionCharacter)
-
-    local good = RowRoutes.Repair({ itemID = 1, mode = "carry", source = "craft", sourceCharacter = "thrall",
-        sourceCharacterName = 5, action = "mail", actionCharacter = "aria", actionCharacterName = "Aria" })
-    test.assertEqual("craft", good.source)
-    test.assertEqual("thrall", good.sourceCharacter)
-    test.assertEqual(nil, good.sourceCharacterName, "a name that isn't text goes")
-    test.assertEqual("mail", good.action)
-    test.assertEqual("Aria", good.actionCharacterName)
-
-    local stray = RowRoutes.Repair({ itemID = 1, mode = "carry", source = "vendor", sourceCharacter = "thrall" })
-    test.assertEqual("vendor", stray.source)
-    test.assertEqual(nil, stray.sourceCharacter, "only Craft keeps a character")
-end)
-
-test.test("ListEditing sets a row's source and action by item", function()
-    local entries = { carry(100) }
-
-    test.assertTrue(ListEditing.SetSource(entries, 100, "ah"))
-    test.assertTrue(ListEditing.SetAction(entries, 100, "mail", "thrall", "Thrall"))
-    test.assertEqual("ah", entries[1].source)
-    test.assertEqual("thrall", entries[1].actionCharacter)
-    test.assertEqual("not on the list", select(2, ListEditing.SetSource(entries, 999, "ah")))
-    test.assertEqual("not on the list", select(2, ListEditing.SetAction(entries, 999, "ah")))
-end)
-
 test.test("Kit check labels: the source on Still need, the action (Bank by default) on Leave behind", function()
-    local entry = carry(100)
-    test.assertEqual(nil, RowRoutes.SourceLabel(RowRoutes.Resolve(entry, "aria", NAMES)))
-    test.assertEqual("Bank", RowRoutes.ActionLabel(RowRoutes.Resolve(entry, "aria", NAMES)))
-    test.assertEqual("Bank", RowRoutes.ActionLabel(RowRoutes.Resolve(nil, "aria", NAMES)), "no deciding row")
-
-    RowRoutes.SetSource(entry, "craft", "thrall", "Thrall")
-    RowRoutes.SetAction(entry, "mail", "thrall", "Thrall")
-    test.assertEqual("Crafted on Thrall", RowRoutes.SourceLabel(RowRoutes.Resolve(entry, "aria", NAMES)))
-    test.assertEqual("Craft", RowRoutes.SourceLabel(RowRoutes.Resolve(entry, "thrall", NAMES)))
-    test.assertEqual("Mail to Thrall", RowRoutes.ActionLabel(RowRoutes.Resolve(entry, "aria", NAMES)))
-    test.assertEqual("Bank", RowRoutes.ActionLabel(RowRoutes.Resolve(entry, "thrall", NAMES)))
-
-    RowRoutes.SetSource(entry, "gather")
-    RowRoutes.SetAction(entry, "vendor")
-    test.assertEqual("Gather", RowRoutes.SourceLabel(RowRoutes.Resolve(entry, "aria", NAMES)))
-    test.assertEqual("Sell", RowRoutes.ActionLabel(RowRoutes.Resolve(entry, "aria", NAMES)))
+    test.assertEqual(nil, RowRoutes.SourceLabel(routesFor()))
+    test.assertEqual("Bank", RowRoutes.ActionLabel(routesFor()))
+    test.assertEqual("Crafted on Thrall", RowRoutes.SourceLabel(routesFor("craft", "thrall")))
+    test.assertEqual("Craft", RowRoutes.SourceLabel(routesFor("craft", "thrall", nil, nil, "thrall")))
+    test.assertEqual("Mail to Thrall", RowRoutes.ActionLabel(routesFor(nil, nil, "mail", "thrall")))
+    test.assertEqual("Bank", RowRoutes.ActionLabel(routesFor(nil, nil, "mail", "thrall", "thrall")))
+    test.assertEqual("Gather", RowRoutes.SourceLabel(routesFor("gather")))
+    test.assertEqual("Sell", RowRoutes.ActionLabel(routesFor(nil, nil, "vendor")))
 end)
 
 test.test("Kit check rows group by where to get them, and by disposition", function()
@@ -251,4 +145,28 @@ test.test("Kit check rows group by where to get them, and by disposition", funct
         table.insert(text, groups[index].label .. "=" .. table.concat(ids, "+"))
     end
     test.assertEqual("Bank=5,Vendor=2+4,Crafted on Ash=6,Crafted on Zed=3,No source=1", table.concat(text, ","))
+end)
+
+test.test("From rows: tag, label and group sit after Crafted on and before Gather", function()
+    local from = { source = "from", sourceKind = "from", sourceCharacter = "banker", sourceName = "Banker" }
+    test.assertEqual("Source: From Banker", RowRoutes.Tag(from))
+    test.assertEqual("From Banker", RowRoutes.SourceLabel(from))
+    local tag, forgotten = RowRoutes.Tag({ sourceForgotten = true, sourceKind = "from", sourceName = "Gone" })
+    test.assertEqual("Source: From Gone (forgotten)", tag)
+    test.assertTrue(forgotten)
+    local groups = RowRoutes.Groups({
+        { id = 1, routes = { source = "gather" } },
+        { id = 2, routes = from },
+        { id = 3, routes = { source = "craftedOn", sourceCharacter = "zed", sourceName = "Zed" } },
+        { id = 4, routes = from },
+    }, function(item)
+        return RowRoutes.NeedGroup(item.routes)
+    end)
+    local labels = {}
+    local index
+    for index = 1, #groups do
+        table.insert(labels, groups[index].label .. "=" .. #groups[index].items)
+    end
+    test.assertEqual("Crafted on Zed=1,From Banker=2,Gather=1", table.concat(labels, ","))
+    test.assertEqual("Bank", select(2, RowRoutes.NeedGroup(from, true)), "own bank still comes first")
 end)

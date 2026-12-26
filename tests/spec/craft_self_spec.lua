@@ -1,0 +1,522 @@
+local test = require("tests.test_helper")
+
+-- Craft (self) through CarryState: the maintainer's Cooked Fish walk-through
+-- end to end (derived needs, Kit check summary, errands, outlines and the
+-- tooltip line).
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua",
+    "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
+    "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
+    "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
+    "Core/SupplyPlan.lua", "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/PlaceJobs.lua",
+    "Core/ErrandPlan.lua", "Core/OutlineAllocation.lua", "Core/TooltipLine.lua")
+
+local COOKED, RAW, SPICE, BREAD, FLOUR = 10, 20, 30, 40, 50
+local NAMES = { [COOKED] = "Cooked Fish", [RAW] = "Raw Fish", [SPICE] = "Mild Spices", [BREAD] = "Spiced Bread",
+    [FLOUR] = "Flour" }
+
+local function carry(itemID, count)
+    return { itemID = itemID, mode = "carry", count = count, allowExtras = false, anyRank = false }
+end
+
+local function limit(itemID, count)
+    return { itemID = itemID, mode = "limit", count = count, allowExtras = false, anyRank = false }
+end
+
+-- Aria cooks. Cooking (key "185") is read with `recipes`; Raw Fish is on a
+-- Junk list as "Never" (limit 0) unless `junk` says otherwise.
+local function newWorld(options)
+    options = options or {}
+    local database = addon.Persistence.NewDatabase()
+    local record = addon.Persistence.NewCharacter("Aria")
+    database.characters.aria = record
+    record.characterList = options.base or { carry(COOKED, 5) }
+    database.universalList = options.junk or { limit(RAW, 0) }
+    local library = addon.Library.Create(database)
+    local world = { database = database, record = record, professions = { { key = "185", name = "Cooking" } },
+        available = true }
+    world.state = addon.CarryState.Create({
+        base = record.characterList,
+        universal = database.universalList,
+        characterName = "Aria",
+        nameOf = function(itemID)
+            return NAMES[itemID] or ("Thing " .. itemID)
+        end,
+        library = library,
+        characterKey = "aria",
+        recipeContext = function()
+            return world.professions, world.available
+        end,
+    })
+    if options.recipes ~= false then
+        addon.RecipeBook.Record(record.recipes, { key = "185", name = "Cooking", recipes = options.recipes or {
+            { itemID = COOKED, recipeID = 1, minYield = 2,
+                reagents = { { itemIDs = { RAW }, count = 2 }, { itemIDs = { SPICE }, count = 1 } } },
+        } }, 1)
+    end
+    addon.CharacterRoutes.SetSource(record, COOKED, "craft", "aria", "Aria", "aria")
+    addon.CharacterRoutes.SetSource(record, SPICE, "vendor")
+    return world
+end
+
+local function bank(world, counts)
+    addon.BankSnapshot.Record(world.record.bank, counts, 100)
+end
+
+local function needRow(summary, itemID)
+    local index
+    for index = 1, #summary.stillNeed do
+        if summary.stillNeed[index].itemID == itemID then
+            return summary.stillNeed[index]
+        end
+    end
+end
+
+local function leaveRow(summary, itemID)
+    local index
+    for index = 1, #summary.leaveBehind do
+        if summary.leaveBehind[index].itemID == itemID then
+            return summary.leaveBehind[index]
+        end
+    end
+end
+
+local function bankCount(world)
+    return function(itemID)
+        return addon.BankSnapshot.Count(world.record.bank, itemID)
+    end
+end
+
+local function shortfallsAndExtras(world)
+    local jobs = world.state:Jobs(bankCount(world))
+    return jobs.stillNeed, jobs.leaveBehind
+end
+
+test.test("walk-through: Craft (self) Cooked Fish turns its shortfall into Raw Fish and Mild Spices", function()
+    local world = newWorld()
+    bank(world, { [COOKED] = 1, [RAW] = 10, [SPICE] = 1 })
+    world.state:SetCounts({ [COOKED] = 1 })
+
+    -- 1. The profile wants 5; bags 1 + bank 1, so 3 must be crafted.
+    local crafts = world.state:Crafts()
+    test.assertEqual(3, crafts[COOKED].shortfall)
+    test.assertEqual(2, crafts[COOKED].crafts, "ceil(3 / quantityMin 2)")
+    local summary = world.state:Summary()
+    local cooked = needRow(summary, COOKED)
+    test.assertEqual("known", cooked.craft.status)
+    test.assertEqual("Craft 2", addon.DerivedNeeds.CraftText(cooked.craft))
+
+    -- 2. Raw Fish (normally Never) is needed: 2 crafts x 2 each, from the bank.
+    local raw = needRow(summary, RAW)
+    test.assertEqual(4, raw.need)
+    test.assertEqual(COOKED, raw.derived[1].craftedItemID)
+    test.assertTrue(raw.sourceDerived, "no list asks for it")
+    test.assertEqual(nil, leaveRow(summary, RAW), "no longer left behind")
+    test.assertTrue(addon.BankSnapshot.Covers(world.record.bank, RAW, 4), "the Kit check says Bank")
+
+    -- 3. Mild Spices (Vendor) is in the Buy errand, less what the bank holds.
+    local shortfalls = shortfallsAndExtras(world)
+    local merchant = addon.ErrandPlan.Merchant({ shortfalls = shortfalls, money = 1000,
+        goods = { [SPICE] = { index = 1, price = 5, bundle = 1 }, [RAW] = { index = 2, price = 5, bundle = 1 },
+            [COOKED] = { index = 3, price = 5, bundle = 1 } } })
+    test.assertEqual(1, merchant.buy.count, "2 needed, 1 in the bank: buy 1")
+    test.assertEqual(SPICE, merchant.buy.moves[1].itemID, "Craft (self) and bank-only items aren't bought")
+    local take = addon.ErrandPlan.Bank({ shortfalls = shortfalls,
+        bankSlots = { { bag = -1, slot = 1, itemID = RAW, count = 10 }, { bag = -1, slot = 2, itemID = SPICE, count = 1 },
+            { bag = -1, slot = 3, itemID = COOKED, count = 1 } } }).take
+    local taken = {}
+    local index
+    for index = 1, #take.moves do
+        taken[take.moves[index].itemID] = (taken[take.moves[index].itemID] or 0) + take.moves[index].count
+    end
+    test.assertEqual(4, taken[RAW], "Take fetches the Raw Fish")
+    test.assertEqual(1, taken[SPICE])
+    test.assertEqual(1, taken[COOKED], "and the banked Cooked Fish first")
+
+    -- 4. After crafting: the shortfall is 0, the derived needs vanish, and
+    -- the leftover Raw Fish goes back to its own disposition (Bank: stash).
+    bank(world, { [RAW] = 4 })
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 2 })
+    test.assertEqual(0, world.state:Crafts()[COOKED].shortfall)
+    summary = world.state:Summary()
+    test.assertEqual(nil, needRow(summary, RAW))
+    test.assertEqual(nil, needRow(summary, SPICE))
+    test.assertEqual(2, leaveRow(summary, RAW).extra, "Never again")
+    local _, extras = shortfallsAndExtras(world)
+    local stash = addon.ErrandPlan.Bank({ extras = extras,
+        bagSlots = { { bag = 0, slot = 1, itemID = RAW, count = 2 } } }).stash
+    test.assertEqual(2, stash.count, "Stash banks the leftover Raw Fish")
+end)
+
+test.test("derived needs are added to a Carry the lists already ask for", function()
+    local world = newWorld({ junk = { carry(RAW, 3) } })
+    world.state:SetCounts({})
+
+    local raw = needRow(world.state:Summary(), RAW)
+    test.assertEqual(3 + 6, raw.need, "Carry 3 plus 3 crafts x 2")
+    test.assertEqual("Universal", raw.source, "the list keeps its name")
+    test.assertEqual(nil, raw.sourceDerived)
+end)
+
+test.test("one level only: a Craft (self) reagent shows Craft but derives nothing", function()
+    local world = newWorld({ recipes = {
+        { itemID = COOKED, recipeID = 1, minYield = 1, reagents = { { itemIDs = { RAW }, count = 1 } } },
+        { itemID = RAW, recipeID = 2, minYield = 1, reagents = { { itemIDs = { FLOUR }, count = 4 } } },
+    } })
+    addon.CharacterRoutes.SetSource(world.record, RAW, "craft", "aria", "Aria", "aria")
+    world.state:SetCounts({})
+
+    local summary = world.state:Summary()
+    test.assertEqual(5, needRow(summary, RAW).need)
+    test.assertEqual(nil, needRow(summary, FLOUR), "no crafting tree")
+    test.assertEqual(nil, needRow(summary, RAW).craft, "no Craft N for a derived-only reagent")
+    test.assertEqual("craft", world.state:Routes(RAW).source, "its source still reads Craft")
+end)
+
+test.test("a reagent shared by two Craft (self) items sums", function()
+    local world = newWorld({ base = { carry(COOKED, 2), carry(BREAD, 3) }, recipes = {
+        { itemID = COOKED, recipeID = 1, minYield = 1, reagents = { { itemIDs = { SPICE }, count = 1 } } },
+        { itemID = BREAD, recipeID = 2, minYield = 1, reagents = { { itemIDs = { SPICE }, count = 2 } } },
+    } })
+    addon.CharacterRoutes.SetSource(world.record, BREAD, "craft", "aria", "Aria", "aria")
+    world.state:SetCounts({})
+
+    local spice = needRow(world.state:Summary(), SPICE)
+    test.assertEqual(2 + 6, spice.need)
+    test.assertEqual(2, #spice.derived)
+end)
+
+test.test("unscanned and unknown recipes give their status and derive nothing", function()
+    local world = newWorld({ recipes = false })
+    world.state:SetCounts({})
+    local cooked = needRow(world.state:Summary(), COOKED)
+    test.assertEqual("Open the profession window that crafts this item",
+        addon.DerivedNeeds.CraftText(cooked.craft))
+    test.assertEqual("Cooking", cooked.craft.professionNames[1])
+    test.assertEqual(nil, needRow(world.state:Summary(), RAW))
+
+    addon.RecipeBook.Record(world.record.recipes, { key = "185", name = "Cooking", recipes = {} }, 2)
+    cooked = needRow(world.state:Summary(), COOKED)
+    test.assertEqual("You don't know this recipe", addon.DerivedNeeds.CraftText(cooked.craft))
+    test.assertEqual(nil, needRow(world.state:Summary(), SPICE))
+
+    world.available = false
+    cooked = needRow(world.state:Summary(), COOKED)
+    test.assertEqual("This client can't read recipes yet", addon.DerivedNeeds.CraftText(cooked.craft))
+end)
+
+test.test("ignoring a derived reagent on recipes removes it; an ignored crafted item derives nothing", function()
+    local world = newWorld()
+    world.state:SetCounts({})
+    test.assertTrue(world.state:CanIgnore(addon.Ignores.RECIPES))
+    test.assertTrue(world.state:Ignore(addon.Ignores.RECIPES, SPICE))
+
+    local summary = world.state:Summary()
+    test.assertEqual(nil, needRow(summary, SPICE))
+    test.assertEqual(6, needRow(summary, RAW).need, "the other reagent stays")
+    test.assertEqual("Recipes", world.state:Ignored()[1].listName)
+
+    world.state:Ignore(addon.Ignores.CHARACTER, COOKED)
+    summary = world.state:Summary()
+    test.assertEqual(nil, needRow(summary, COOKED))
+    test.assertEqual(nil, needRow(summary, RAW), "ignoring the crafted item ignores its reagents")
+end)
+
+test.test("switching profile changes the derived needs", function()
+    local world = newWorld({ base = {} })
+    local id = world.state:CreateList("Fishing", "cat1")
+    world.state:ListEditor(id):Add(COOKED)
+    world.state:ListEditor(id):SetCount(COOKED, 4)
+    world.state:SetCounts({})
+    test.assertEqual(nil, needRow(world.state:Summary(), RAW), "the list is off")
+
+    world.state:SetChecked(addon.Profiles.CUSTOM_ID, id, true)
+    test.assertEqual(4, needRow(world.state:Summary(), RAW).need)
+end)
+
+test.test("derived reagents are outlined gold or blue and the tooltip names the craft", function()
+    local world = newWorld()
+    world.state:SetCounts({ [RAW] = 3 })
+    local requirements = world.state:Requirements()
+
+    local short = addon.OutlineAllocation.Allocate(requirements, { { bag = 0, slot = 1, itemID = RAW, count = 3 } })
+    test.assertEqual("gold", short["0:1"], "3 of 6: short, not red")
+    local full = addon.OutlineAllocation.Allocate(requirements, { { bag = 0, slot = 1, itemID = RAW, count = 6 } })
+    test.assertEqual("blue", full["0:1"])
+    test.assertEqual("EDC: 3 / 6 · 3 short (Craft: Cooked Fish)", addon.TooltipLine.Build(requirements[RAW], 3))
+end)
+
+test.test("derived needs count toward Still need, so the launcher's short count includes them", function()
+    local world = newWorld()
+    bank(world, { [COOKED] = 5 })
+    world.state:SetCounts({})
+    test.assertEqual(1, #world.state:Summary().stillNeed, "the bank covers the Cooked Fish: nothing to craft")
+
+    bank(world, {})
+    test.assertEqual(3, #world.state:Summary().stillNeed, "Cooked Fish, Raw Fish and Mild Spices")
+end)
+
+-- Crafting for other characters: Druid sets Cooked Fish to "Craft on Aria".
+local function addDruid(world, need, bags)
+    local druid = addon.Persistence.NewCharacter("Druid")
+    druid.characterList = { carry(COOKED, need) }
+    druid.bags = { seenAt = 100, counts = bags or {} }
+    addon.CharacterRoutes.SetSource(druid, COOKED, "craft", "aria", "Aria", "druid")
+    world.database.characters.druid = druid
+    return druid
+end
+
+local function oneToOne()
+    return { { itemID = COOKED, recipeID = 1, minYield = 1,
+        reagents = { { itemIDs = { RAW }, count = 1 }, { itemIDs = { SPICE }, count = 1 } } } }
+end
+
+local function names(itemID)
+    return NAMES[itemID]
+end
+
+test.test("an alt's Craft on Aria counts toward Aria's crafts, with the reagents in her needs", function()
+    local world = newWorld({ recipes = oneToOne() })
+    addDruid(world, 8)
+    world.state:SetCounts({})
+
+    local crafts = world.state:Crafts()[COOKED]
+    test.assertEqual(5, crafts.shortfall, "her own kit's 5")
+    test.assertEqual(13, crafts.crafts, "5 for her kit + 8 for the Druid")
+    test.assertEqual(13, needRow(world.state:Summary(), RAW).need, "the Raw Fish for all 13")
+    test.assertEqual(13, needRow(world.state:Summary(), SPICE).need)
+end)
+
+test.test("the Supply row reads Craft 8 with the reagents", function()
+    local world = newWorld({ base = { carry(FLOUR, 1) }, recipes = oneToOne() })
+    addDruid(world, 8)
+    world.state:SetCounts({ [FLOUR] = 1 })
+
+    local rows = world.state:Supply(200)
+    test.assertEqual(1, #rows)
+    test.assertEqual(8, rows[1].craft)
+    test.assertEqual("Cooked Fish: alts need 8 · you have 0 (0 bank, 0 bags) · Craft 8 · 8 Raw Fish, 8 Mild Spices",
+        addon.SupplyPlan.Line(rows[1], names))
+end)
+
+test.test("reagents only the alts need are in Take and Buy but never make the launcher short", function()
+    local world = newWorld({ base = { carry(FLOUR, 1) }, recipes = oneToOne() })
+    addDruid(world, 8)
+    bank(world, { [RAW] = 10, [SPICE] = 1 })
+    world.state:SetCounts({ [FLOUR] = 1 })
+
+    local summary = world.state:Summary()
+    test.assertEqual(8, needRow(summary, RAW).need)
+    test.assertTrue(needRow(summary, RAW).supplyOnly)
+    test.assertTrue(needRow(summary, SPICE).supplyOnly)
+    test.assertEqual(0, summary.short, "nothing of her own is short")
+    test.assertEqual(2, #summary.stillNeed, "still listed for the errands")
+
+    local shortfalls = shortfallsAndExtras(world)
+    local merchant = addon.ErrandPlan.Merchant({ shortfalls = shortfalls, money = 1000,
+        goods = { [SPICE] = { index = 1, price = 5, bundle = 1 } } })
+    test.assertEqual(7, merchant.buy.count, "8 Mild Spices, 1 in the bank")
+
+    -- Her own shortage does count.
+    world.record.characterList[1] = carry(COOKED, 2)
+    world.state:SetCounts({})
+    summary = world.state:Summary()
+    test.assertEqual(3, summary.short, "Cooked Fish, Raw Fish and Mild Spices")
+    test.assertEqual(false, needRow(summary, RAW).supplyOnly, "she needs 2 of the 10 herself")
+end)
+
+test.test("Craft (self) is assumed when the crafter has no source, and a source she set wins", function()
+    local world = newWorld({ base = { carry(FLOUR, 1) }, recipes = oneToOne() })
+    addDruid(world, 8)
+    world.state:SetCounts({ [FLOUR] = 1 })
+    addon.CharacterRoutes.SetSource(world.record, COOKED, nil)
+    test.assertEqual(nil, addon.CharacterRoutes.Source(world.record, COOKED))
+
+    test.assertEqual(8, world.state:Requirements()[RAW].min, "assumed Craft (self) for the reagents")
+    test.assertEqual(8, world.state:Supply(200)[1].reagents[1].count)
+    test.assertEqual(nil, addon.CharacterRoutes.Source(world.record, COOKED), "the table isn't written")
+
+    addon.CharacterRoutes.SetSource(world.record, COOKED, "vendor")
+    test.assertEqual(0, world.state:Requirements()[RAW].min, "a Vendor source wins: nothing derived")
+    test.assertEqual(nil, world.state:Supply(200)[1].reagents)
+end)
+
+test.test("an alt's need uses that alt's last saved bags", function()
+    local world = newWorld({ base = { carry(FLOUR, 1) }, recipes = oneToOne() })
+    local druid = addDruid(world, 8, { [COOKED] = 3 })
+    world.state:SetCounts({ [FLOUR] = 1 })
+    test.assertEqual(5, world.state:Requirements()[RAW].min)
+
+    druid.bags.counts[COOKED] = 8
+    test.assertEqual(0, world.state:Requirements()[RAW].min, "the Druid has all 8")
+end)
+
+test.test("a recipe EDC can't read says why on the Supply row and derives nothing", function()
+    local world = newWorld({ base = { carry(FLOUR, 1) }, recipes = false })
+    addDruid(world, 8)
+    world.state:SetCounts({ [FLOUR] = 1 })
+    local rows = world.state:Supply(200)
+    test.assertEqual("unscanned", rows[1].status)
+    test.assertEqual("Cooked Fish: alts need 8 · you have 0 (0 bank, 0 bags) · Craft 8 · "
+        .. "Open the profession window that crafts this item", addon.SupplyPlan.Line(rows[1], names))
+    test.assertEqual(0, world.state:Requirements()[RAW].min)
+end)
+
+-- An alt's derived reagents in this character's Supply: Druid crafts Heavy
+-- Linen Bandages itself, and gets the Linen Cloth its recipe derives From
+-- Banker (the maintainer's bandage example, issue #104 / PR #114).
+local BANDAGE, LINEN, THREAD = 60, 70, 80
+NAMES[BANDAGE], NAMES[LINEN], NAMES[THREAD] = "Heavy Linen Bandage", "Linen Cloth", "Coarse Thread"
+
+local function bankerWorld(options)
+    options = options or {}
+    local database = addon.Persistence.NewDatabase()
+    local banker = addon.Persistence.NewCharacter("Banker")
+    banker.characterList = options.base or { carry(FLOUR, 1) }
+    database.characters.banker = banker
+    database.universalList = {}
+    local druid = addon.Persistence.NewCharacter("Druid")
+    druid.characterList = { carry(BANDAGE, options.bandages or 10) }
+    druid.bags = { seenAt = options.seenAt or 100, counts = options.druidBags or {} }
+    if options.druidBank ~= nil then
+        addon.BankSnapshot.Record(druid.bank, options.druidBank, 100)
+    end
+    if options.recipes ~= false then
+        addon.RecipeBook.Record(druid.recipes, { key = "129", name = "First Aid", recipes = {
+            { itemID = BANDAGE, recipeID = 7, minYield = 1,
+                reagents = { { itemIDs = { LINEN }, count = 2 }, { itemIDs = { THREAD }, count = 1 } } },
+        } }, 1)
+    end
+    addon.CharacterRoutes.SetSource(druid, BANDAGE, "craft", "druid", "Druid", "druid")
+    addon.CharacterRoutes.SetSource(druid, LINEN, "from", "banker", "Banker", "druid")
+    addon.CharacterRoutes.SetSource(druid, THREAD, "vendor")
+    database.characters.druid = druid
+    local library = addon.Library.Create(database)
+    local world = { database = database, record = banker, druid = druid }
+    world.state = addon.CarryState.Create({
+        base = banker.characterList,
+        universal = database.universalList,
+        characterName = "Banker",
+        nameOf = function(itemID)
+            return NAMES[itemID] or ("Thing " .. itemID)
+        end,
+        library = library,
+        characterKey = "banker",
+    })
+    world.druidState = addon.CarryState.Create({
+        base = druid.characterList,
+        universal = database.universalList,
+        characterName = "Druid",
+        nameOf = world.state.nameOf,
+        library = library,
+        characterKey = "druid",
+        recipeContext = function()
+            return { { key = "129", name = "First Aid" } }, true
+        end,
+    })
+    return world
+end
+
+local function supplyRow(rows, itemID)
+    local index
+    for index = 1, #rows do
+        if rows[index].itemID == itemID then
+            return rows[index]
+        end
+    end
+end
+
+test.test("walk-through: an alt's derived Linen Cloth From Banker reaches Banker's Supply, mailbox and bank", function()
+    local world = bankerWorld({ druidBags = { [BANDAGE] = 2, [LINEN] = 4 }, druidBank = { [BANDAGE] = 1 } })
+    addon.BankSnapshot.Record(world.record.bank, { [LINEN] = 20 }, 100)
+    world.state:SetCounts({ [FLOUR] = 1, [LINEN] = 3 })
+    world.druidState:SetCounts({ [BANDAGE] = 2, [LINEN] = 4 })
+
+    -- 1. The Druid's own Kit check: 10 - (2 bags + 1 bank) = 7 crafts x 2 = 14
+    -- Linen Cloth, 4 carried, so 10 still from Banker.
+    local druidRow = needRow(world.druidState:Summary(), LINEN)
+    test.assertEqual(14, druidRow.need)
+    test.assertEqual(4, druidRow.have)
+    test.assertEqual("from", world.druidState:Routes(LINEN).source)
+
+    -- 2. Banker's Supply lists it, with the Druid's 10.
+    local rows = world.state:Supply(200)
+    local linen = supplyRow(rows, LINEN)
+    test.assertTrue(linen ~= nil, "the derived reagent is supplied")
+    test.assertEqual(10, linen.need, "matches the Druid's Kit check: 14 less 4 carried")
+    test.assertEqual("from", linen.kind)
+    test.assertEqual(0, linen.craft, "From adds no Craft count")
+    test.assertEqual("Druid", linen.alts[1].name)
+    test.assertEqual(10, linen.alts[1].need)
+    test.assertEqual(nil, supplyRow(rows, BANDAGE), "the Druid crafts the bandages itself")
+    test.assertEqual(nil, supplyRow(rows, THREAD), "Coarse Thread is the Druid's Vendor")
+
+    -- 3. The mailbox: Attach for Druid with the 3 in Banker's bags.
+    local sends = addon.SupplyPlan.Sends(rows)
+    test.assertEqual(1, #sends)
+    test.assertEqual("druid", sends[1].recipient)
+    test.assertEqual("Druid", sends[1].name)
+    test.assertEqual(LINEN, sends[1].items[1].itemID)
+    test.assertEqual(3, sends[1].items[1].count)
+
+    -- 4. The bank's Take brings the other 7.
+    local withdrawals = addon.SupplyPlan.Withdrawals(rows)
+    test.assertEqual(1, #withdrawals)
+    test.assertEqual(LINEN, withdrawals[1].itemID)
+    test.assertEqual(7, withdrawals[1].count)
+
+    -- 5. Only the alt needs it: Banker's own kit isn't short and doesn't glow.
+    local summary = world.state:Summary()
+    test.assertEqual(0, summary.short)
+    test.assertEqual(nil, needRow(summary, LINEN), "no Linen Cloth row on Banker's own Kit check")
+    test.assertTrue(summary.allSet, "nothing to open the Kit check for")
+end)
+
+test.test("an alt's derived reagent need is gone once the alt has crafted its kit", function()
+    local world = bankerWorld({ druidBags = { [BANDAGE] = 10 } })
+    world.state:SetCounts({ [FLOUR] = 1 })
+    test.assertEqual(nil, supplyRow(world.state:Supply(200), LINEN))
+end)
+
+test.test("an alt with no recipe cache adds no derived reagents to Supply and doesn't error", function()
+    local world = bankerWorld({ recipes = false })
+    world.druid.recipes = nil
+    world.state:SetCounts({ [FLOUR] = 1 })
+    local rows = world.state:Supply(200)
+    test.assertEqual(0, #rows)
+    test.assertEqual(0, #addon.SupplyPlan.Sends(rows))
+    test.assertEqual(0, #addon.SupplyPlan.Withdrawals(rows))
+end)
+
+test.test("an alt's derived reagent ignored on its Recipes never reaches Supply", function()
+    local world = bankerWorld()
+    addon.Ignores.Ignore(world.druid, addon.Ignores.RECIPES, LINEN, 0)
+    world.state:SetCounts({ [FLOUR] = 1 })
+    test.assertEqual(nil, supplyRow(world.state:Supply(200), LINEN))
+end)
+
+test.test("a stale alt's derived reagent row is dimmed like any From row, and an unseen alt counts zero", function()
+    local world = bankerWorld({ seenAt = 100 })
+    world.state:SetCounts({ [FLOUR] = 1 })
+    local linen = supplyRow(world.state:Supply(100 + 2 * 86400), LINEN)
+    test.assertEqual(20, linen.need, "10 bandages x 2, from the last saved bags")
+    test.assertTrue(linen.alts[1].stale)
+    test.assertEqual("Druid 20 (Seen 2 days ago)", addon.SupplyPlan.AltText(linen.alts[1], 100 + 2 * 86400))
+
+    world.druid.bags = {}
+    test.assertEqual(0, #world.state:Supply(200), "no bag snapshot: like the existing From rows")
+end)
+
+test.test("an alt's derived reagents stay one level deep", function()
+    local world = bankerWorld()
+    -- Linen Cloth would be craftable from Wool by the Druid, but it's a derived
+    -- reagent (From Banker), so nothing below it derives.
+    local WOOL = 90
+    addon.RecipeBook.Record(world.druid.recipes, { key = "197", name = "Tailoring", recipes = {
+        { itemID = LINEN, recipeID = 8, minYield = 1, reagents = { { itemIDs = { WOOL }, count = 1 } } },
+    } }, 1)
+    addon.CharacterRoutes.SetSource(world.druid, WOOL, "from", "banker", "Banker", "druid")
+    world.state:SetCounts({ [FLOUR] = 1 })
+    local rows = world.state:Supply(200)
+    test.assertEqual(20, supplyRow(rows, LINEN).need)
+    test.assertEqual(nil, supplyRow(rows, WOOL))
+end)

@@ -28,8 +28,8 @@ function PlaceJobs.Pulses(place, action)
 end
 
 -- The items whose extra stacks pulse at `place`: itemID -> true.
--- requirements: Requirement.Build's table; actionOf(entry) -> the resolved
--- action of a requirement's deciding row (maxEntry).
+-- requirements: Requirement.Build's table; actionOf(itemID) -> this
+-- character's resolved disposition for the item.
 function PlaceJobs.PulseItems(place, requirements, actionOf)
     local items = {}
     if PlaceJobs.ACTIONS[place] == nil then
@@ -37,7 +37,7 @@ function PlaceJobs.PulseItems(place, requirements, actionOf)
     end
     local itemID, requirement
     for itemID, requirement in pairs(requirements or {}) do
-        if PlaceJobs.Pulses(place, actionOf(requirement.maxEntry)) then
+        if PlaceJobs.Pulses(place, actionOf(itemID)) then
             items[itemID] = true
         end
     end

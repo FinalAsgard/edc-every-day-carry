@@ -414,7 +414,8 @@ function Store:Filters()
     return filters
 end
 
--- Make a copy: a new list with list `id`'s name, category and items, linked
+-- Make a copy: a new list with list `id`'s name, category and items (what
+-- and how many: never sources or dispositions), linked
 -- to this character only. Edits to either never reach the other. When this
 -- character already has a list by that name, the copy is "<name> (copy)".
 -- Returns the new id, or nil and "unknown list" or "unknown character".
@@ -437,13 +438,12 @@ function Store:CopyList(id, characterKey)
     end
     local copyId = self:CreateList(name, characterKey, source.categoryId)
     local items = self:Get(copyId).items
+    -- Items, counts and flags only: sources and dispositions belong to each
+    -- character, so a copy never changes them.
     for index = 1, #source.items do
-        local entry = {}
-        local field, value
-        for field, value in pairs(source.items[index]) do
-            entry[field] = value
-        end
-        items[index] = entry
+        local row = source.items[index]
+        items[index] = { itemID = row.itemID, mode = row.mode, count = row.count,
+            allowExtras = row.allowExtras, anyRank = row.anyRank }
     end
     return copyId
 end

@@ -2,7 +2,7 @@ local test = require("tests.test_helper")
 local FakeFrames = require("tests.fake_frames")
 
 local addon = test.newAddon(
-    "Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/RouteMenus.lua", "Core/Persistence.lua",
+    "Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/Persistence.lua",
     "Core/SettingsModel.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
     "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
     "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/SupplyPlan.lua",
@@ -11,15 +11,30 @@ local addon = test.newAddon(
 local SupplyPlan = addon.SupplyPlan
 local DAY = 86400
 
+-- A row, and the source its character picks for the item (moved onto the
+-- record by `routed`: sources belong to the character, not the row).
 local function carry(itemID, count, source, sourceKey)
     return { itemID = itemID, mode = "carry", count = count, allowExtras = false, anyRank = false,
-        source = source, sourceCharacter = sourceKey }
+        pick = source ~= nil and { source, sourceKey } or nil }
+end
+
+local function routed(record)
+    local index
+    for index = 1, #record.characterList do
+        local entry = record.characterList[index]
+        if entry.pick ~= nil then
+            addon.CharacterRoutes.SetSource(record, entry.itemID, entry.pick[1], entry.pick[2])
+            entry.pick = nil
+        end
+    end
+    return record
 end
 
 -- A saved character with bags (and optionally bank) seen at `seenAt`.
 local function alt(key, name, list, bags, bank, seenAt)
     local record = addon.Persistence.NewCharacter(name)
     record.characterList = list
+    routed(record)
     if seenAt ~= nil then
         record.bags = { seenAt = seenAt, counts = bags or {} }
     end
@@ -92,6 +107,7 @@ local function supplyWorld(druidBags)
     database.characters.aria = addon.Persistence.NewCharacter("Aria")
     database.characters.druid = addon.Persistence.NewCharacter("Druid")
     database.characters.druid.characterList = { carry(1, 6, "craft", "aria") }
+    routed(database.characters.druid)
     if druidBags ~= nil then
         database.characters.druid.bags = { seenAt = 100, counts = druidBags }
     end
@@ -143,7 +159,8 @@ test.test("the Kit | Supply switch shows only with a plan, with a gray count bad
     supply.scripts.OnClick(supply, "LeftButton")
     test.assertTrue(view.supply:IsShown())
     test.assertFalse(view.need:IsShown())
-    test.assertEqual("Root Tea: alts need 6 · you have 1 (1 bank, 0 bags) · Craft 5", view.supplyRows[1].line.text)
+    test.assertEqual("Root Tea: alts need 6 · you have 1 (1 bank, 0 bags) · Craft 5 · Open the profession window that crafts this item",
+        view.supplyRows[1].line.text)
     test.assertEqual("→ Druid 6", view.supplyRows[1].alts.text)
 
     local other = kitCheck((supplyWorld(nil)))
@@ -202,6 +219,7 @@ test.test("the Kit | Supply switch has its own row, and a long Supply list scrol
     for index = 2, 30 do
         table.insert(list, carry(index, 1, "craft", "aria"))
     end
+    routed(database.characters.druid)
     local view = kitCheck(state)
     test.assertEqual(addon.KitCheck.SUPPLY_SWITCH_ROW, view.switchHeight)
     test.assertEqual(addon.KitCheck.CHIPS_HEIGHT + addon.KitCheck.SUPPLY_SWITCH_ROW, view:HeaderHeight())
@@ -210,4 +228,81 @@ test.test("the Kit | Supply switch has its own row, and a long Supply list scrol
     test.assertEqual(addon.KitCheck.MAX_HEIGHT, view.supply.scroll.viewHeight)
     test.assertEqual(30 * addon.KitCheck.SUPPLY_ROW_HEIGHT, view.supply.scroll.contentHeight)
     test.assertEqual(addon.KitCheck.MAX_HEIGHT, view.contentHeight, "only the viewport counts")
+end)
+
+test.test("From alts need what they lack from this character, with no Craft count or reagents", function()
+    local rows = build({
+        alt("druid", "Druid", { carry(1, 20, "from", "me") }, { [1] = 2 }, { [1] = 3 }, 10 * DAY),
+        alt("rogue", "Rogue", { carry(1, 5, "from", "someoneelse") }, {}, nil, 10 * DAY),
+    }, { bank = { [1] = 36 }, bags = { [1] = 4 } })
+    test.assertEqual(1, #rows)
+    test.assertEqual(15, rows[1].need, "20 − 2 bags − 3 bank")
+    test.assertEqual("from", rows[1].kind)
+    test.assertEqual("from", rows[1].alts[1].kind)
+    test.assertEqual(0, rows[1].craft)
+    test.assertEqual("Root Tea: alts need 15 · you have 40 (36 bank, 4 bags)", SupplyPlan.Line(rows[1]))
+end)
+
+test.test("From and Craft alts share a row; only the Craft part can be crafted", function()
+    local rows = build({
+        alt("druid", "Druid", { carry(1, 10, "from", "me") }, {}, nil, 10 * DAY),
+        alt("paladin", "Paladin", { carry(1, 6, "craft", "me") }, {}, nil, 10 * DAY),
+    }, { bank = { [1] = 12 } })
+    test.assertEqual("mixed", rows[1].kind)
+    test.assertEqual(16, rows[1].need)
+    test.assertEqual(4, rows[1].craft, "12 spare covers the From part first, Craft is the rest")
+    local short = build({
+        alt("druid", "Druid", { carry(1, 10, "from", "me") }, {}, nil, 10 * DAY),
+        alt("paladin", "Paladin", { carry(1, 6, "craft", "me") }, {}, nil, 10 * DAY),
+    }, { bank = { [1] = 2 } })
+    test.assertEqual(6, short[1].craft, "never more than the Craft alts' own part")
+end)
+
+test.test("Sends covers From alts, from the bags", function()
+    local rows = build({
+        alt("druid", "Druid", { carry(1, 10, "from", "me") }, {}, nil, 10 * DAY),
+    }, { bank = { [1] = 50 }, bags = { [1] = 6 } })
+    local sends = SupplyPlan.Sends(rows)
+    test.assertEqual("druid", sends[1].recipient)
+    test.assertEqual(6, sends[1].items[1].count)
+end)
+
+test.test("Withdrawals: what the sends need beyond the bags, less your own kit, capped by the bank", function()
+    local function rowsFor(own, need)
+        return build({ alt("druid", "Druid", { carry(1, need, "from", "me") }, {}, nil, 10 * DAY) }, own)
+    end
+    local function count(rows)
+        local list = SupplyPlan.Withdrawals(rows)
+        return list[1] ~= nil and list[1].count or 0
+    end
+    test.assertEqual(14, count(rowsFor({ bank = { [1] = 40 }, bags = { [1] = 6 } }, 20)), "20 needed, 6 in the bags")
+    test.assertEqual(0, count(rowsFor({ bank = { [1] = 40 }, bags = { [1] = 30 } }, 20)), "the bags already cover it")
+    test.assertEqual(10, count(rowsFor({ bank = { [1] = 10 }, bags = { [1] = 0 } }, 20)), "capped by the bank")
+    test.assertEqual(20, count(rowsFor({ bank = { [1] = 40 }, bags = { [1] = 5 }, need = { [1] = 5 } }, 20)),
+        "your own 5 stay in the bags, so none of them is free to send")
+    test.assertEqual(0, count({}), "no rows")
+end)
+
+test.test("a From source resolves on the state, is never a buying job, and shows its age", function()
+    local state, database = supplyWorld({ [1] = 2 })
+    database.characters.druid.displayName = "Druid"
+    local ok = state:SetSource(1, "from", "druid", "Druid")
+    test.assertTrue(ok)
+    test.assertEqual("from", state:Routes(1).source)
+    test.assertEqual("Druid", state:Routes(1).sourceName)
+    test.assertEqual(nil, state:SetSource(1, "from", "aria", "Aria"), "can't point a character at itself")
+    table.insert(database.characters.aria.characterList, carry(1, 5))
+    state:SetCounts({})
+    local jobs = state:Jobs()
+    local found = false
+    local index
+    for index = 1, #jobs.stillNeed do
+        if jobs.stillNeed[index].itemID == 1 then
+            found = true
+            test.assertEqual("from", jobs.stillNeed[index].source, "From is never bought")
+        end
+    end
+    test.assertTrue(found, "Root Tea is a shortfall, so its job exists")
+    test.assertEqual("Seen just now", state:SourceAge("druid", 100))
+    test.assertEqual("not seen yet", state:SourceAge("nobody", 100))
 end)
