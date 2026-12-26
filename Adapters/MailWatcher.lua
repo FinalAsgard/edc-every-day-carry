@@ -9,11 +9,14 @@ local _, addon = ...
 --   SendMail(recipient, subject, body) is hooked with hooksecurefunc; at that
 --   moment the letter's recipient and attachments are snapshotted
 --   (the attachments stay in the letter until the send succeeds).
---   MAIL_SEND_SUCCESS records the snapshot; MAIL_FAILED and MAIL_CLOSED
---   discard it. A client missing SendMail, hooksecurefunc or the events
---   simply records nothing.
+--   MAIL_SEND_SUCCESS records the snapshot; MAIL_FAILED discards it. Closing
+--   the mailbox does not: the send may still succeed after it. A snapshot
+--   no event answers is discarded after TIMEOUT_SECONDS (where C_Timer
+--   exists). A client missing SendMail, hooksecurefunc or the events simply
+--   records nothing.
 local MailWatcher = {
-    EVENTS = { "MAIL_SEND_SUCCESS", "MAIL_FAILED", "MAIL_CLOSED" },
+    EVENTS = { "MAIL_SEND_SUCCESS", "MAIL_FAILED" },
+    TIMEOUT_SECONDS = 30,
 }
 addon.MailWatcher = MailWatcher
 
@@ -61,10 +64,23 @@ function Watcher:Snapshot(recipient)
         items = ok and type(held) == "table" and held or {}
     end
     self.counts.snapshots = self.counts.snapshots + 1
-    self.snapshot = { recipient = recipient, items = items }
+    local snapshot = { recipient = recipient, items = items }
+    self.snapshot = snapshot
+    local timer = self.environment.C_Timer
+    if type(timer) == "table" and type(timer.After) == "function" then
+        pcall(timer.After, MailWatcher.TIMEOUT_SECONDS, function()
+            if self.snapshot == snapshot then
+                self.snapshot = nil
+                self.counts.discarded = self.counts.discarded + 1
+            end
+        end)
+    end
 end
 
 function Watcher:OnEvent(event)
+    if event ~= "MAIL_SEND_SUCCESS" and event ~= "MAIL_FAILED" then
+        return
+    end
     local snapshot = self.snapshot
     self.snapshot = nil
     if snapshot == nil then
