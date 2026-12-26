@@ -353,6 +353,9 @@ local function startInterface(database, characterKey, character)
                 state = carry,
                 itemInfo = itemInfo,
                 onNewList = openNewList,
+                onEdit = function(profileId, listId)
+                    window:EditFromKit(profileId, listId)
+                end,
                 exclusions = exclusions,
                 zone = currentZone,
                 bankHint = bankHint,

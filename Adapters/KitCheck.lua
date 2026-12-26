@@ -32,6 +32,7 @@ local KitCheck = {
     IGNORED_LINE = 26,
     IGNORED_ROW = 28,
     IGNORE = "Ignore on this character",
+    EDIT = "Edit",
     -- Long lists scroll past these heights (#79).
     PROFILE_MENU_MAX = 10,
     IGNORED_MAX = 6,
@@ -70,6 +71,10 @@ function KitCheck.Create(options)
         state = options.state,
         itemInfo = options.itemInfo,
         onNewList = options.onNewList or function() end,
+        -- onEdit(profileId, listId): the row menu's Edit. On Custom it gets
+        -- (nil, listId) and opens that list; otherwise (profileId, listId)
+        -- and opens the profile in its editor.
+        onEdit = options.onEdit,
         exclusions = options.exclusions,
         zone = options.zone,
         -- bankHint(itemID, shortfall) -> "(8 in bank)" or nil, and the age
@@ -1651,6 +1656,18 @@ function View:RowMenuActions(row)
                     function(kind, key, name)
                         self.state:SetAction(itemID, kind, key, name)
                     end)
+            end })
+        end
+    end
+    if self.onEdit ~= nil and listId ~= nil and row.derived == nil then
+        local profile = self.state:SelectedProfile()
+        if profile ~= nil and profile.id ~= addon.Profiles.CUSTOM_ID then
+            table.insert(actions, { KitCheck.EDIT, function()
+                self.onEdit(profile.id, listId)
+            end })
+        elseif profile ~= nil then
+            table.insert(actions, { KitCheck.EDIT, function()
+                self.onEdit(nil, listId)
             end })
         end
     end

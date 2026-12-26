@@ -134,7 +134,9 @@ local function newWorld(base)
     world.place = { zone = "Stormwind City", subzone = "Trade District" }
     world.exclusions = addon.Exclusions.Create(database.exclusions)
     world.kitCheck = addon.KitCheck.Create({ environment = environment, state = state, itemInfo = itemInfo,
-        onNewList = openNewList, exclusions = world.exclusions, zone = function()
+        onNewList = openNewList, onEdit = function(profileId, listId)
+            window:EditFromKit(profileId, listId)
+        end, exclusions = world.exclusions, zone = function()
             return world.place.zone, world.place.subzone
         end })
     world.lists = addon.MyLists.Create({ environment = environment, state = state, itemInfo = itemInfo,
@@ -2506,7 +2508,7 @@ test.test("right-clicking a Still need row changes this character's source at on
     world.window:Show()
 
     click(kitRow(world, "Major Healing Potion"), "RightButton")
-    test.assertEqual("Set Source Location ›,Ignore on this character", rowMenuLabels(world))
+    test.assertEqual("Set Source Location ›,Edit,Ignore on this character", rowMenuLabels(world))
     chooseRowMenu(world, "Set Source Location ›")
     test.assertTrue(world.kitCheck.rowCatcher:IsShown(), "the submenu opens in place")
     test.assertEqual("None✓,Vendor,AH,Gather,Craft (self)", rowMenuLabels(world))
@@ -2518,6 +2520,35 @@ test.test("right-clicking a Still need row changes this character's source at on
     test.assertEqual("AH", routeText(world, "Major Healing Potion"), "the row updates at once")
 end)
 
+test.test("Edit on a Kit check row opens the current Mission Profile in the editor", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    world.window:Show()
+
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    chooseRowMenu(world, "Edit")
+
+    test.assertEqual("profiles", world.window.model.page)
+    test.assertTrue(world.window.model:IsExpanded())
+    test.assertEqual(trip, world.profiles.chosen)
+    test.assertEqual("Trip", world.profiles.picker.label.text)
+end)
+
+test.test("Edit on the Custom profile opens the item's list in My lists", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    world.window:Show()
+
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    chooseRowMenu(world, "Edit")
+
+    test.assertEqual("lists", world.window.model.page)
+    test.assertEqual(healer, world.lists.editing)
+end)
+
 test.test("right-clicking a Leave behind row on a shared list changes this character's disposition only", function()
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3", { { itemID = 300, mode = "limit", count = 0 } })
@@ -2527,7 +2558,7 @@ test.test("right-clicking a Leave behind row on a shared list changes this chara
     world.window:Show()
 
     click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
-    test.assertEqual("Set Disposition ›,Ignore on this character", rowMenuLabels(world))
+    test.assertEqual("Set Disposition ›,Edit,Ignore on this character", rowMenuLabels(world))
     chooseRowMenu(world, "Set Disposition ›")
     test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft,Destroy", rowMenuLabels(world))
     chooseRowMenu(world, "Mail to ›")
