@@ -362,6 +362,7 @@ test.test("bank overage is taken out as an errand and the Kit check says so", fu
     local database, aria = sharedWorld()
     aria:AddStorage(9001)
     aria:SetStorageKeep(9001, 10)
+    aria:SetAction(9001, "vendor")
     test.assertEqual(0, #aria:Summary().overage, "bank never seen")
     database.characters.aria.bank = { seenAt = 1, counts = { [9001] = 25 } }
     test.assertEqual(15, aria:Summary().overage[1].extra)
@@ -373,6 +374,29 @@ test.test("bank overage is taken out as an errand and the Kit check says so", fu
     end
     test.assertEqual(15, take.shortfall)
     test.assertEqual(15, take.inBank)
+end)
+
+test.test("bank overage with a Bank disposition (default or explicit) stays in the bank: no Take, no overage row", function()
+    local database, aria = sharedWorld()
+    aria:AddStorage(9002)
+    aria:SetStorageKeep(9002, 10)
+    database.characters.aria.bank = { seenAt = 1, counts = { [9002] = 25 } }
+    local function takes()
+        for _, job in ipairs(aria:Jobs().stillNeed) do
+            if job.itemID == 9002 then
+                return true
+            end
+        end
+        return false
+    end
+    test.assertEqual(0, #aria:Summary().overage, "default disposition is Bank")
+    test.assertFalse(takes(), "no Take of the overage")
+    aria:SetAction(9002, "bank")
+    test.assertEqual(0, #aria:Summary().overage, "explicit Bank too")
+    test.assertFalse(takes())
+    aria:SetAction(9002, "vendor")
+    test.assertEqual(1, #aria:Summary().overage, "a disposition that sends it elsewhere takes it out")
+    test.assertTrue(takes())
 end)
 
 test.test("Supply lists storage shortfalls under For my bank, sourced like any need, only once the bank is seen", function()

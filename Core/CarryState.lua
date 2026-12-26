@@ -235,6 +235,16 @@ function State:Summary()
         return self:BankCount(itemID)
     end
     local overage, draws = addon.StorageList.Overage(summary, self:Storage(), bankCount, self.nameOf)
+    -- A Bank disposition leaves the overage where it is (its stacks still
+    -- show red): only a disposition that sends it elsewhere takes it out.
+    local sent = {}
+    local at
+    for at = 1, #overage do
+        if self:Routes(overage[at].itemID).action ~= "bank" then
+            table.insert(sent, overage[at])
+        end
+    end
+    overage = sent
     summary.overage, summary.bankDraws = overage, draws
     summary = addon.StorageList.Split(summary, self:Storage(), bankCount, {
         tracked = function(itemID)
