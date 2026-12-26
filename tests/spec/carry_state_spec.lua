@@ -480,3 +480,20 @@ test.test("stashed items and stored items on no list pulse where they go", funct
     test.assertTrue(aria:PulseItems("merchant")[7777] ~= nil, "a stored item on no list sells its excess")
     test.assertEqual("stored", aria:PulseItems("bank")[9300], "every stack of it may go, not just the red ones")
 end)
+
+test.test("the keep amount is held back from Supply even before the bank has been seen", function()
+    local database, aria, thrall = sharedWorld()
+    thrall:SetSource(159, "from", "aria", "Aria")
+    database.characters.thrall.bags = { seenAt = 1, counts = {} }
+    aria:AddStorage(159)
+    aria:SetStorageKeep(159, 3)
+    test.assertTrue(aria:StorageUnseen())
+    local row
+    for _, each in ipairs(aria:SupplyRows()) do
+        if each.itemID == 159 then
+            row = each
+        end
+    end
+    test.assertTrue(row ~= nil, "Thrall needs 159 from Aria")
+    test.assertEqual(3, row.keep)
+end)

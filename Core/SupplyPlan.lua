@@ -25,7 +25,7 @@ addon.SupplyPlan = SupplyPlan
 --                   by itemID (Requirement.Build)
 --   ownNeed         function(itemID) -> this character's own minimum
 --   ownStorage      function(itemID) -> this character's keep amount for its
---                   bank (0 when none, or the bank was never seen)
+--                   bank (0 when none), held back even before the bank is seen
 --   ownStock        function(itemID) -> this character's bank, bags (not
 --                   worn) and worn count
 --   nameOf          function(itemID) -> item name (for sorting and text)

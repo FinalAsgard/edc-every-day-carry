@@ -1085,10 +1085,8 @@ function State:SupplyRows(now, requirements)
         ownNeed = function(itemID)
             return own[itemID] ~= nil and own[itemID].min or 0
         end,
+        -- Held back whether or not the bank has been seen.
         ownStorage = function(itemID)
-            if self:BankCount(itemID) == nil then
-                return 0
-            end
             return self:Storage()[itemID] or 0
         end,
         ownStock = function(itemID)
