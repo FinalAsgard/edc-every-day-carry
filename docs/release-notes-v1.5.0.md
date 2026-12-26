@@ -20,10 +20,19 @@ One package for WoW Forever and WoW Retail.
 - Storage shortfalls are needs: Supply lists them under **For my bank**, the Supply tab is always shown, and the Kit check has a **For Storage** section with its own **Buy N for storage** and **Craft N <item> for storage** buttons.
 - Until your bank has been opened once, none of this applies and EDC asks you to open it.
 
+## Supply by requests
+
+- Each character now works out what it needs from your other characters from its own live bags and bank (Craft on or From them, its bank's storage needs included) and saves that as a request. A supplier's Supply tab lists only what it was asked for: "Stormblessed asked for 20 Linen Cloth", "Craft 5 Heavy Linen Bandage for Stormblessed", "for their bank" on a storage part. A request over a day old shows its age.
+- Supply no longer works out other characters' needs from saved copies of their lists and bags, so stale or wrong copies can't make it ask you to send things a character doesn't need. Bag and bank copies still show on From and Crafted on rows.
+- **In the mail.** When you send a letter carrying requested items, EDC records them as in the mail to that character, up to what they asked for. Your Supply stops asking for them, and the other character's Kit check reads "20 in the mail from Alfred · check your mail" instead of short, with no Buy or Craft for that part. It clears when they take the items from the mailbox or their bags cover the need, and after 30 days in any case.
+- `/edc probe mail` reports whether the mail send calls EDC relies on exist on your client.
+- **Log in each character once after updating** so it can send its requests. Until then a character has none, so your Supply shows nothing for it.
+
 ## Fixes
 
 - After a character logged out, your other characters saw its bags as empty, so Supply asked you to send things that character already had. Its bags now stay as they were; any character affected shows correctly again after its next bag change.
 
 ## For testers
 
-- Storage lists are saved per character; no existing data changes.
+- Storage lists, requests and what is in the mail are saved per character; no existing data changes.
+- In-game check on Forever: `/edc probe mail` should show `SendMail`, `hooksecurefunc` and the mail events as present; then send a letter with a requested item and look for the "in the mail" line on the other character.

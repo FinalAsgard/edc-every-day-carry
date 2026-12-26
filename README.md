@@ -140,9 +140,9 @@ On a character that crafts something another character needs, the Kit check gets
 - **Bank**: what to withdraw for your alts, with who it's for.
 - **Mailbox**: what to send, "Mail to <name>", from your bags. **Attach for <alt>** fills a letter with exactly what they need, never what your own kit needs.
 - **Craft**: what to make, with the reagents it takes.
-- An alt's need comes from their last saved lists, profile, ignores and bags, less their own bank; ages over a day are dimmed. A character not seen since this feature counts zero.
+- Supply works from **requests**. Each character works out what it needs from your other characters (Craft on or From them, its bank's storage needs too) from its own live bags and saves it when it logs in or its needs change, so Supply lists only what you were asked for: "Stormblessed asked for 20 Linen Cloth", "Craft 5 Heavy Linen Bandage for Stormblessed", with "for their bank" on a storage part. A request over a day old is dimmed with its age. **Log in each character once** after updating so it can send its requests.
 - **The right place glows**: with the bank open, the slots holding items you owe alts pulse, and the launcher button glows at the bank and at a mailbox with something to send. The Kit check opens on Kit when Kit has work, and on Supply only when Supply is the only work.
-- Mail in transit isn't tracked: an alt's need updates once they've taken the items from the mailbox and EDC has seen their bags (on any bag change or logout), and clears when what they hold covers it.
+- **In the mail.** When you send a letter carrying what an alt asked for, EDC notes those items as in the mail to them (up to what they asked for) and Supply stops asking for them. Their Kit check shows "20 in the mail from Alfred · check your mail" instead of short, and no Buy or Craft for that part. It clears when they take the items from the mailbox, or when their bags cover the need, and after 30 days (how long WoW keeps a letter) in any case. `/edc probe mail` reports whether the mail calls EDC needs exist on your client.
 
 ### The Craft button
 
