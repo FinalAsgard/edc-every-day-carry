@@ -1,30 +1,44 @@
 local _, addon = ...
 
--- The Mission profiles page of the expanded view: this character's
--- profiles on the left (New, and a pencil and bin on each), and
--- on the right the chosen profile's plan: every linked list under its
--- category heading, each with a checkbox. Checked lists are on while that
--- profile is picked on the Kit check; unchecked ones are grayed out.
--- Custom isn't listed here: it's the Kit check's own pick-lists-by-hand
--- choice, set from its Lists dropdown.
+-- The Mission profiles page of the expanded view: a profile editor. A
+-- picker at the top chooses the profile being viewed (with "New profile…"),
+-- a pencil renames it and a bin deletes it, and the Lists dropdown (the same
+-- one the Kit check shows for Custom) ticks the lists it uses. Below, two
+-- sections: On Hand (the Carry entries of every ticked list) and Leave
+-- Behind (the Limit entries), each grouped under a heading per list, with
+-- the My lists editor's row controls. The always-on Universal list and this
+-- character's own list come first. Custom isn't here: it's the Kit check's
+-- own pick-lists-by-hand choice.
 local Theme = addon.Theme
+local ListsMenu = addon.ListsMenu
+local ListEditing = addon.ListEditing
 
 local MissionProfiles = {
     TITLE = "Mission profiles",
-    HINT = "Pick a profile on the Kit check. Its checked lists are on while it's picked.",
+    HINT = "Edits change the list itself, wherever it is used. Right-click an item for more.",
     HELP = "A profile is a saved set of your lists for one kind of trip, like Questing or Crafting.\n\n"
-        .. "To use one, choose it from the menu at the top of the Kit check. Its checked lists are added to your Base loadout.\n\n"
+        .. "Pick one at the top, tick the lists it uses, and edit what they ask you to carry (On Hand) or leave behind (Leave Behind).\n\n"
+        .. "To use one, choose it from the menu at the top of the Kit check.\n\n"
         .. "Each character has its own profiles.",
-    PROFILE_WIDTH = 210,
-    PROFILE_ROW = 32,
-    -- The profile column scrolls past this height (#79): about 10 profiles
-    -- and New profile.
-    PROFILE_MAX_HEIGHT = 380,
-    LIST_ROW = 32,
-    HEADING = 24,
-    GROUP_GAP = 8,
-    EMPTY = "No lists yet. Make one on My lists, then check it here.",
-    NO_PROFILES = "No profiles yet. Make one with New profile, then check the lists it uses.",
+    PICKER_WIDTH = 210,
+    CHIP_WIDTH = 84,
+    MENU_WIDTH = 230,
+    MENU_ROW = 28,
+    -- The profile dropdown scrolls past this many rows (#79).
+    MENU_MAX_ROWS = 10,
+    ROW_HEIGHT = 44,
+    ROW_GAP = 6,
+    SECTION_HEADING = 24,
+    SECTION_GAP = 18,
+    GROUP_HEADING = 26,
+    EMPTY_GROUP = 24,
+    LIST_WIDTH = 660,
+    NO_PROFILES = "No profiles yet. Choose New profile above, then tick the lists it uses.",
+    NOTHING = "Nothing here yet.",
+    HINTS = {
+        carry = "bring exactly this many",
+        limit = "carry at most this many",
+    },
     PROBLEMS = {
         ["empty name"] = "Give the profile a name.",
         ["too long"] = "Keep it to 24 letters.",
@@ -36,18 +50,32 @@ addon.MissionProfiles = MissionProfiles
 local View = {}
 View.__index = View
 
--- options: environment, state (CarryState)
+-- options: environment, state (CarryState), itemInfo (ItemInfo),
+-- onNewList (function: open the New list dialog), characterName (function
+-- -> this character's name)
 function MissionProfiles.Create(options)
     local view = setmetatable({
         environment = options.environment,
         state = options.state,
-        profileRows = {},
-        listRows = {},
-        headings = {},
+        itemInfo = options.itemInfo,
+        onNewList = options.onNewList or function() end,
+        characterName = options.characterName or function()
+            return ""
+        end,
+        rows = {},
+        groupHeadings = {},
+        groupEmpties = {},
+        sectionHeadings = {},
+        menuItems = {},
     }, View)
     view.state:OnChange(function()
         view:Refresh()
     end)
+    if view.itemInfo ~= nil then
+        view.itemInfo:OnLoaded(function()
+            view:Refresh()
+        end)
+    end
     return view
 end
 
@@ -73,10 +101,10 @@ end
 
 local function iconButton(view, parent, texture, tooltip)
     local button = view:CreateFrame("Button", parent)
-    button:SetSize(22, 22)
+    button:SetSize(26, 26)
     button.tooltip = tooltip
     button.icon = Theme.Texture(button, "ARTWORK", texture, "faint")
-    button.icon:SetSize(12, 12)
+    button.icon:SetSize(13, 13)
     button.icon:SetPoint("CENTER", button, "CENTER", 0, 0)
     button:SetScript("OnEnter", function()
         button.icon:SetVertexColor(Theme.Color("text"))
@@ -107,22 +135,78 @@ function View:Build(parent)
     self.hint = Theme.Text(page, MissionProfiles.HINT, "regular", 11, "label")
     self.hint:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 20, 14)
 
-    -- Left: the profiles.
-    local profiles = self:CreateFrame("Frame", page)
-    profiles:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -56)
-    profiles:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 20, 36)
-    profiles:SetWidth(MissionProfiles.PROFILE_WIDTH)
-    self.profiles = profiles
-    -- The rows, the name boxes and New profile scroll together.
-    local column = Theme.Scroller(function(kind, parent)
-        return self:CreateFrame(kind, parent)
-    end, profiles, MissionProfiles.PROFILE_WIDTH, MissionProfiles.PROFILE_ROW + 2)
-    column:SetPoint("TOPLEFT", profiles, "TOPLEFT", 0, 0)
-    column:SetPoint("RIGHT", profiles, "RIGHT", 0, 0)
-    self.profileScroll = column
-    local content = column.content
+    self:BuildPicker(page)
+    self:BuildNameBoxes(page)
+    self:BuildListsChip(page)
 
-    local rename = nameBox(self, content)
+    self.rename = iconButton(self, page, Theme.TEXTURES.pencil, "Rename")
+    self.rename:SetPoint("LEFT", self.listsChip, "RIGHT", 8, 0)
+    self.rename:SetScript("OnClick", function()
+        if self.chosen ~= nil then
+            self:StartRename(self.chosen)
+        end
+    end)
+    self.delete = iconButton(self, page, Theme.TEXTURES.trash, "Delete profile")
+    self.delete:SetPoint("LEFT", self.rename, "RIGHT", 2, 0)
+    self.delete:SetScript("OnClick", function()
+        if self.chosen ~= nil then
+            self:Delete(self.chosen)
+        end
+    end)
+    self.problem = Theme.Text(page, "", "regular", 11, "over")
+    self.problem:SetPoint("TOPLEFT", self.picker, "BOTTOMLEFT", 0, -6)
+
+    local scroll = self:CreateFrame("ScrollFrame", page)
+    scroll:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -104)
+    scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -20, 36)
+    local list = self:CreateFrame("Frame", scroll)
+    list:SetSize(MissionProfiles.LIST_WIDTH, 1)
+    scroll:SetScrollChild(list)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(_, delta)
+        local height = type(scroll.GetHeight) == "function" and scroll:GetHeight() or 0
+        local range = math.max(0, (list.contentHeight or 0) - (height or 0))
+        local offset = math.max(0, math.min(range,
+            (scroll.offset or 0) - delta * (MissionProfiles.ROW_HEIGHT + MissionProfiles.ROW_GAP)))
+        scroll.offset = offset
+        scroll:SetVerticalScroll(offset)
+    end)
+    self.scroll, self.list = scroll, list
+    self.empty = Theme.Text(list, "", "regular", 12, "muted")
+    self.empty:SetPoint("TOPLEFT", list, "TOPLEFT", 0, 0)
+    self.empty:SetPoint("RIGHT", list, "RIGHT", 0, 0)
+    self.empty:SetJustifyH("LEFT")
+
+    self:Reset()
+    return page
+end
+
+-- The viewed profile's name and a chevron; it opens the profile dropdown.
+function View:BuildPicker(page)
+    local picker = self:CreateFrame("Button", page)
+    picker:SetSize(MissionProfiles.PICKER_WIDTH, 26)
+    picker:SetPoint("TOPLEFT", page, "TOPLEFT", 20, -52)
+    Theme.Fill(picker, "raised")
+    Theme.Border(picker, "border")
+    picker.label = Theme.Text(picker, "", "semibold", 12, "text")
+    picker.label:SetPoint("LEFT", picker, "LEFT", 10, 0)
+    picker.label:SetPoint("RIGHT", picker, "RIGHT", -26, 0)
+    picker.label:SetJustifyH("LEFT")
+    picker.label:SetWordWrap(false)
+    local chevron = Theme.Texture(picker, "ARTWORK", Theme.TEXTURES.chevron, "label")
+    chevron:SetSize(10, 10)
+    chevron:SetPoint("RIGHT", picker, "RIGHT", -8, 0)
+    picker:SetScript("OnClick", function()
+        self:ToggleProfileMenu()
+    end)
+    self.picker = picker
+end
+
+-- The rename and new-profile boxes sit over the picker while in use.
+function View:BuildNameBoxes(page)
+    local rename = nameBox(self, page)
+    rename:SetWidth(MissionProfiles.PICKER_WIDTH)
+    rename:SetPoint("TOPLEFT", self.picker, "TOPLEFT", 0, 0)
     rename:SetScript("OnEnterPressed", function()
         self:SubmitRename()
     end)
@@ -132,7 +216,9 @@ function View:Build(parent)
     rename:Hide()
     self.renameBox = rename
 
-    local new = nameBox(self, content)
+    local new = nameBox(self, page)
+    new:SetWidth(MissionProfiles.PICKER_WIDTH)
+    new:SetPoint("TOPLEFT", self.picker, "TOPLEFT", 0, 0)
     new:SetScript("OnEnterPressed", function()
         self:SubmitNew()
     end)
@@ -152,179 +238,108 @@ function View:Build(parent)
     new.placeholder:SetPoint("LEFT", new, "LEFT", 8, 0)
     new:Hide()
     self.newBox = new
-
-    local newButton = self:CreateFrame("Button", content)
-    newButton:SetHeight(30)
-    Theme.Fill(newButton, "raised")
-    Theme.Border(newButton, "dash")
-    local plus = Theme.Texture(newButton, "ARTWORK", Theme.TEXTURES.plus, "text")
-    plus:SetSize(13, 13)
-    plus:SetPoint("LEFT", newButton, "LEFT", 12, 0)
-    newButton.label = Theme.Text(newButton, "New profile", "semibold", 12, "text")
-    newButton.label:SetPoint("LEFT", plus, "RIGHT", 6, 0)
-    newButton:SetScript("OnClick", function()
-        self:StartNew()
-    end)
-    self.newButton = newButton
-    self.problem = Theme.Text(profiles, "", "regular", 11, "over")
-
-    local divider = Theme.Texture(page, "BORDER", nil, "divider")
-    divider:SetWidth(1)
-    divider:SetPoint("TOPLEFT", profiles, "TOPRIGHT", 14, 0)
-    divider:SetPoint("BOTTOMLEFT", profiles, "BOTTOMRIGHT", 14, 0)
-
-    -- Right: the chosen profile's lists.
-    self.planTitle = Theme.Text(page, "", "semibold", 12, "label")
-    self.planTitle:SetPoint("TOPLEFT", profiles, "TOPRIGHT", 30, 0)
-    local scroll = self:CreateFrame("ScrollFrame", page)
-    scroll:SetPoint("TOPLEFT", profiles, "TOPRIGHT", 30, -24)
-    scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -20, 36)
-    local list = self:CreateFrame("Frame", scroll)
-    list:SetSize(420, 1)
-    scroll:SetScrollChild(list)
-    scroll:EnableMouseWheel(true)
-    scroll:SetScript("OnMouseWheel", function(_, delta)
-        local height = type(scroll.GetHeight) == "function" and scroll:GetHeight() or 0
-        local range = math.max(0, (list.contentHeight or 0) - (height or 0))
-        local offset = math.max(0, math.min(range, (scroll.offset or 0) - delta * MissionProfiles.LIST_ROW))
-        scroll.offset = offset
-        scroll:SetVerticalScroll(offset)
-    end)
-    self.scroll, self.list = scroll, list
-    self.empty = Theme.Text(list, MissionProfiles.EMPTY, "regular", 12, "muted")
-    self.empty:SetPoint("TOPLEFT", list, "TOPLEFT", 0, 0)
-    self.empty:SetPoint("RIGHT", list, "RIGHT", 0, 0)
-    self.empty:SetJustifyH("LEFT")
-
-    self:Reset()
-    return page
 end
 
--- The side panel's button: back to the profile picked on the Kit check.
+-- "Lists", a count badge and a chevron: the shared Lists dropdown for the
+-- viewed profile.
+function View:BuildListsChip(page)
+    local chip = self:CreateFrame("Button", page)
+    chip:SetSize(MissionProfiles.CHIP_WIDTH, 26)
+    chip:SetPoint("LEFT", self.picker, "RIGHT", 6, 0)
+    Theme.Fill(chip, "surface")
+    Theme.Border(chip, "border")
+    chip.label = Theme.Text(chip, "Lists", "regular", 12, "text")
+    chip.label:SetPoint("LEFT", chip, "LEFT", 10, 0)
+    local badge = self:CreateFrame("Frame", chip)
+    badge:SetSize(20, 18)
+    badge:SetPoint("LEFT", chip.label, "RIGHT", 6, 0)
+    badge.fill = Theme.Fill(badge, "raised")
+    badge.count = Theme.Text(badge, "0", "semibold", 11, "label")
+    badge.count:SetPoint("CENTER", badge, "CENTER", 0, 0)
+    chip.badge = badge
+    local chevron = Theme.Texture(chip, "ARTWORK", Theme.TEXTURES.chevron, "label")
+    chevron:SetSize(10, 10)
+    chevron:SetPoint("RIGHT", chip, "RIGHT", -8, 0)
+    chip:SetScript("OnClick", function()
+        self:ToggleListsMenu()
+    end)
+    self.listsChip = chip
+end
+
+-- The shared Lists dropdown, ticking lists in the viewed profile.
+function View:EnsureListsMenu()
+    if self.listsMenu == nil then
+        self.listsMenu = ListsMenu.Create({
+            environment = self.environment,
+            groups = function()
+                return self:ListGroups()
+            end,
+            onToggle = function(listId, active)
+                if self.chosen ~= nil then
+                    self.state:SetChecked(self.chosen, listId, active)
+                end
+            end,
+            onNewList = self.onNewList,
+        })
+    end
+    return self.listsMenu
+end
+
+-- The library groups, each list marked on when the viewed profile ticks it.
+function View:ListGroups()
+    local groups = self.state:Groups()
+    local shown = {}
+    local groupIndex
+    for groupIndex = 1, #groups do
+        local group = groups[groupIndex]
+        local copy = {}
+        local key
+        for key, value in pairs(group) do
+            copy[key] = value
+        end
+        copy.lists = {}
+        local index
+        for index = 1, #group.lists do
+            local entry = group.lists[index]
+            table.insert(copy.lists, { id = entry.id, list = entry.list,
+                active = self.chosen ~= nil and self.state:IsChecked(self.chosen, entry.id) })
+        end
+        table.insert(shown, copy)
+    end
+    return shown
+end
+
+function View:ToggleListsMenu()
+    if self.chosen == nil then
+        return
+    end
+    self:CloseProfileMenu()
+    self:EnsureListsMenu():Toggle(self.listsChip)
+end
+
+function View:OpenListsMenu()
+    local menu = self:EnsureListsMenu()
+    if not menu:IsShown() then
+        menu:Toggle(self.listsChip)
+    end
+end
+
+-- Back to the profile picked on the Kit check, or the first one.
 function View:Reset()
     local selected = self.state:SelectedProfile()
     self.chosen = selected ~= nil and selected.id ~= addon.Profiles.CUSTOM_ID and selected.id or nil
     self.renaming, self.adding = nil, false
-    self.revealed = nil
     if self.page ~= nil then
         self.renameBox:ClearFocus()
         self.newBox:ClearFocus()
+        self:CloseProfileMenu()
+        if self.listsMenu ~= nil then
+            self.listsMenu:Close()
+        end
+        self:CloseMenu()
         self:Problem("")
         self:Refresh()
     end
-end
-
--- A profile row: its name, "On the Kit check" when it's picked there, and
--- a pencil and a bin (not on Custom).
-function View:ProfileRow(index)
-    local row = self.profileRows[index]
-    if row ~= nil then
-        return row
-    end
-    row = self:CreateFrame("Button", self.profileScroll.content)
-    row:SetHeight(MissionProfiles.PROFILE_ROW)
-    row.fill = Theme.Fill(row, "selected")
-    row.name = Theme.Text(row, "", "semibold", 12, "text")
-    row.name:SetPoint("LEFT", row, "LEFT", 10, 0)
-    row.name:SetPoint("RIGHT", row, "RIGHT", -56, 0)
-    row.name:SetJustifyH("LEFT")
-    row.name:SetWordWrap(false)
-    row.picked = Theme.Texture(row, "ARTWORK", Theme.TEXTURES.check, "soft")
-    row.picked:SetSize(10, 10)
-    row.delete = iconButton(self, row, Theme.TEXTURES.trash, "Delete profile")
-    row.delete:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-    row.delete:SetScript("OnClick", function()
-        if row.profileId ~= nil then
-            self:Delete(row.profileId)
-        end
-    end)
-    row.rename = iconButton(self, row, Theme.TEXTURES.pencil, "Rename")
-    row.rename:SetPoint("RIGHT", row.delete, "LEFT", -2, 0)
-    row.rename:SetScript("OnClick", function()
-        if row.profileId ~= nil then
-            self:StartRename(row.profileId)
-        end
-    end)
-    row:SetScript("OnClick", function()
-        if row.profileId ~= nil then
-            self:Choose(row.profileId)
-        end
-    end)
-    self.profileRows[index] = row
-    return row
-end
-
--- A list row: a checkbox, the name and its item count.
-function View:ListRow(index)
-    local row = self.listRows[index]
-    if row ~= nil then
-        return row
-    end
-    row = self:CreateFrame("Button", self.list)
-    row:SetHeight(MissionProfiles.LIST_ROW)
-    row.hover = Theme.Fill(row, "selected")
-    row.hover:Hide()
-    row:SetScript("OnEnter", function()
-        row.hover:Show()
-    end)
-    row:SetScript("OnLeave", function()
-        row.hover:Hide()
-    end)
-    local box = self:CreateFrame("Frame", row)
-    box:SetSize(16, 16)
-    box:SetPoint("LEFT", row, "LEFT", 8, 0)
-    box.fill = Theme.Fill(box, "input")
-    box.edges = Theme.Border(box, "highlight")
-    box.check = Theme.Texture(box, "ARTWORK", Theme.TEXTURES.check, "background")
-    box.check:SetSize(12, 12)
-    box.check:SetPoint("CENTER", box, "CENTER", 0, 0)
-    row.box = box
-    row.name = Theme.Text(row, "", "regular", 12, "text")
-    row.name:SetPoint("LEFT", row, "LEFT", 34, 0)
-    row.items = Theme.Text(row, "", "regular", 11, "label")
-    row.items:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-    row:SetScript("OnClick", function()
-        if row.listId ~= nil and self.chosen ~= nil then
-            self.state:SetChecked(self.chosen, row.listId, not row.checked)
-        end
-    end)
-    self.listRows[index] = row
-    return row
-end
-
--- A category heading with a checkbox: every list under it (its
--- subcategories' too) on or off in the chosen profile. Mixed turns them
--- all on.
-function View:Heading(index)
-    local heading = self.headings[index]
-    if heading == nil then
-        heading = self:CreateFrame("Button", self.list)
-        heading:SetHeight(MissionProfiles.HEADING)
-        heading.box = Theme.Checkbox(self:CreateFrame("Frame", heading))
-        heading.box:SetPoint("LEFT", heading, "LEFT", 8, 0)
-        heading.label = Theme.Text(heading, "", "semibold", 11, "label")
-        heading.label:SetPoint("LEFT", heading, "LEFT", 34, 0)
-        heading:SetScript("OnClick", function()
-            if heading.categoryId ~= nil and self.chosen ~= nil then
-                self.state:SetGroupChecked(self.chosen, heading.categoryId, heading.state ~= "on")
-            end
-        end)
-        self.headings[index] = heading
-    end
-    return heading
-end
-
-local function drawCheckbox(row, on)
-    row.checked = on
-    row.box.fill:SetVertexColor(Theme.Color(on and "soft" or "input"))
-    if on then
-        row.box.check:Show()
-    else
-        row.box.check:Hide()
-    end
-    -- Unchecked lists are grayed out.
-    row.name:SetTextColor(Theme.Color(on and "text" or "faint"))
-    row.items:SetTextColor(Theme.Color(on and "label" or "faint"))
 end
 
 -- The profiles listed here: every one but Custom.
@@ -340,7 +355,7 @@ function View:Profiles()
     return profiles
 end
 
--- The chosen profile; when it's gone, the one picked on the Kit check, else
+-- The viewed profile; when it's gone, the one picked on the Kit check, else
 -- the first. Nil when there are none.
 function View:ChosenProfile()
     local profiles = self:Profiles()
@@ -358,162 +373,196 @@ function View:ChosenProfile()
     return fallback
 end
 
+-- The lists the viewed profile ticks, as the model wants them: Universal
+-- and this character's list first, then every ticked library list.
+function View:ProfileLists(chosen)
+    local lists = {}
+    if chosen == nil then
+        return lists
+    end
+    table.insert(lists, { id = addon.Ignores.UNIVERSAL, name = "Universal",
+        entries = self.state:UniversalList().entries, fixed = true })
+    local name = self.characterName()
+    table.insert(lists, { id = addon.Ignores.CHARACTER,
+        name = (name ~= nil and name ~= "") and (name .. "'s list") or "Character list",
+        entries = self.state:BaseList().entries, fixed = true })
+    local groups = self.state:Groups()
+    local groupIndex
+    for groupIndex = 1, #groups do
+        local index
+        for index = 1, #groups[groupIndex].lists do
+            local entry = groups[groupIndex].lists[index]
+            if self.state:IsChecked(chosen.id, entry.id) then
+                table.insert(lists, { id = entry.id, name = entry.list.name, entries = entry.list.items })
+            end
+        end
+    end
+    return lists
+end
+
 function View:Refresh()
     if self.page == nil then
         return
     end
     local chosen = self:ChosenProfile()
-    self:RefreshProfiles()
-    self:RefreshPlan(chosen)
+    self:RefreshHeader(chosen)
+    self:RefreshBody(chosen)
+    if self.listsMenu ~= nil then
+        self.listsMenu:Refresh()
+    end
+    if self.profileCatcher ~= nil and self.profileCatcher:IsShown() then
+        self:FillProfileMenu()
+    end
 end
 
-function View:RefreshProfiles()
-    local profiles = self:Profiles()
-    local content = self.profileScroll.content
-    local focusTop
-    local y = 0
-    local index
-    for index = 1, #profiles do
-        local profile = profiles[index]
-        local row = self:ProfileRow(index)
-        row.profileId = profile.id
-        row.name:SetText(profile.name)
-        if profile.id == self.chosen then
-            row.fill:Show()
-        else
-            row.fill:Hide()
-        end
-        if profile.selected then
-            row.picked:ClearAllPoints()
-            row.picked:SetPoint("RIGHT", row, "RIGHT", -60, 0)
-            row.picked:Show()
-        else
-            row.picked:Hide()
-        end
-        row.rename:Show()
-        row.delete:Show()
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
-        row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
-        row:Show()
-        if self.renaming == profile.id or (self.renaming == nil and profile.id == self.chosen) then
-            focusTop = y
-        end
-        if self.renaming == profile.id then
-            row.name:Hide()
-            self.renameBox:ClearAllPoints()
-            self.renameBox:SetPoint("LEFT", row, "LEFT", 2, 0)
-            self.renameBox:SetPoint("RIGHT", row, "RIGHT", -2, 0)
-            self.renameBox:Show()
-        else
-            row.name:Show()
-        end
-        y = y + MissionProfiles.PROFILE_ROW + 2
-    end
-    for index = #profiles + 1, #self.profileRows do
-        self.profileRows[index].profileId = nil
-        self.profileRows[index]:Hide()
-    end
-    if self.renaming ~= nil and self.state:Character() ~= nil
-        and addon.Profiles.Get(self.state:Character(), self.renaming) == nil
-    then
-        self.renaming = nil
-        self.renameBox:Hide()
-    end
-    if self.renaming == nil then
-        self.renameBox:Hide()
-    end
-    y = y + 8
+function View:RefreshHeader(chosen)
+    self.picker.label:SetText(chosen ~= nil and chosen.name or "No profile yet")
+    local editing = self.adding or self.renaming ~= nil
     if self.adding then
-        focusTop = y
-        self.newButton:Hide()
-        self.newBox:ClearAllPoints()
-        self.newBox:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
-        self.newBox:SetPoint("RIGHT", content, "RIGHT", 0, 0)
         self.newBox:Show()
+        self.renameBox:Hide()
+        self.picker:Hide()
         local text = self.newBox:GetText()
         if text == nil or text == "" then
             self.newBox.placeholder:Show()
         else
             self.newBox.placeholder:Hide()
         end
-    else
+    elseif self.renaming ~= nil and chosen ~= nil and chosen.id == self.renaming then
+        self.renameBox:Show()
         self.newBox:Hide()
-        self.newButton:ClearAllPoints()
-        self.newButton:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
-        self.newButton:SetPoint("RIGHT", content, "RIGHT", 0, 0)
-        self.newButton:Show()
+        self.picker:Hide()
+    else
+        self.renaming = nil
+        editing = false
+        self.newBox:Hide()
+        self.renameBox:Hide()
+        self.picker:Show()
     end
-    y = y + 30
-    -- Past PROFILE_MAX_HEIGHT the column scrolls, keeping the chosen row or
-    -- the box being typed in in view.
-    local view = Theme.FitScroll(self.profileScroll, y, MissionProfiles.PROFILE_MAX_HEIGHT)
-    -- Only when the focus moves (another profile chosen, editing starts, the
-    -- page opens): an unrelated refresh, such as a bag update, keeps the
-    -- scroll where the player left it.
-    local focus = tostring(self.adding and "new" or self.renaming and ("rename:" .. self.renaming)
-        or ("chosen:" .. tostring(self.chosen)))
-    if focusTop ~= nil and focus ~= self.revealed then
-        Theme.ScrollIntoView(self.profileScroll, focusTop, focusTop + MissionProfiles.PROFILE_ROW)
+    if chosen ~= nil and not editing then
+        self.listsChip:Show()
+        self.rename:Show()
+        self.delete:Show()
+    else
+        self.listsChip:Hide()
+        self.rename:Hide()
+        self.delete:Hide()
     end
-    self.revealed = focus
-    self.problem:ClearAllPoints()
-    self.problem:SetPoint("TOPLEFT", self.profiles, "TOPLEFT", 0, -view - 6)
+    local count = 0
+    if chosen ~= nil then
+        local groups = self.state:Groups()
+        local groupIndex
+        for groupIndex = 1, #groups do
+            local index
+            for index = 1, #groups[groupIndex].lists do
+                if self.state:IsChecked(chosen.id, groups[groupIndex].lists[index].id) then
+                    count = count + 1
+                end
+            end
+        end
+    end
+    local badge = self.listsChip.badge
+    badge.count:SetText(tostring(count))
+    if count > 0 then
+        badge.fill:SetVertexColor(Theme.Color("badgeGold"))
+        badge.count:SetTextColor(Theme.Color("badgeText"))
+    else
+        badge.fill:SetVertexColor(Theme.Color("raised"))
+        badge.count:SetTextColor(Theme.Color("label"))
+    end
 end
 
-function View:RefreshPlan(chosen)
-    self.planTitle:SetText(chosen ~= nil and string.upper("Lists in " .. chosen.name) or "")
-    local groups = self.state:Groups()
-    local y, rowIndex, headingIndex = 0, 1, 1
-    local groupIndex
-    if chosen == nil then
-        groups = {}
+-- A dim line in the list's empty space.
+function View:TextLine(pool, index, text, color, size)
+    local line = pool[index]
+    if line == nil then
+        line = Theme.Text(self.list, "", "regular", size or 11, color or "label")
+        pool[index] = line
     end
-    for groupIndex = 1, #groups do
-        local group = groups[groupIndex]
-        if y > 0 and (group.depth or 0) == 0 then
-            y = y + MissionProfiles.GROUP_GAP
+    line:SetText(text)
+    return line
+end
+
+function View:RefreshBody(chosen)
+    local list = self.list
+    local sections = addon.ProfileEditorModel.Build(self:ProfileLists(chosen))
+    local y, rowIndex, groupIndex, emptyIndex = 0, 1, 1, 1
+    local sectionIndex
+    for sectionIndex = 1, #sections do
+        local section = sections[sectionIndex]
+        local heading = self.sectionHeadings[sectionIndex]
+        if heading == nil then
+            heading = {
+                title = Theme.Text(list, "", "semibold", 12, "label"),
+                hint = Theme.Text(list, MissionProfiles.HINTS[section.mode], "regular", 11, "label"),
+            }
+            heading.hint:SetPoint("LEFT", heading.title, "RIGHT", 8, 0)
+            self.sectionHeadings[sectionIndex] = heading
         end
-        local heading = self:Heading(headingIndex)
-        heading.categoryId = group.id
-        heading.state = chosen ~= nil and self.state:GroupState(chosen.id, group.id) or "off"
-        heading.label:SetText(string.upper(group.name))
-        Theme.DrawCheckbox(heading.box, heading.state)
-        heading:ClearAllPoints()
-        -- A subcategory's heading sits a step in, under its category's.
-        heading:SetPoint("TOPLEFT", self.list, "TOPLEFT", 12 * (group.depth or 0), -y)
-        heading:SetPoint("RIGHT", self.list, "RIGHT", 0, 0)
-        heading:Show()
-        headingIndex = headingIndex + 1
-        y = y + MissionProfiles.HEADING
-        local index
-        for index = 1, #group.lists do
-            local entry = group.lists[index]
-            local row = self:ListRow(rowIndex)
-            row.listId = entry.id
-            row.name:SetText(entry.list.name)
-            local count = #entry.list.items
-            row.items:SetText(count .. (count == 1 and " item" or " items"))
-            drawCheckbox(row, chosen ~= nil and self.state:IsChecked(chosen.id, entry.id))
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", self.list, "TOPLEFT", 0, -y)
-            row:SetPoint("RIGHT", self.list, "RIGHT", 0, 0)
-            row:Show()
-            y = y + MissionProfiles.LIST_ROW
-            rowIndex = rowIndex + 1
+        if chosen == nil then
+            heading.title:Hide()
+            heading.hint:Hide()
+        else
+            if y > 0 then
+                y = y + MissionProfiles.SECTION_GAP
+            end
+            heading.title:SetText(string.upper(section.title) .. " · " .. section.count)
+            heading.title:ClearAllPoints()
+            heading.title:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+            heading.title:Show()
+            heading.hint:Show()
+            y = y + MissionProfiles.SECTION_HEADING
+            local index
+            for index = 1, #section.groups do
+                local group = section.groups[index]
+                local label = self.groupHeadings[groupIndex]
+                if label == nil then
+                    label = Theme.Text(list, "", "semibold", 12, "text")
+                    self.groupHeadings[groupIndex] = label
+                end
+                label:SetText(group.name)
+                label:ClearAllPoints()
+                label:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+                label:Show()
+                label.listId, label.mode = group.id, section.mode
+                groupIndex = groupIndex + 1
+                y = y + MissionProfiles.GROUP_HEADING
+                if #group.entries == 0 then
+                    local empty = self:TextLine(self.groupEmpties, emptyIndex, MissionProfiles.NOTHING, "faint")
+                    empty:ClearAllPoints()
+                    empty:SetPoint("TOPLEFT", list, "TOPLEFT", 8, -y)
+                    empty:Show()
+                    emptyIndex = emptyIndex + 1
+                    y = y + MissionProfiles.EMPTY_GROUP
+                end
+                local entryIndex
+                for entryIndex = 1, #group.entries do
+                    local row = self:Row(rowIndex)
+                    self:FillRow(row, group.id, group.entries[entryIndex])
+                    row:ClearAllPoints()
+                    row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+                    row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
+                    row:Show()
+                    y = y + MissionProfiles.ROW_HEIGHT + MissionProfiles.ROW_GAP
+                    rowIndex = rowIndex + 1
+                end
+            end
         end
     end
     local index
-    for index = rowIndex, #self.listRows do
-        self.listRows[index].listId = nil
-        self.listRows[index]:Hide()
+    for index = rowIndex, #self.rows do
+        self.rows[index].itemID, self.rows[index].listId = nil, nil
+        self.rows[index]:Hide()
     end
-    for index = headingIndex, #self.headings do
-        self.headings[index].categoryId = nil
-        self.headings[index]:Hide()
+    for index = groupIndex, #self.groupHeadings do
+        self.groupHeadings[index].listId = nil
+        self.groupHeadings[index]:Hide()
     end
-    if rowIndex == 1 then
-        self.empty:SetText(chosen == nil and MissionProfiles.NO_PROFILES or MissionProfiles.EMPTY)
+    for index = emptyIndex, #self.groupEmpties do
+        self.groupEmpties[index]:Hide()
+    end
+    if chosen == nil then
+        self.empty:SetText(MissionProfiles.NO_PROFILES)
         self.empty:Show()
     else
         self.empty:Hide()
@@ -524,10 +573,555 @@ function View:RefreshPlan(chosen)
     Theme.ClampScroll(self.scroll, y, tonumber(height) or 0)
 end
 
--- Shows profile `id`'s lists on the right (doesn't pick it on the Kit
--- check).
+-- The editor (EditableList) for the list a row belongs to.
+function View:EditorFor(listId)
+    return self.state:EditorFor(listId)
+end
+
+function View:Entries(listId)
+    local editor = self:EditorFor(listId)
+    return editor ~= nil and editor.entries or {}
+end
+
+-- Saves what's in a count box, or puts the saved count back.
+function View:CommitCount(row)
+    local editor = row.listId ~= nil and self:EditorFor(row.listId) or nil
+    if row.itemID == nil or editor == nil or ListEditing.Find(editor.entries, row.itemID) == nil then
+        return
+    end
+    if not editor:SetCount(row.itemID, row.countBox:GetText()) then
+        local index = ListEditing.Find(editor.entries, row.itemID)
+        row.countBox:SetText(tostring(editor.entries[index].count))
+    end
+end
+
+function View:StepCount(row, delta)
+    local editor = row.listId ~= nil and self:EditorFor(row.listId) or nil
+    local index = editor ~= nil and row.itemID ~= nil and ListEditing.Find(editor.entries, row.itemID) or nil
+    if index == nil then
+        return
+    end
+    local entry = editor.entries[index]
+    local current = ListEditing.ParseCount(row.countBox:GetText()) or entry.count
+    local count = ListEditing.StepCount(current, delta, entry.mode)
+    row.countBox:SetText(tostring(count))
+    if count ~= entry.count then
+        editor:SetCount(row.itemID, count)
+    end
+end
+
+function View:SetMode(row, mode)
+    local editor = row.listId ~= nil and self:EditorFor(row.listId) or nil
+    if editor ~= nil and row.itemID ~= nil then
+        editor:SetMode(row.itemID, mode)
+    end
+end
+
+function View:Remove(row)
+    local editor = row.listId ~= nil and self:EditorFor(row.listId) or nil
+    if editor ~= nil and row.itemID ~= nil then
+        editor:Remove(row.itemID)
+    end
+end
+
+-- One item row: icon, name, a dim tag for its routes, the count box, the
+-- Carry/Limit switch and the bin; right-click for more.
+function View:Row(index)
+    local row = self.rows[index]
+    if row ~= nil then
+        return row
+    end
+    row = self:CreateFrame("Frame", self.list)
+    row:SetHeight(MissionProfiles.ROW_HEIGHT)
+    Theme.Fill(row, "surface")
+    row:EnableMouse(true)
+    row:SetScript("OnMouseUp", function(_, mouseButton)
+        if mouseButton == "RightButton" then
+            self:OpenRowMenu(row)
+        end
+    end)
+    row.edges = Theme.Border(row, "divider")
+
+    local iconHolder = self:CreateFrame("Button", row)
+    iconHolder:SetSize(30, 30)
+    iconHolder:SetPoint("LEFT", row, "LEFT", 8, 0)
+    row.icon = iconHolder:CreateTexture(nil, "ARTWORK")
+    row.icon:SetAllPoints(iconHolder)
+    iconHolder:SetScript("OnEnter", function()
+        addon.ItemTooltip.Show(self.environment, iconHolder, row.itemID)
+    end)
+    iconHolder:SetScript("OnLeave", function()
+        addon.ItemTooltip.Hide(self.environment)
+    end)
+    iconHolder:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    iconHolder:SetScript("OnClick", function(_, mouseButton)
+        if mouseButton == "RightButton" then
+            self:OpenRowMenu(row)
+        end
+    end)
+
+    row.name = Theme.Text(row, "", "semibold", 12, "text")
+    row.name:SetPoint("LEFT", iconHolder, "RIGHT", 10, 0)
+    row.name:SetJustifyH("LEFT")
+    row.name:SetWordWrap(false)
+    row.routes = Theme.Text(row, "", "regular", 11, "label")
+    row.routes:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
+    row.routes:SetJustifyH("LEFT")
+    row.routes:SetWordWrap(false)
+    row.routes:Hide()
+
+    local tag = self:CreateFrame("Frame", row)
+    tag:SetHeight(18)
+    tag:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
+    Theme.Fill(tag, "raised")
+    Theme.Border(tag, "border")
+    tag.label = Theme.Text(tag, "", "semibold", 10, "soft")
+    tag.label:SetPoint("CENTER", tag, "CENTER", 0, 0)
+    tag:Hide()
+    row.tag = tag
+
+    row.removeButton = self:CreateFrame("Button", row)
+    row.removeButton:SetSize(28, 28)
+    row.removeButton:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+    local trash = Theme.Texture(row.removeButton, "ARTWORK", Theme.TEXTURES.trash, "label")
+    trash:SetSize(14, 14)
+    trash:SetPoint("CENTER", row.removeButton, "CENTER", 0, 0)
+    row.removeButton:SetScript("OnEnter", function()
+        trash:SetVertexColor(Theme.Color("text"))
+    end)
+    row.removeButton:SetScript("OnLeave", function()
+        trash:SetVertexColor(Theme.Color("label"))
+    end)
+    row.removeButton:SetScript("OnClick", function()
+        self:Remove(row)
+    end)
+
+    local modeButton = self:CreateFrame("Button", row)
+    modeButton:SetSize(28, 28)
+    modeButton:SetPoint("RIGHT", row.removeButton, "LEFT", -2, 0)
+    modeButton.icon = Theme.Texture(modeButton, "ARTWORK", Theme.TEXTURES.limit, "label")
+    modeButton.icon:SetSize(14, 14)
+    modeButton.icon:SetPoint("CENTER", modeButton, "CENTER", 0, 0)
+    modeButton:SetScript("OnEnter", function()
+        modeButton.icon:SetVertexColor(Theme.Color("text"))
+        local tooltip = self.environment.GameTooltip
+        if type(tooltip) == "table" and modeButton.tooltip ~= nil then
+            pcall(tooltip.SetOwner, tooltip, modeButton, "ANCHOR_TOP")
+            pcall(tooltip.SetText, tooltip, modeButton.tooltip)
+            pcall(tooltip.Show, tooltip)
+        end
+    end)
+    modeButton:SetScript("OnLeave", function()
+        modeButton.icon:SetVertexColor(Theme.Color("label"))
+        addon.ItemTooltip.Hide(self.environment)
+    end)
+    modeButton:SetScript("OnClick", function()
+        self:SetMode(row, row.mode == "limit" and "carry" or "limit")
+    end)
+    row.modeButton = modeButton
+
+    local countBox = self:CreateFrame("EditBox", row)
+    countBox:SetSize(52, 28)
+    countBox:SetPoint("RIGHT", modeButton, "LEFT", -12, 0)
+    countBox:SetAutoFocus(false)
+    countBox:SetNumeric(true)
+    countBox:SetMaxLetters(4)
+    countBox:SetJustifyH("CENTER")
+    Theme.Font(countBox, "regular", 12, "text")
+    Theme.Fill(countBox, "input")
+    Theme.Border(countBox, "inputEdge")
+    countBox:SetScript("OnEnterPressed", function()
+        countBox:ClearFocus()
+    end)
+    countBox:EnableMouseWheel(true)
+    countBox:SetScript("OnMouseWheel", function(_, delta)
+        self:StepCount(row, delta)
+    end)
+    countBox:SetScript("OnEditFocusLost", function()
+        self:CommitCount(row)
+    end)
+    countBox:SetScript("OnEscapePressed", function()
+        local entries = self:Entries(row.listId)
+        local at = ListEditing.Find(entries, row.itemID)
+        if at ~= nil then
+            countBox:SetText(tostring(entries[at].count))
+        end
+        countBox:ClearFocus()
+    end)
+    row.countBox = countBox
+    row.plus = Theme.Text(row, "+", "semibold", 13, "soft")
+    row.plus:SetPoint("LEFT", countBox, "RIGHT", 3, 0)
+    row.plus:Hide()
+
+    self.rows[index] = row
+    return row
+end
+
+function View:FillRow(row, listId, entry)
+    local itemName, icon = "", nil
+    if self.itemInfo ~= nil then
+        itemName, icon = self.itemInfo:Get(entry.itemID)
+    end
+    row.listId, row.itemID, row.mode = listId, entry.itemID, entry.mode == "limit" and "limit" or "carry"
+    row.icon:SetTexture(icon)
+    if row.mode == "limit" then
+        row.modeButton.icon:SetTexture(Theme.TEXTURES.carry)
+        row.modeButton.tooltip = "Move to Carry"
+    else
+        row.modeButton.icon:SetTexture(Theme.TEXTURES.limit)
+        row.modeButton.tooltip = "Move to Limit (Never)"
+    end
+    row.name:SetText(itemName)
+    local routeTag, forgotten = addon.RowRoutes.Tag(self.state:Routes(entry.itemID))
+    local routeWidth = 0
+    row.tag:ClearAllPoints()
+    if routeTag ~= nil then
+        row.routes:SetText(routeTag)
+        row.routes:SetTextColor(Theme.Color(forgotten and "faint" or "label"))
+        row.routes:Show()
+        local measured = row.routes:GetStringWidth()
+        measured = math.min(type(measured) == "number" and measured or 0, addon.BaseEditor.NAME_WIDTH - 120)
+        row.routes:SetWidth(measured + 2)
+        routeWidth = measured + 8
+        row.tag:SetPoint("LEFT", row.routes, "RIGHT", 8, 0)
+    else
+        row.routes:SetText("")
+        row.routes:Hide()
+        row.tag:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
+    end
+    local nameLimit = math.max(120, addon.BaseEditor.NAME_WIDTH - routeWidth)
+    local width = row.name:GetStringWidth()
+    row.name:SetWidth(math.min(type(width) == "number" and width + 2 or nameLimit, nameLimit))
+    if not row.countBox:HasFocus() then
+        row.countBox:SetText(tostring(entry.count))
+    end
+    row.allowExtras = row.mode ~= "limit" and entry.allowExtras == true
+    if row.allowExtras then
+        row.plus:Show()
+    else
+        row.plus:Hide()
+    end
+    if row.mode == "limit" and entry.count == 0 then
+        row.tag.label:SetText("Never")
+        row.tag:SetWidth(46)
+        row.tag:Show()
+    elseif row.allowExtras then
+        row.tag.label:SetText("extras ok")
+        row.tag:SetWidth(62)
+        row.tag:Show()
+    else
+        row.tag.label:SetText("")
+        row.tag:Hide()
+    end
+end
+
+-- The right-click menu: the row's actions, as in the My lists editor.
+function View:RowActions(row)
+    local itemID, listId = row.itemID, row.listId
+    local actions = {}
+    if row.mode ~= "limit" then
+        local allow = not row.allowExtras
+        table.insert(actions, { "Allow extras", function()
+            local editor = self:EditorFor(listId)
+            if editor ~= nil then
+                editor:SetAllowExtras(itemID, allow)
+            end
+        end, row.allowExtras })
+    end
+    if row.mode == "limit" then
+        table.insert(actions, { "Move to Carry", function()
+            self:SetMode(row, "carry")
+        end })
+    else
+        table.insert(actions, { "Move to Limit", function()
+            self:SetMode(row, "limit")
+        end })
+    end
+    if row.mode ~= "limit" then
+        table.insert(actions, { addon.RowRoutes.SOURCE_MENU .. " ›", nil, submenu = function()
+            local _, _, characters = self.state:RouteCharacters()
+            return addon.RouteMenus.Source(self.state:SourceChoice(itemID), characters,
+                function(kind, key, name)
+                    self.state:SetSource(itemID, kind, key, name)
+                end)
+        end })
+    end
+    table.insert(actions, { addon.RowRoutes.DISPOSITION_MENU .. " ›", nil, submenu = function()
+        local _, _, characters = self.state:RouteCharacters()
+        return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters, function(kind, key, name)
+            self.state:SetAction(itemID, kind, key, name)
+        end)
+    end })
+    table.insert(actions, { "Remove", function()
+        self:Remove({ listId = listId, itemID = itemID })
+    end })
+    return actions
+end
+
+function View:OpenRowMenu(row)
+    if row.itemID == nil then
+        return
+    end
+    self:ShowMenu(self:RowActions(row), row)
+end
+
+function View:BuildMenu()
+    local environment = self.environment
+    local catcher = self:CreateFrame("Button", environment.UIParent)
+    catcher:SetAllPoints(environment.UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:CloseMenu()
+    end)
+    catcher:Hide()
+    local menu = self:CreateFrame("Frame", catcher)
+    menu:SetSize(addon.BaseEditor.MENU_WIDTH, 1)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:EnableMouse(true)
+    menu:EnableKeyboard(true)
+    menu:SetScript("OnKeyDown", function(_, key)
+        if key == "ESCAPE" then
+            self:CloseMenu()
+        end
+    end)
+    Theme.Fill(menu, "menu")
+    Theme.Border(menu, "border")
+    menu.items = {}
+    self.menu, self.menuCatcher = menu, catcher
+end
+
+function View:MenuItem(index)
+    local menu = self.menu
+    local item = menu.items[index]
+    if item == nil then
+        item = self:CreateFrame("Button", menu)
+        item:SetHeight(26)
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (index - 1) * 26)
+        item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
+        item.fill = Theme.Fill(item, "selected")
+        item.fill:Hide()
+        item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "text")
+        item.check:SetSize(12, 12)
+        item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
+        item.label = Theme.Text(item, "", "regular", 12, "text")
+        item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
+        item:SetScript("OnEnter", function()
+            item.fill:Show()
+        end)
+        item:SetScript("OnLeave", function()
+            item.fill:Hide()
+        end)
+        item:SetScript("OnClick", function()
+            if item.submenu ~= nil then
+                self:ShowMenu(item.submenu(), nil, true)
+                return
+            end
+            local action = item.action
+            self:CloseMenu()
+            if action ~= nil then
+                action()
+            end
+        end)
+        menu.items[index] = item
+    end
+    return item
+end
+
+-- Opens the menu with `actions` by the cursor, or by `anchor`. An action
+-- with a `submenu` (function -> actions) opens those in its place.
+function View:ShowMenu(actions, anchor, inPlace)
+    if self.menu == nil then
+        self:BuildMenu()
+    end
+    local index
+    for index = 1, #actions do
+        local item = self:MenuItem(index)
+        item.label:SetText(actions[index][1])
+        item.action = actions[index][2]
+        item.submenu = actions[index].submenu
+        item.checked = actions[index][3] == true
+        if item.checked then
+            item.check:Show()
+        else
+            item.check:Hide()
+        end
+        item:Show()
+    end
+    for index = #actions + 1, #self.menu.items do
+        self.menu.items[index].action = nil
+        self.menu.items[index].submenu = nil
+        self.menu.items[index]:Hide()
+    end
+    self.menu:SetHeight(#actions * 26 + 8)
+    local menu = self.menu
+    if inPlace then
+        menu:Show()
+        return
+    end
+    menu:ClearAllPoints()
+    local getCursor = self.environment.GetCursorPosition
+    local scale = type(self.environment.UIParent.GetEffectiveScale) == "function"
+        and self.environment.UIParent:GetEffectiveScale() or 1
+    local x, y
+    if type(getCursor) == "function" then
+        x, y = getCursor()
+    end
+    if type(x) == "number" and type(y) == "number" and scale and scale > 0 then
+        menu:SetPoint("TOPLEFT", self.environment.UIParent, "BOTTOMLEFT", x / scale, y / scale)
+    else
+        menu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, 0)
+    end
+    self.menuCatcher:Show()
+    menu:Show()
+end
+
+function View:CloseMenu()
+    if self.menuCatcher ~= nil then
+        self.menuCatcher:Hide()
+    end
+end
+
+-- The profile dropdown: this character's profiles but Custom, then
+-- "New profile…".
+function View:BuildProfileMenu()
+    local environment = self.environment
+    local catcher = self:CreateFrame("Button", environment.UIParent)
+    catcher:SetAllPoints(environment.UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    catcher:SetScript("OnClick", function()
+        self:CloseProfileMenu()
+    end)
+    catcher:Hide()
+    local menu = self:CreateFrame("Frame", catcher)
+    menu:SetWidth(MissionProfiles.MENU_WIDTH)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:EnableMouse(true)
+    menu:EnableKeyboard(true)
+    menu:SetScript("OnKeyDown", function(_, key)
+        if key == "ESCAPE" then
+            self:CloseProfileMenu()
+        end
+    end)
+    Theme.Fill(menu, "menu")
+    Theme.Border(menu, "iconEdge")
+    menu.scroll = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, menu, MissionProfiles.MENU_WIDTH - 12, MissionProfiles.MENU_ROW)
+    menu.scroll:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -6)
+    menu.scroll:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
+    menu.newProfile = self:MenuRow(menu.scroll.content)
+    menu.newProfile.label:SetText("New profile…")
+    menu.newProfile.plus = Theme.Texture(menu.newProfile, "ARTWORK", Theme.TEXTURES.plus, "soft")
+    menu.newProfile.plus:SetSize(14, 14)
+    menu.newProfile.plus:SetPoint("LEFT", menu.newProfile, "LEFT", 8, 0)
+    menu.newProfile.label:ClearAllPoints()
+    menu.newProfile.label:SetPoint("LEFT", menu.newProfile.plus, "RIGHT", 10, 0)
+    menu.newProfile.check:Hide()
+    menu.newProfile:SetScript("OnClick", function()
+        self:CloseProfileMenu()
+        self:StartNew()
+    end)
+    self.profileMenu, self.profileCatcher = menu, catcher
+end
+
+function View:MenuRow(parent)
+    local item = self:CreateFrame("Button", parent)
+    item:SetHeight(MissionProfiles.MENU_ROW)
+    item.fill = Theme.Fill(item, "selected")
+    item.fill:Hide()
+    item:SetScript("OnEnter", function()
+        item.fill:Show()
+    end)
+    item:SetScript("OnLeave", function()
+        item.fill:Hide()
+    end)
+    item.label = Theme.Text(item, "", "regular", 12, "text")
+    item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
+    item.label:SetPoint("RIGHT", item, "RIGHT", -28, 0)
+    item.label:SetJustifyH("LEFT")
+    item.label:SetWordWrap(false)
+    item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "soft")
+    item.check:SetSize(12, 12)
+    item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
+    return item
+end
+
+function View:FillProfileMenu()
+    local menu = self.profileMenu
+    local profiles = self:Profiles()
+    local content = menu.scroll.content
+    local y = 0
+    local index
+    for index = 1, #profiles do
+        local item = menu.scroll.items and menu.scroll.items[index]
+        menu.scroll.items = menu.scroll.items or {}
+        if item == nil then
+            item = self:MenuRow(content)
+            item:SetScript("OnClick", function()
+                if item.profileId ~= nil then
+                    self:CloseProfileMenu()
+                    self:Choose(item.profileId)
+                end
+            end)
+            menu.scroll.items[index] = item
+            self.menuItems[index] = item
+        end
+        item.profileId = profiles[index].id
+        item.label:SetText(profiles[index].name)
+        if profiles[index].id == self.chosen then
+            item.check:Show()
+        else
+            item.check:Hide()
+        end
+        item:ClearAllPoints()
+        item:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        item:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+        item:Show()
+        y = y + MissionProfiles.MENU_ROW
+    end
+    local items = menu.scroll.items or {}
+    for index = #profiles + 1, #items do
+        items[index].profileId = nil
+        items[index]:Hide()
+    end
+    menu.newProfile:ClearAllPoints()
+    menu.newProfile:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+    menu.newProfile:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+    y = y + MissionProfiles.MENU_ROW
+    local view = Theme.FitScroll(menu.scroll, y, MissionProfiles.MENU_MAX_ROWS * MissionProfiles.MENU_ROW)
+    menu:SetHeight(view + 12)
+end
+
+function View:ToggleProfileMenu()
+    if self.profileCatcher ~= nil and self.profileCatcher:IsShown() then
+        self:CloseProfileMenu()
+        return
+    end
+    if self.listsMenu ~= nil then
+        self.listsMenu:Close()
+    end
+    if self.profileMenu == nil then
+        self:BuildProfileMenu()
+    end
+    self:FillProfileMenu()
+    self.profileMenu:ClearAllPoints()
+    self.profileMenu:SetPoint("TOPLEFT", self.picker, "BOTTOMLEFT", 0, -4)
+    self.profileCatcher:Show()
+end
+
+function View:CloseProfileMenu()
+    if self.profileCatcher ~= nil then
+        self.profileCatcher:Hide()
+    end
+end
+
+-- Views profile `id` (doesn't pick it on the Kit check).
 function View:Choose(id)
     self.chosen = id
+    self.renaming, self.adding = nil, false
+    self:Problem("")
     self:Refresh()
 end
 
@@ -546,8 +1140,8 @@ function View:StartNew()
     self.newBox:SetFocus()
 end
 
--- Enter in the new box: makes the profile and shows it, ready to check
--- lists.
+-- Enter in the new box: makes a blank profile, views it, and opens the
+-- Lists dropdown to tick its lists.
 function View:SubmitNew()
     local id, reason = self.state:CreateProfile(self.newBox:GetText() or "")
     if id == nil then
@@ -556,6 +1150,7 @@ function View:SubmitNew()
     end
     self.chosen = id
     self:CancelNew()
+    self:OpenListsMenu()
     return id
 end
 
@@ -577,6 +1172,7 @@ function View:StartRename(id)
     end
     self.adding = false
     self.renaming = id
+    self.chosen = id
     self.renameBox:SetText(profile.name)
     self:Problem("")
     self:Refresh()

@@ -11,6 +11,7 @@ local addon = test.newAddon(
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
     "Core/DropResolution.lua",
+    "Core/ProfileEditorModel.lua",
     "Core/EditableList.lua",
     "Core/CarrySummary.lua",
     "Core/Library.lua",
@@ -140,7 +141,10 @@ local function newWorld(base)
         onNewList = openNewList, onAddExisting = function()
             window:ShowPage("library")
         end })
-    world.profiles = addon.MissionProfiles.Create({ environment = environment, state = state })
+    world.profiles = addon.MissionProfiles.Create({ environment = environment, state = state, itemInfo = itemInfo,
+        onNewList = openNewList, characterName = function()
+            return "Aria"
+        end })
     world.browser = addon.LibraryBrowser.Create({ environment = environment, state = state, itemInfo = itemInfo,
         onCopied = function(id)
             window:EditList(id)
@@ -582,57 +586,91 @@ local function openProfiles(world)
     world.window:ShowPage("profiles")
 end
 
-local function profileRow(world, name)
+-- Opens the profile picker's dropdown and returns the entry named `name`.
+local function pickerEntry(world, name)
+    if world.profiles.profileCatcher == nil or not world.profiles.profileCatcher:IsShown() then
+        click(world.profiles.picker)
+    end
+    if name == "New profile…" then
+        return world.profiles.profileMenu.newProfile
+    end
     local index
-    for index = 1, #world.profiles.profileRows do
-        local row = world.profiles.profileRows[index]
-        if row:IsVisible() and row.name.text == name then
-            return row
+    for index = 1, #world.profiles.menuItems do
+        local item = world.profiles.menuItems[index]
+        if item:IsVisible() and item.label.text == name then
+            return item
         end
     end
-    error("no profile row " .. name)
+    error("no profile entry " .. name)
 end
 
-local function planRow(world, name)
+-- Opens the editor's Lists dropdown and returns its entry named `name`.
+local function profileListEntry(world, name)
+    if not world.profiles.listsMenu or not world.profiles.listsMenu:IsShown() then
+        click(world.profiles.listsChip)
+    end
+    local menu = world.profiles.listsMenu.menu
     local index
-    for index = 1, #world.profiles.listRows do
-        local row = world.profiles.listRows[index]
-        if row:IsVisible() and row.name.text == name then
-            return row
+    for index = 1, #menu.items do
+        if menu.items[index]:IsVisible() and menu.items[index].label.text == name then
+            return menu.items[index]
         end
     end
-    error("no list row " .. name)
+    error("no list entry " .. name)
 end
 
-test.test("Mission profiles lists the profiles but Custom, and checks the chosen one's lists, unchecked grayed", function()
+-- The editor's item rows (shown), as "list|item" in screen order.
+local function editorRows(world)
+    local found = {}
+    local index
+    for index = 1, #world.profiles.rows do
+        local row = world.profiles.rows[index]
+        if row:IsVisible() and row.itemID ~= nil then
+            table.insert(found, { row = row, name = row.name.text, listId = row.listId, mode = row.mode })
+        end
+    end
+    return found
+end
+
+local function editorRow(world, name, mode)
+    local rows = editorRows(world)
+    local index
+    for index = 1, #rows do
+        if rows[index].name == name and (mode == nil or rows[index].mode == mode) then
+            return rows[index].row
+        end
+    end
+    error("no editor row " .. name)
+end
+
+test.test("the picker lists this character's profiles but Custom, and picking one views it", function()
     local world = newWorld()
-    local healerId = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
-    local raidId = makeList(world, "Molten Core", "cat3", {})
+    local healerId = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local raidId = makeList(world, "Molten Core", "cat3", { carry(300, 2) })
     local questing = world.state:CreateProfile("Questing")
+    local raid = world.state:CreateProfile("Raid")
     world.state:SetChecked(questing, healerId, true)
+    world.state:SetChecked(raid, raidId, true)
     world.state:SelectProfile(questing)
     openProfiles(world)
 
-    local shown = texts(world)
-    test.assertContains(shown, "Mission profiles")
-    test.assertContains(shown, "LISTS IN QUESTING")
-    test.assertContains(shown, "ROLE")
-    test.assertContains(shown, "RAID")
-    test.assertTrue(profileRow(world, "Questing").delete:IsShown())
+    test.assertEqual("Questing", world.profiles.picker.label.text, "it opens on the profile picked on the Kit check")
+    test.assertContains(texts(world), "Major Healing Potion")
+    test.assertEqual(nil, string.find(texts(world), "Elixir of the Mongoose", 1, true))
     local index
-    for index = 1, #world.profiles.profileRows do
-        local row = world.profiles.profileRows[index]
-        test.assertFalse(row:IsVisible() and row.name.text == "Custom", "Custom isn't a profile here")
+    pickerEntry(world, "Raid")
+    for index = 1, #world.profiles.menuItems do
+        local item = world.profiles.menuItems[index]
+        test.assertFalse(item:IsVisible() and item.label.text == "Custom", "Custom isn't a profile here")
     end
-    local healer, raid = planRow(world, "Healer"), planRow(world, "Molten Core")
-    test.assertTrue(healer.box.check:IsShown())
-    test.assertFalse(raid.box.check:IsShown())
-    test.assertEqual(addon.Theme.COLORS.text[1], healer.name.color[1])
-    test.assertEqual(addon.Theme.COLORS.faint[1], raid.name.color[1], "unchecked lists are grayed out")
 
-    click(raid)
-    test.assertTrue(world.library:IsActive("aria", raidId), "checking the picked profile's list switches it on")
-    test.assertTrue(raid.box.check:IsShown())
+    click(pickerEntry(world, "Raid"))
+
+    test.assertFalse(world.profiles.profileCatcher:IsShown(), "picking closes the dropdown")
+    test.assertEqual("Raid", world.profiles.picker.label.text)
+    test.assertContains(texts(world), "Elixir of the Mongoose")
+    test.assertEqual(nil, string.find(texts(world), "Major Healing Potion", 1, true))
+    test.assertEqual(questing, world.state:SelectedProfile().id, "viewing doesn't pick it on the Kit check")
 end)
 
 test.test("with only Custom, Mission profiles asks for a first profile", function()
@@ -642,36 +680,16 @@ test.test("with only Custom, Mission profiles asks for a first profile", functio
 
     test.assertEqual(nil, world.profiles.chosen)
     test.assertContains(texts(world), "No profiles yet.")
-    test.assertEqual(nil, string.find(texts(world), "LISTS IN CUSTOM", 1, true))
-    test.assertTrue(world.profiles.newButton:IsShown())
+    test.assertFalse(world.profiles.listsChip:IsShown())
+    test.assertTrue(pickerEntry(world, "New profile…"):IsShown())
 end)
 
-test.test("the planner's heading checkboxes switch a category's lists in the chosen profile", function()
+test.test("New profile starts blank and opens the Lists dropdown once it is named", function()
     local world = newWorld()
-    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
-    local mining = makeList(world, "Mining", "cat4", {})
-    local forge = makeList(world, "Forge Work", smithing, {})
-    local crafting = world.state:CreateProfile("Crafting")
-    openProfiles(world)
-    click(profileRow(world, "Crafting"))
-
-    click(heading(world.profiles.headings, "BLACKSMITHING"))
-    test.assertTrue(world.state:IsChecked(crafting, forge))
-    test.assertFalse(world.state:IsChecked(crafting, mining), "a subcategory covers only its own")
-    test.assertTrue(heading(world.profiles.headings, "PROFESSIONS").box.mixed:IsShown())
-
-    click(heading(world.profiles.headings, "PROFESSIONS"))
-    test.assertTrue(world.state:IsChecked(crafting, mining), "mixed: all on")
-    test.assertTrue(heading(world.profiles.headings, "PROFESSIONS").box.check:IsShown())
-    test.assertFalse(world.state:IsChecked("custom", mining), "only the chosen profile changes")
-end)
-
-test.test("New profile makes one, ready to check lists; it starts with nothing checked", function()
-    local world = newWorld()
-    local healer = makeList(world, "Healer", "cat1", {}, true)
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
     openProfiles(world)
 
-    click(world.profiles.newButton)
+    click(pickerEntry(world, "New profile…"))
     local box = world.profiles.newBox
     test.assertTrue(box:IsShown())
     test.assertTrue(box.placeholder:IsShown())
@@ -684,34 +702,44 @@ test.test("New profile makes one, ready to check lists; it starts with nothing c
     box:SetText("Custom")
     box.scripts.OnEnterPressed(box)
     test.assertContains(texts(world), "There's already a profile called that.")
+    test.assertTrue(box:IsShown(), "still naming it")
     box:SetText("Healing Dungeon")
     box.scripts.OnEnterPressed(box)
 
     test.assertFalse(box:IsShown())
-    test.assertContains(texts(world), "LISTS IN HEALING DUNGEON")
-    test.assertFalse(planRow(world, "Healer").box.check:IsShown())
+    test.assertEqual("Healing Dungeon", world.profiles.picker.label.text)
+    test.assertTrue(world.profiles.listsMenu:IsShown(), "the Lists dropdown opens by itself")
     local id = world.profiles.chosen
-    click(planRow(world, "Healer"))
+    test.assertFalse(world.state:IsChecked(id, healer), "it starts blank")
+    test.assertEqual(nil, string.find(texts(world), "Major Healing Potion", 1, true))
+
+    click(profileListEntry(world, "Healer"))
     test.assertTrue(world.state:IsChecked(id, healer))
+    test.assertTrue(world.profiles.listsMenu:IsShown(), "ticking keeps it open")
+    test.assertTrue(profileListEntry(world, "Healer").box.check:IsShown())
+    test.assertEqual("1", world.profiles.listsChip.badge.count.text)
+    test.assertContains(texts(world, world.profiles.page), "Major Healing Potion")
     test.assertEqual("custom", world.database.characters.aria.selectedProfile,
         "setting a profile up doesn't pick it")
+    click(profileListEntry(world, "Healer"))
+    test.assertFalse(world.state:IsChecked(id, healer), "unticking takes the list out again")
 end)
 
-test.test("the pencil renames a profile and the bin deletes it after asking", function()
+test.test("the pencil renames the viewed profile and the bin deletes it after asking", function()
     local world = newWorld()
     local questing = world.state:CreateProfile("Questing")
     world.state:SelectProfile(questing)
     openProfiles(world)
 
-    click(profileRow(world, "Questing").rename)
+    click(world.profiles.rename)
     local box = world.profiles.renameBox
     test.assertTrue(box:IsShown())
     box:SetText("Leveling")
     box.scripts.OnEnterPressed(box)
-    test.assertEqual("Leveling", profileRow(world, "Leveling").name.text)
+    test.assertEqual("Leveling", world.profiles.picker.label.text)
     test.assertEqual("Leveling", world.kitCheck.profilePicker.label.text)
 
-    click(profileRow(world, "Leveling").delete)
+    click(world.profiles.delete)
     test.assertTrue(world.profiles.confirm:IsShown())
     test.assertContains(texts(world, world.profiles.confirm), "Delete Leveling?")
     test.assertContains(texts(world, world.profiles.confirm), "The Kit check goes back to Custom.")
@@ -720,6 +748,97 @@ test.test("the pencil renames a profile and the bin deletes it after asking", fu
     test.assertEqual(1, #world.database.characters.aria.profiles)
     test.assertEqual("Custom", world.kitCheck.profilePicker.label.text)
     test.assertContains(texts(world), "No profiles yet.")
+end)
+
+test.test("the editor has On Hand and Leave Behind, a heading per ticked list, Universal and the character first", function()
+    local world = newWorld({ carry(100, 1) })
+    table.insert(world.database.universalList, carry(300, 4))
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5), { itemID = 400, mode = "limit", count = 3,
+        allowExtras = false, anyRank = false } })
+    makeList(world, "Unused", "cat3", { carry(500, 1) })
+    local raid = makeList(world, "Molten Core", "cat3", {})
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SetChecked(trip, raid, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+
+    local shown = texts(world, world.profiles.page)
+    test.assertContains(shown, "ON HAND · 3")
+    test.assertContains(shown, "LEAVE BEHIND · 1")
+    test.assertEqual(nil, string.find(shown, "Unused", 1, true), "an unticked list isn't shown")
+    local rows = editorRows(world)
+    local order = {}
+    local index
+    for index = 1, #rows do
+        order[index] = rows[index].name .. ":" .. rows[index].mode
+    end
+    test.assertEqual("Elixir of the Mongoose:carry,Morning Glory Dew:carry,Major Healing Potion:carry,Thing 400:limit",
+        table.concat(order, ","), "Universal, then the character's list, then the lists; Carry before Limit")
+    -- Every list has a heading in both sections, even when it has nothing of that kind.
+    local heads = {}
+    for index = 1, #world.profiles.groupHeadings do
+        if world.profiles.groupHeadings[index]:IsVisible() then
+            table.insert(heads, world.profiles.groupHeadings[index].text)
+        end
+    end
+    test.assertEqual(8, #heads, "four lists under each of the two sections")
+    test.assertContains(shown, "Nothing here yet.")
+end)
+
+test.test("editing a row in the profile editor changes the list itself", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+    local items = world.database.lists[healer].items
+
+    local row = editorRow(world, "Major Healing Potion", "carry")
+    row.countBox:SetFocus()
+    row.countBox:SetText("9")
+    row.countBox.scripts.OnEditFocusLost(row.countBox)
+    test.assertEqual(9, items[1].count)
+
+    click(row.modeButton)
+    test.assertEqual("limit", items[1].mode, "Carry becomes Limit")
+    test.assertEqual("limit", editorRow(world, "Major Healing Potion").mode)
+    click(editorRow(world, "Major Healing Potion").modeButton)
+    test.assertEqual("carry", items[1].mode)
+
+    editorRow(world, "Major Healing Potion").scripts.OnMouseUp(editorRow(world, "Major Healing Potion"), "RightButton")
+    local menu = world.profiles.menu
+    local labels = {}
+    local index
+    for index = 1, #menu.items do
+        if menu.items[index]:IsVisible() then
+            labels[#labels + 1] = menu.items[index].label.text
+        end
+    end
+    test.assertEqual("Allow extras,Move to Limit,Set Source Location ›,Set Disposition ›,Remove", table.concat(labels, ","))
+    click(menu.items[1])
+    test.assertTrue(items[1].allowExtras)
+
+    click(editorRow(world, "Major Healing Potion").removeButton)
+    test.assertEqual(0, #items, "removing takes it out of the list for everyone")
+    test.assertEqual(nil, string.find(texts(world, world.profiles.page), "Major Healing Potion", 1, true))
+end)
+
+test.test("the editor edits Universal and the character's own list too", function()
+    local world = newWorld({ carry(100, 1) })
+    table.insert(world.database.universalList, carry(300, 4))
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+
+    local row = editorRow(world, "Elixir of the Mongoose")
+    row.countBox:SetFocus()
+    row.countBox:SetText("7")
+    row.countBox.scripts.OnEditFocusLost(row.countBox)
+    test.assertEqual(7, world.database.universalList[1].count)
+    click(editorRow(world, "Morning Glory Dew").removeButton)
+    test.assertEqual(0, #world.database.characters.aria.characterList)
 end)
 
 test.test("stopping using a list takes it out of every profile", function()
@@ -2411,14 +2530,13 @@ test.test("long lists scroll inside bounded heights, keeping Custom last and the
         and pickedAt + KitCheck.MENU_ROW <= menu.scroll.offset + menu.scroll.viewHeight, "Trip 25 in view")
     world.kitCheck:CloseProfileMenu()
 
-    -- The Mission profiles column, and the New profile box in view.
+    -- The Mission profiles picker's dropdown.
     world.window:ShowPage("profiles")
-    local column = world.profiles.profileScroll
-    test.assertEqual(MissionProfiles.PROFILE_MAX_HEIGHT, column.viewHeight)
-    test.assertTrue(column.contentHeight > column.viewHeight)
-    world.profiles:StartNew()
-    test.assertEqual(column.contentHeight - column.viewHeight, column.offset, "scrolled to the box being typed in")
-    world.profiles:CancelNew()
+    click(world.profiles.picker)
+    local column = world.profiles.profileMenu.scroll
+    test.assertEqual(MissionProfiles.MENU_MAX_ROWS * MissionProfiles.MENU_ROW, column.viewHeight)
+    test.assertEqual(31 * MissionProfiles.MENU_ROW, column.contentHeight, "30 profiles and New profile")
+    world.profiles:CloseProfileMenu()
 
     -- The New list category menu.
     for index = 1, 20 do
@@ -2447,26 +2565,6 @@ test.test("an open Ignoring block scrolls past its cap; only the viewport counts
     test.assertEqual(KitCheck.IGNORED_MAX * KitCheck.IGNORED_ROW, scroll.viewHeight)
     test.assertEqual(20 * KitCheck.IGNORED_ROW, scroll.contentHeight)
     test.assertEqual(KitCheck.IGNORED_LINE + KitCheck.IGNORED_MAX * KitCheck.IGNORED_ROW + 4, world.kitCheck.ignoredHeight)
-end)
-
-test.test("an unrelated refresh keeps the profile column's scroll; choosing a profile reveals it (#79)", function()
-    local world = newWorld()
-    local ids = {}
-    local index
-    for index = 1, 30 do
-        ids[index] = world.state:CreateProfile(string.format("Trip %02d", index))
-    end
-    world.window:Show()
-    world.window:ShowPage("profiles")
-    world.profiles:Choose(ids[1])
-    local column = world.profiles.profileScroll
-    column.offset = 200
-    world.state:SetCounts({ [100] = 1 })
-    test.assertEqual(200, column.offset, "a bag update doesn't jump back to the chosen profile")
-    world.profiles:Choose(ids[30])
-    local top = 29 * (addon.MissionProfiles.PROFILE_ROW + 2)
-    test.assertTrue(column.offset <= top and top + addon.MissionProfiles.PROFILE_ROW <= column.offset + column.viewHeight,
-        "Trip 30 scrolled into view")
 end)
 
 -- Craft (self) on the Kit check (#111): Morning Glory Dew (100) is cooked

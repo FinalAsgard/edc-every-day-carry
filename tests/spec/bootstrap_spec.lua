@@ -19,6 +19,7 @@ local MANIFEST_FILES = {
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
     "Core/DropResolution.lua",
+    "Core/ProfileEditorModel.lua",
     "Core/EditableList.lua",
     "Core/CarrySummary.lua",
     "Core/Library.lua",
