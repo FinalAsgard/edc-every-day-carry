@@ -796,8 +796,10 @@ test.test("the editor has On Hand and Leave Behind, a heading per ticked list, U
     openProfiles(world)
 
     local shown = texts(world, world.profiles.page)
-    test.assertContains(shown, "ON HAND · 3")
-    test.assertContains(shown, "LEAVE BEHIND · 1")
+    test.assertContains(shown, "ON HAND")
+    test.assertContains(shown, "3 items")
+    test.assertContains(shown, "LEAVE BEHIND")
+    test.assertContains(shown, "1 item")
     test.assertEqual(nil, string.find(shown, "Unused", 1, true), "an unticked list isn't shown")
     local rows = editorRows(world)
     local order = {}
@@ -854,11 +856,16 @@ test.test("the profile editor's section headings are colored, count items, and c
     openProfiles(world)
 
     local shown = texts(world, world.profiles.page)
-    test.assertContains(shown, "ON HAND · 2 items")
-    test.assertContains(shown, "LEAVE BEHIND · 1 item")
+    test.assertContains(shown, "ON HAND")
+    test.assertContains(shown, "2 items")
+    test.assertContains(shown, "LEAVE BEHIND")
+    test.assertContains(shown, "1 item")
     local heads = world.profiles.sectionHeadings
-    test.assertContains(heads[1].info.lines[1], "the Carry entries of its lists")
-    test.assertContains(heads[2].info.lines[1], "the Limit entries")
+    test.assertEqual("On Hand: items this profile has you carry.", heads[1].info.lines[1])
+    test.assertEqual("Leave Behind: items this profile limits, so extras are left behind.", heads[2].info.lines[1])
+    test.assertTrue(heads[1].hint == nil)
+    test.assertFalse(shown:find("bring exactly", 1, true) ~= nil)
+    test.assertFalse(shown:find("carry at most", 1, true) ~= nil)
     test.assertTrue(heads[1].info:IsShown())
     test.assertEqual("Interface\\FriendsFrame\\InformationIcon", heads[1].info.texture.texture)
 end)

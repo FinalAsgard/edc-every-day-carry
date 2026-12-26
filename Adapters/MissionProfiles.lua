@@ -5,7 +5,7 @@ local _, addon = ...
 -- a pencil renames it and a bin deletes it, and the Lists dropdown (the same
 -- one the Kit check shows for Custom) ticks the lists it uses. Below, two
 -- sections: On Hand (the Carry entries of every ticked list) and Leave
--- Behind (the Limit entries), each grouped under a heading per list, with
+-- Behind, each grouped under a heading per list, with
 -- the My lists editor's row controls. The always-on Universal list and this
 -- character's own list come first. Custom isn't here: it's the Kit check's
 -- own pick-lists-by-hand choice.
@@ -41,12 +41,8 @@ local MissionProfiles = {
     -- Section heading colors (Theme names) and what each section means.
     SECTION_COLORS = { onHand = "gold", leaveBehind = "short" },
     SECTION_INFO = {
-        onHand = "On Hand: items this profile has you carry (the Carry entries of its lists).",
-        leaveBehind = "Leave Behind: items this profile limits, so extras are left behind (the Limit entries).",
-    },
-    HINTS = {
-        carry = "bring exactly this many",
-        limit = "carry at most this many",
+        onHand = "On Hand: items this profile has you carry.",
+        leaveBehind = "Leave Behind: items this profile limits, so extras are left behind.",
     },
     PROBLEMS = {
         ["empty name"] = "Give the profile a name.",
@@ -555,32 +551,32 @@ function View:RefreshBody(chosen)
         if heading == nil then
             heading = {
                 title = Theme.Text(list, "", "semibold", 12, "label"),
-                hint = Theme.Text(list, MissionProfiles.HINTS[section.mode], "regular", 11, "label"),
+                count = Theme.Text(list, "", "regular", 11, "faint"),
             }
             heading.info = addon.KitCheck.IconButton(self, list, addon.KitCheck.INFO_ICON)
             heading.info:ClearAllPoints()
-            heading.info:SetPoint("LEFT", heading.title, "RIGHT", 6, 0)
+            heading.count:SetPoint("LEFT", heading.title, "RIGHT", 6, 0)
+            heading.info:SetPoint("LEFT", heading.count, "RIGHT", 6, 0)
             heading.info.lines = { MissionProfiles.SECTION_INFO[section.key] }
             heading.info:Show()
-            heading.hint:SetPoint("LEFT", heading.info, "RIGHT", 8, 0)
             self.sectionHeadings[sectionIndex] = heading
         end
         if chosen == nil then
             heading.title:Hide()
             heading.info:Hide()
-            heading.hint:Hide()
+            heading.count:Hide()
         else
             if y > 0 then
                 y = y + MissionProfiles.SECTION_GAP
             end
-            heading.title:SetText(string.upper(section.title) .. " · " .. section.count
-                .. (section.count == 1 and " item" or " items"))
+            heading.title:SetText(string.upper(section.title))
+            heading.count:SetText(section.count .. (section.count == 1 and " item" or " items"))
             heading.title:SetTextColor(Theme.Color(MissionProfiles.SECTION_COLORS[section.key] or "label"))
             heading.info:Show()
             heading.title:ClearAllPoints()
             heading.title:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
             heading.title:Show()
-            heading.hint:Show()
+            heading.count:Show()
             y = y + MissionProfiles.SECTION_HEADING
             local index
             for index = 1, #section.groups do
