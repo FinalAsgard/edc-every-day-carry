@@ -415,3 +415,56 @@ test.test("Supply lists storage shortfalls under For my bank, sourced like any n
     test.assertEqual("For my bank", groups[1].label)
     test.assertEqual(6, groups[1].rows[1].count)
 end)
+
+-- A world where Aria carries 5 of 9300 with extras allowed and keeps 20 in
+-- the bank, with `bags` of it carried.
+local function storedCarryWorld(bags)
+    local database, aria = sharedWorld()
+    local list = database.lists[next(database.lists)]
+    table.insert(list.items, { itemID = 9300, mode = "carry", count = 5, allowExtras = true, anyRank = false })
+    aria:SetCounts({ [2589] = 4, [159] = 1, [9300] = bags })
+    aria:AddStorage(9300)
+    aria:SetStorageKeep(9300, 20)
+    aria:SetAction(9300, "vendor")
+    return database, aria
+end
+
+local function stashOf(jobs, itemID)
+    for _, job in ipairs(jobs.leaveBehind) do
+        if job.itemID == itemID and job.action == "bank" then
+            return job.extra
+        end
+    end
+    return 0
+end
+
+test.test("a stored item with extras allowed stashes what it carries above its minimum, up to keep", function()
+    local database, aria = storedCarryWorld(25)
+    database.characters.aria.bank = { seenAt = 1, counts = {} }
+    test.assertEqual(20, stashOf(aria:Jobs(), 9300), "25 carried - 5 minimum, all 20 the bank wants")
+    test.assertEqual(0, #aria:StorageNeeds(), "what is on its way to the bank covers the keep amount")
+    for _, job in ipairs(aria:Jobs().leaveBehind) do
+        test.assertFalse(job.itemID == 9300 and job.action == "vendor", "allowed extras are not sold")
+    end
+end)
+
+test.test("a stored item under its Limit stashes its bag stock up to keep", function()
+    local database, aria = sharedWorld()
+    local list = database.lists[next(database.lists)]
+    list.items[1].count = 10
+    aria:SetCounts({ [2589] = 6, [159] = 1 })
+    aria:AddStorage(2589)
+    aria:SetStorageKeep(2589, 20)
+    database.characters.aria.bank = { seenAt = 1, counts = { [2589] = 16 } }
+    test.assertEqual(4, stashOf(aria:Jobs(), 2589), "a Limit has no minimum: 4 of the 6 top up the bank")
+    test.assertEqual(0, #aria:StorageNeeds())
+end)
+
+test.test("bank overage of a stored item with extras allowed is not taken out to sit in the bags", function()
+    local database, aria = storedCarryWorld(5)
+    database.characters.aria.bank = { seenAt = 1, counts = { [9300] = 30 } }
+    test.assertEqual(0, #aria:Summary().overage, "nothing would send it on once in the bags")
+    for _, job in ipairs(aria:Jobs().stillNeed) do
+        test.assertFalse(job.itemID == 9300, "no Take")
+    end
+end)

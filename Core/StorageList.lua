@@ -98,49 +98,80 @@ function StorageList.Wanted(keep, bank)
     return math.max(0, keep - bank)
 end
 
--- Splits a summary's Leave behind rows so the bags' surplus tops up the
--- bank first. storage: { [itemID] = keep }; bankCount(itemID) -> the bank as
--- last seen, or nil when never seen. Each row's extra drops by what the
--- bank still wants (rows left with none go); what moved is returned as
--- `storing`: { { itemID, extra, name, ... } } with the row's other fields.
--- Stored items on no carry list (options.tracked(itemID) false) have no
--- maximum: their bag stock (options.have(itemID), options.nameOf) tops up
+-- Splits a summary's Leave behind rows so the bags' stock tops up the bank
+-- first. storage: { [itemID] = keep }; bankCount(itemID) -> the bank as last
+-- seen, or nil when never seen. What moved is returned as `storing`:
+-- { { itemID, extra, name, ... } } (with the Leave behind row's other fields
+-- when it has one). Each Leave behind row's extra drops by what was stashed
+-- (rows left with none go).
+-- options (optional):
+--   tracked(itemID)  whether a carry list holds the item
+--   have(itemID)     the bag stock (not worn)
+--   spare(itemID)    a tracked item's bag stock above its carry minimum:
+--                    all of it may top up the bank, so a stored item with
+--                    extras allowed, or under its Limit, still reaches it.
+--                    Without it, only the Leave behind surplus does.
+--   nameOf(itemID)
+-- Stored items on no carry list have no maximum: their bag stock tops up
 -- the bank, and anything above that is Leave behind with the item's
 -- disposition. Mutates and returns the summary.
 function StorageList.Split(summary, storage, bankCount, options)
     local leave, storing = {}, {}
+    local rows = {}
     local index
     for index = 1, #summary.leaveBehind do
-        local item = summary.leaveBehind[index]
-        local held = math.min(item.extra, StorageList.Wanted(storage[item.itemID], bankCount(item.itemID)))
+        rows[summary.leaveBehind[index].itemID] = summary.leaveBehind[index]
+    end
+    local tracked, untracked = {}, {}
+    local itemID
+    for itemID in pairs(storage) do
+        if options == nil or options.tracked(itemID) then
+            table.insert(tracked, itemID)
+        else
+            table.insert(untracked, itemID)
+        end
+    end
+    table.sort(tracked)
+    table.sort(untracked)
+    local function nameOf(id)
+        return options ~= nil and options.nameOf ~= nil and options.nameOf(id) or ""
+    end
+    for index = 1, #tracked do
+        itemID = tracked[index]
+        local row = rows[itemID]
+        local spare
+        if options ~= nil and options.spare ~= nil then
+            spare = options.spare(itemID)
+        else
+            spare = row ~= nil and row.extra or 0
+        end
+        local held = math.min(spare, StorageList.Wanted(storage[itemID], bankCount(itemID)))
         if held > 0 then
             local stored = {}
-            local key, value
-            for key, value in pairs(item) do
-                stored[key] = value
+            if row ~= nil then
+                local key, value
+                for key, value in pairs(row) do
+                    stored[key] = value
+                end
+                row.extra = math.max(0, row.extra - held)
+            else
+                stored.itemID, stored.name = itemID, nameOf(itemID)
             end
             stored.extra = held
             table.insert(storing, stored)
-            item.extra = item.extra - held
         end
-        if item.extra > 0 then
-            table.insert(leave, item)
+    end
+    for index = 1, #summary.leaveBehind do
+        if summary.leaveBehind[index].extra > 0 then
+            table.insert(leave, summary.leaveBehind[index])
         end
     end
     if options ~= nil then
-        local untracked = {}
-        local itemID
-        for itemID in pairs(storage) do
-            if not options.tracked(itemID) then
-                table.insert(untracked, itemID)
-            end
-        end
-        table.sort(untracked)
         for index = 1, #untracked do
             itemID = untracked[index]
             local have = options.have(itemID)
             local held = math.min(have, StorageList.Wanted(storage[itemID], bankCount(itemID)))
-            local name = options.nameOf ~= nil and options.nameOf(itemID) or ""
+            local name = nameOf(itemID)
             if held > 0 then
                 table.insert(storing, { itemID = itemID, have = have, max = 0, extra = held, mode = "limit",
                     source = "Storage list", name = name })
@@ -150,15 +181,15 @@ function StorageList.Split(summary, storage, bankCount, options)
                     source = "Storage list", name = name })
             end
         end
-        local function byName(a, b)
-            if a.name ~= b.name then
-                return a.name < b.name
-            end
-            return a.itemID < b.itemID
-        end
-        table.sort(leave, byName)
-        table.sort(storing, byName)
     end
+    local function byName(a, b)
+        if a.name ~= b.name then
+            return (a.name or "") < (b.name or "")
+        end
+        return a.itemID < b.itemID
+    end
+    table.sort(leave, byName)
+    table.sort(storing, byName)
     summary.leaveBehind = leave
     summary.storing = storing
     summary.allSet = #summary.stillNeed == 0 and #leave == 0 and #storing == 0
@@ -170,7 +201,11 @@ end
 -- summary.stillNeed, as far as the bank holds them). Only for a bank that
 -- has been seen. Returns { { itemID, extra, name } } by name, and the draws
 -- (itemID -> count the Kit takes).
-function StorageList.Overage(summary, storage, bankCount, nameOf)
+-- bagLimits (optional): function(itemID) -> the bag count and the carry
+-- maximum of a tracked item (nil for an item on no carry list). Only what
+-- would be over that maximum once in the bags is taken out, so whatever is
+-- taken goes on by its disposition instead of sitting in the bags.
+function StorageList.Overage(summary, storage, bankCount, nameOf, bagLimits)
     local draws = {}
     local index
     for index = 1, #summary.stillNeed do
@@ -186,6 +221,13 @@ function StorageList.Overage(summary, storage, bankCount, nameOf)
         local bank = bankCount(itemID)
         if bank ~= nil then
             local extra = bank - (draws[itemID] or 0) - keep
+            local have, max
+            if bagLimits ~= nil then
+                have, max = bagLimits(itemID)
+            end
+            if max ~= nil then
+                extra = math.min(extra, math.max(0, (have or 0) + extra - max))
+            end
             if extra > 0 then
                 table.insert(overage, { itemID = itemID, extra = extra,
                     name = nameOf ~= nil and nameOf(itemID) or "" })

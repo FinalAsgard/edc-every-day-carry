@@ -234,7 +234,16 @@ function State:Summary()
     local function bankCount(itemID)
         return self:BankCount(itemID)
     end
-    local overage, draws = addon.StorageList.Overage(summary, self:Storage(), bankCount, self.nameOf)
+    local function bagStock(itemID)
+        return math.max(0, (self.counts[itemID] or 0) - ((self.worn or {})[itemID] or 0))
+    end
+    local overage, draws = addon.StorageList.Overage(summary, self:Storage(), bankCount, self.nameOf,
+        function(itemID)
+            if applied[itemID] == nil then
+                return nil
+            end
+            return self.counts[itemID] or 0, applied[itemID].max
+        end)
     -- A Bank disposition leaves the overage where it is (its stacks still
     -- show red): only a disposition that sends it elsewhere takes it out.
     local sent = {}
@@ -250,8 +259,12 @@ function State:Summary()
         tracked = function(itemID)
             return applied[itemID] ~= nil
         end,
-        have = function(itemID)
-            return math.max(0, (self.counts[itemID] or 0) - ((self.worn or {})[itemID] or 0))
+        have = bagStock,
+        -- A stored item's bag stock above its carry minimum may all go to
+        -- the bank, extras allowed or not.
+        spare = function(itemID)
+            local above = (self.counts[itemID] or 0) - (applied[itemID].min or 0)
+            return math.max(0, math.min(bagStock(itemID), above))
         end,
         nameOf = self.nameOf,
     })

@@ -163,3 +163,42 @@ test.test("storage needs: keep less the bank as last seen and the bag surplus on
     test.assertEqual(10, needs[1].need, "20 - 6 banked - 4 stashing")
     test.assertEqual(0, #StorageList.Needs(summary, { [100] = 20 }, function() end))
 end)
+
+test.test("split: a tracked item's bag stock above its minimum tops up the bank, even with no surplus", function()
+    local summary = StorageList.Split({ leaveBehind = {}, stillNeed = {}, allSet = true }, { [100] = 20 }, function()
+        return 0
+    end, {
+        tracked = function()
+            return true
+        end,
+        have = function()
+            return 25
+        end,
+        spare = function()
+            return 20
+        end,
+        nameOf = function()
+            return "Silk"
+        end,
+    })
+    test.assertEqual(20, summary.storing[1].extra)
+    test.assertEqual(0, #summary.leaveBehind)
+    test.assertEqual(0, #StorageList.Needs(summary, { [100] = 20 }, function()
+        return 0
+    end))
+end)
+
+test.test("overage: only what would be over the carry maximum once in the bags is taken out", function()
+    local summary = { stillNeed = {} }
+    local function overage(have, max)
+        return StorageList.Overage(summary, { [100] = 20 }, function()
+            return 30
+        end, nil, function()
+            return have, max
+        end)
+    end
+    test.assertEqual(0, #overage(5, math.huge), "extras allowed: nothing would send it on")
+    test.assertEqual(4, overage(4, 10)[1].extra, "4 carried + 10 taken is 4 over a Limit of 10")
+    test.assertEqual(10, overage(12, 10)[1].extra, "already over: all of it")
+    test.assertEqual(10, overage(nil, nil)[1].extra, "on no carry list: all of it")
+end)
