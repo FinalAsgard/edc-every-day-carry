@@ -348,6 +348,13 @@ test.test("Supply groups: an item moves from Bank to Mailbox once it is in the b
     test.assertEqual(0, #addon.SupplyGroups.Build({}))
 end)
 
+test.test("Supply groups: bag items promised to a Mail extra stay out of the Mailbox group", function()
+    local rows = build({ alt("druid", "Druid", { carry(1, 6, "from", "me") }, {}, nil, 10 * DAY) },
+        { need = {}, bank = { [1] = 0 }, bags = { [1] = 6 } })
+    test.assertEqual("Mail to Druid: 1×2 (Druid)", groupSummary(addon.SupplyGroups.Build(rows, { [1] = 4 })),
+        "4 of the 6 in the bags are already promised to a Mail extra")
+end)
+
 -- The Craft N button on the Supply tab's Craft rows.
 local function supplyWithCrafter(crafter)
     local state = supplyWorld({})

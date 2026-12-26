@@ -892,7 +892,10 @@ function View:RefreshSupply(rows)
     self.supply:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -top)
     self.supply:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
     local content = self.supply.scroll.content
-    local groups = addon.SupplyGroups.Build(rows)
+    -- Bag items promised to Mail extras stay out of the Mailbox groups, as
+    -- they do for the glow and the Attach errand.
+    local reserved = self.state.MailPromised ~= nil and self.state:MailPromised() or nil
+    local groups = addon.SupplyGroups.Build(rows, reserved)
     self.supplyGroups = groups
     local y, rowIndex, headingIndex = 0, 1, 1
     local groupNumber
