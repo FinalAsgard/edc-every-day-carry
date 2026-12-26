@@ -815,7 +815,35 @@ test.test("the keep amount for the bank is held back from what Supply offers", f
     test.assertEqual(2, rowWith(0).reserve)
     test.assertEqual(0, rowWith(0).keep)
     local held = rowWith(6)
-    test.assertEqual(8, held.reserve, "own need 2 + keep 6")
-    test.assertEqual(7, held.spare, "15 in all - 8 held back")
-    test.assertEqual(0, #SupplyPlan.Sends({ held }), "bags 5 are under the 8 held back")
+    test.assertEqual(2, held.reserve, "the bags hold back only the own need; the keep amount stays in the bank")
+    test.assertEqual(7, held.spare, "3 spare in the bags + 4 the bank holds over keep")
+    test.assertEqual(3, SupplyPlan.Sends({ held })[1].items[1].count, "bags 5 less the own need 2")
+end)
+
+test.test("Supply never withdraws the kept bank stock: spare bags supply the alts", function()
+    local alts = { alt("druid", "Druid", { carry(1, 30, "from", "me") }, {}, nil, 10 * DAY) }
+    local function rowFor(bank, bags)
+        return SupplyPlan.Build({
+            currentKey = "me",
+            characters = alts,
+            requirementsFor = requirementsFor,
+            ownNeed = function()
+                return 0
+            end,
+            ownStorage = function()
+                return 20
+            end,
+            ownStock = function()
+                return bank, bags, 0
+            end,
+            now = 10 * DAY,
+        })[1]
+    end
+    local row = rowFor(20, 30)
+    test.assertEqual(30, row.spare)
+    test.assertEqual(0, #SupplyPlan.Withdrawals({ row }), "the kept 20 stay in the bank")
+    test.assertEqual(30, SupplyPlan.Sends({ row })[1].items[1].count, "the bags supply the 30")
+    test.assertEqual(30, SupplyPlan.BagsHeld({ row })[1], "the kept bank stock gives the sends nothing")
+    row = rowFor(25, 10)
+    test.assertEqual(5, SupplyPlan.Withdrawals({ row })[1].count, "only the 5 over keep come out")
 end)

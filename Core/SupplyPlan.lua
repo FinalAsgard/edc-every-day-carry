@@ -8,8 +8,8 @@ local _, addon = ...
 -- From this character. Their need = their shortfall (minimum less their
 -- bags) less their own bank, at least 0. An alt not seen since bag snapshots began counts zero.
 --
--- Spare = this character's bank + bags − their own kit's need for the
--- item (at least 0). Craft = the alts' total need − spare, at least 0,
+-- Spare = this character's bank over its keep amount + bags − their own
+-- kit's need for the item (at least 0). Craft = the alts' total need − spare, at least 0,
 -- and never more than the Craft alts' own part: From alts take from what is
 -- there and add no Craft count.
 local SupplyPlan = {
@@ -31,7 +31,8 @@ addon.SupplyPlan = SupplyPlan
 --   nameOf          function(itemID) -> item name (for sorting and text)
 --   now             the time, for ages
 -- Returns rows by item name: { itemID, name, need, bank, bags, have,
--- ownNeed, reserve (own need less what's worn), spare, craft, kind ("craft",
+-- ownNeed, reserve (own need less what's worn: the bags hold it back), keep
+-- (the bank holds it back), spare, craft, kind ("craft",
 -- "from" or "mixed": which kinds of alt need it), alts = { { key, name, need,
 -- kind, seenAt, stale }, ... } }.
 function SupplyPlan.Build(options)
@@ -88,10 +89,11 @@ function SupplyPlan.Build(options)
         row.ownNeed = options.ownNeed(row.itemID) or 0
         -- What worn gear already covers of your own need stays on; the bags
         -- keep the rest of it.
-        -- The keep amount for the bank is held back too.
+        -- The keep amount is held back in the bank: it never comes out of
+        -- the bank for the alts, and the bags never cover it.
         row.keep = options.ownStorage ~= nil and options.ownStorage(row.itemID) or 0
-        row.reserve = math.max(0, row.ownNeed - worn) + row.keep
-        row.spare = math.max(0, row.have - row.reserve)
+        row.reserve = math.max(0, row.ownNeed - worn)
+        row.spare = math.max(0, row.bags + SupplyPlan.BankUsable(row) - row.reserve)
         local fromPart, craftPart
         row.craft, craftPart, fromPart = SupplyPlan.CraftCount(row)
         row.kind = fromPart == 0 and "craft" or craftPart == 0 and "from" or "mixed"
@@ -106,6 +108,11 @@ function SupplyPlan.Build(options)
         return a.itemID < b.itemID
     end)
     return rows
+end
+
+-- What of a row's bank stock Supply may use: the bank over the keep amount.
+function SupplyPlan.BankUsable(row)
+    return math.max(0, (row.bank or 0) - (row.keep or 0))
 end
 
 -- How many of a row's item to craft for the alts: their need less the
@@ -153,7 +160,7 @@ function SupplyPlan.BagsHeld(rows)
     local index
     for index = 1, #(rows or {}) do
         local row = rows[index]
-        local count = math.max(0, (sent[row.itemID] or 0) - (row.bank or 0))
+        local count = math.max(0, (sent[row.itemID] or 0) - SupplyPlan.BankUsable(row))
         if count > 0 then
             held[row.itemID] = count
         end
@@ -202,7 +209,8 @@ end
 
 -- What the bank's Take adds so the sends have their items in the bags: per
 -- item, what the sends can use (the alts' need, up to this character's
--- spare) less what the bags already free up for them, capped by the bank.
+-- spare) less what the bags already free up for them, capped by the bank
+-- over its keep amount.
 -- Returns { { itemID, count } } for the items that need any.
 function SupplyPlan.Withdrawals(rows)
     local result = {}
@@ -212,7 +220,7 @@ function SupplyPlan.Withdrawals(rows)
         local reserve = row.reserve or row.ownNeed or 0
         local usable = math.min(row.need or 0, row.spare or 0)
         local inBags = math.max(0, (row.bags or 0) - reserve)
-        local count = math.min(math.max(0, usable - inBags), row.bank or 0)
+        local count = math.min(math.max(0, usable - inBags), SupplyPlan.BankUsable(row))
         if count > 0 then
             table.insert(result, { itemID = row.itemID, count = count })
         end
