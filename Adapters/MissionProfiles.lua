@@ -15,7 +15,7 @@ local ListEditing = addon.ListEditing
 
 local MissionProfiles = {
     TITLE = "Mission profiles",
-    HINT = "Edits change the list itself, wherever it is used. Right-click an item for more.",
+    HINT = "Drop an item on a list's heading to add it · right-click an item for more",
     HELP = "A profile is a saved set of your lists for one kind of trip, like Questing or Crafting.\n\n"
         .. "Pick one at the top, tick the lists it uses, and edit what they ask you to carry (On Hand) or leave behind (Leave Behind).\n\n"
         .. "To use one, choose it from the menu at the top of the Kit check.\n\n"
@@ -33,6 +33,8 @@ local MissionProfiles = {
     GROUP_HEADING = 26,
     EMPTY_GROUP = 24,
     LIST_WIDTH = 660,
+    HIGHLIGHT_SECONDS = 2,
+    MESSAGE_SECONDS = 4,
     NO_PROFILES = "No profiles yet. Choose New profile above, then tick the lists it uses.",
     NOTHING = "Nothing here yet.",
     HINTS = {
@@ -134,6 +136,8 @@ function View:Build(parent)
     self.help:SetPoint("LEFT", self.heading, "RIGHT", 6, 0)
     self.hint = Theme.Text(page, MissionProfiles.HINT, "regular", 11, "label")
     self.hint:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 20, 14)
+    self.message = Theme.Text(page, "", "regular", 11, "over")
+    self.message:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -20, 14)
 
     self:BuildPicker(page)
     self:BuildNameBoxes(page)
@@ -279,7 +283,9 @@ function View:EnsureListsMenu()
                     self.state:SetChecked(self.chosen, listId, active)
                 end
             end,
-            onNewList = self.onNewList,
+            onNewList = function()
+                self:NewList()
+            end,
         })
     end
     return self.listsMenu
@@ -307,6 +313,19 @@ function View:ListGroups()
         table.insert(shown, copy)
     end
     return shown
+end
+
+-- "New list…": the New list dialog, and the list it makes is ticked in the
+-- viewed profile (the window stays on this page).
+function View:NewList()
+    local profileId = self.chosen
+    self.onNewList(function(listId)
+        if profileId ~= nil and self.state:Character() ~= nil
+            and addon.Profiles.Get(self.state:Character(), profileId) ~= nil
+        then
+            self.state:SetChecked(profileId, listId, true)
+        end
+    end)
 end
 
 function View:ToggleListsMenu()
@@ -472,6 +491,27 @@ function View:RefreshHeader(chosen)
     end
 end
 
+-- A list's heading in a section: a strip that takes drops from the bags.
+function View:GroupHeading(index)
+    local heading = self.groupHeadings[index]
+    if heading == nil then
+        heading = self:CreateFrame("Button", self.list)
+        heading:SetHeight(MissionProfiles.GROUP_HEADING)
+        heading:RegisterForClicks("LeftButtonUp")
+        heading.text = Theme.Text(heading, "", "semibold", 12, "text")
+        heading.text:SetPoint("LEFT", heading, "LEFT", 0, 0)
+        heading.text:SetJustifyH("LEFT")
+        heading:SetScript("OnClick", function()
+            self:DropOnGroup(heading.listId, heading.sectionKey)
+        end)
+        heading:SetScript("OnReceiveDrag", function()
+            self:DropOnGroup(heading.listId, heading.sectionKey)
+        end)
+        self.groupHeadings[index] = heading
+    end
+    return heading
+end
+
 -- A dim line in the list's empty space.
 function View:TextLine(pool, index, text, color, size)
     local line = pool[index]
@@ -515,16 +555,13 @@ function View:RefreshBody(chosen)
             local index
             for index = 1, #section.groups do
                 local group = section.groups[index]
-                local label = self.groupHeadings[groupIndex]
-                if label == nil then
-                    label = Theme.Text(list, "", "semibold", 12, "text")
-                    self.groupHeadings[groupIndex] = label
-                end
-                label:SetText(group.name)
+                local label = self:GroupHeading(groupIndex)
+                label.text:SetText(group.name)
                 label:ClearAllPoints()
                 label:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+                label:SetPoint("RIGHT", list, "RIGHT", 0, 0)
                 label:Show()
-                label.listId, label.mode = group.id, section.mode
+                label.listId, label.sectionKey = group.id, section.key
                 groupIndex = groupIndex + 1
                 y = y + MissionProfiles.GROUP_HEADING
                 if #group.entries == 0 then
@@ -624,6 +661,94 @@ function View:Remove(row)
     end
 end
 
+-- The item on the cursor (being dragged), or nil.
+function View:CursorItem()
+    local getInfo = self.environment.GetCursorInfo
+    if type(getInfo) ~= "function" then
+        return nil
+    end
+    local ok, kind, itemID = pcall(getInfo)
+    if ok and kind == "item" and type(itemID) == "number" then
+        return itemID
+    end
+    return nil
+end
+
+function View:After(seconds, fn)
+    local timer = self.environment.C_Timer
+    if type(timer) == "table" and type(timer.After) == "function" then
+        timer.After(seconds, fn)
+    end
+end
+
+function View:Message(text)
+    self.messageSerial = (self.messageSerial or 0) + 1
+    local serial = self.messageSerial
+    self.message:SetText(text or "")
+    if text ~= nil and text ~= "" then
+        self:After(MissionProfiles.MESSAGE_SECONDS, function()
+            if self.messageSerial == serial then
+                self.message:SetText("")
+            end
+        end)
+    end
+end
+
+-- Picks out the row of `itemID` on list `listId` for a moment.
+function View:Highlight(listId, itemID)
+    local mark = { listId = listId, itemID = itemID }
+    self.highlighted = mark
+    self:Refresh()
+    self:After(MissionProfiles.HIGHLIGHT_SECONDS, function()
+        if self.highlighted == mark then
+            self.highlighted = nil
+            self:Refresh()
+        end
+    end)
+end
+
+-- The name of a list shown here (for messages).
+function View:ListName(listId)
+    local lists = self:ProfileLists(self:ChosenProfile())
+    local index
+    for index = 1, #lists do
+        if lists[index].id == listId then
+            return lists[index].name
+        end
+    end
+    return "that list"
+end
+
+-- An item dropped from the bags on a list's heading (or a row of it): it's
+-- added to that list, as a Carry entry under On Hand or a Limit entry under
+-- Leave Behind. One already on the list is picked out instead, as in My
+-- lists. Returns whether there was an item to take.
+function View:DropOnGroup(listId, sectionKey)
+    local itemID = self:CursorItem()
+    if itemID == nil then
+        return false
+    end
+    if type(self.environment.ClearCursor) == "function" then
+        pcall(self.environment.ClearCursor)
+    end
+    local editor = listId ~= nil and self:EditorFor(listId) or nil
+    local mode = addon.ProfileEditorModel.DropMode(sectionKey)
+    if editor == nil or mode == nil then
+        return true
+    end
+    local ok, reason = editor:Add(itemID)
+    if ok then
+        if mode == "limit" then
+            editor:SetMode(itemID, "limit")
+        end
+        self:Message("")
+    elseif reason == "duplicate" then
+        self:Message("Already on " .. self:ListName(listId) .. ".")
+        self:Highlight(listId, itemID)
+    end
+    return true
+end
+
 -- One item row: icon, name, a dim tag for its routes, the count box, the
 -- Carry/Limit switch and the bin; right-click for more.
 function View:Row(index)
@@ -638,7 +763,12 @@ function View:Row(index)
     row:SetScript("OnMouseUp", function(_, mouseButton)
         if mouseButton == "RightButton" then
             self:OpenRowMenu(row)
+        else
+            self:DropOnRow(row)
         end
+    end)
+    row:SetScript("OnReceiveDrag", function()
+        self:DropOnRow(row)
     end)
     row.edges = Theme.Border(row, "divider")
 
@@ -657,7 +787,12 @@ function View:Row(index)
     iconHolder:SetScript("OnClick", function(_, mouseButton)
         if mouseButton == "RightButton" then
             self:OpenRowMenu(row)
+        else
+            self:DropOnRow(row)
         end
+    end)
+    iconHolder:SetScript("OnReceiveDrag", function()
+        self:DropOnRow(row)
     end)
 
     row.name = Theme.Text(row, "", "semibold", 12, "text")
@@ -795,6 +930,12 @@ function View:FillRow(row, listId, entry)
     if not row.countBox:HasFocus() then
         row.countBox:SetText(tostring(entry.count))
     end
+    local edge = (self.highlighted ~= nil and self.highlighted.listId == listId
+        and self.highlighted.itemID == entry.itemID) and "highlight" or "divider"
+    local side
+    for side = 1, #row.edges do
+        row.edges[side]:SetVertexColor(Theme.Color(edge))
+    end
     row.allowExtras = row.mode ~= "limit" and entry.allowExtras == true
     if row.allowExtras then
         row.plus:Show()
@@ -856,6 +997,14 @@ function View:RowActions(row)
         self:Remove({ listId = listId, itemID = itemID })
     end })
     return actions
+end
+
+-- Dropped on a row: the same as on its list's heading, in its section.
+function View:DropOnRow(row)
+    if row.listId == nil then
+        return false
+    end
+    return self:DropOnGroup(row.listId, addon.ProfileEditorModel.SectionOf(row.mode))
 end
 
 function View:OpenRowMenu(row)

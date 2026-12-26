@@ -58,3 +58,20 @@ function ProfileEditorModel.Build(lists)
     end
     return sections
 end
+
+-- The entry mode an item dropped under a section becomes: Carry under On
+-- Hand, Limit under Leave Behind. Nil for anything else.
+function ProfileEditorModel.DropMode(sectionKey)
+    local index
+    for index = 1, #ProfileEditorModel.SECTIONS do
+        if ProfileEditorModel.SECTIONS[index].key == sectionKey then
+            return ProfileEditorModel.SECTIONS[index].mode
+        end
+    end
+    return nil
+end
+
+-- The section an entry of `mode` is shown under.
+function ProfileEditorModel.SectionOf(mode)
+    return mode == "limit" and "leaveBehind" or "onHand"
+end

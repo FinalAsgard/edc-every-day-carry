@@ -432,7 +432,10 @@ function Dialog:Problem(text)
 end
 
 -- Opens the dialog, blank, over `anchor` (or the middle of the screen).
-function Dialog:Show(anchor)
+-- `onCreated`, when given, takes the new list's id this once instead of the
+-- dialog's own.
+function Dialog:Show(anchor, onCreated)
+    self.pendingCreated = onCreated
     local frame = self:Build()
     if frame == nil then
         return false
@@ -496,7 +499,9 @@ function Dialog:Submit()
         self:Problem(reason == "empty name" and "Give the list a name." or "The list couldn't be made.")
         return nil
     end
+    local handler = self.pendingCreated or self.onCreated
+    self.pendingCreated = nil
     self:Hide()
-    self.onCreated(id)
+    handler(id)
     return id
 end

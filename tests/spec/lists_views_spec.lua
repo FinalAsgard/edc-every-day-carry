@@ -127,9 +127,9 @@ local function newWorld(base)
             window:EditList(id)
         end,
     })
-    local function openNewList()
+    local function openNewList(onCreated)
         world.newListOpened = world.newListOpened + 1
-        world.dialog:Show(window.frame)
+        world.dialog:Show(window.frame, onCreated)
     end
     world.place = { zone = "Stormwind City", subzone = "Trade District" }
     world.exclusions = addon.Exclusions.Create(database.exclusions)
@@ -779,7 +779,7 @@ test.test("the editor has On Hand and Leave Behind, a heading per ticked list, U
     local heads = {}
     for index = 1, #world.profiles.groupHeadings do
         if world.profiles.groupHeadings[index]:IsVisible() then
-            table.insert(heads, world.profiles.groupHeadings[index].text)
+            table.insert(heads, world.profiles.groupHeadings[index].text.text)
         end
     end
     test.assertEqual(8, #heads, "four lists under each of the two sections")
@@ -839,6 +839,93 @@ test.test("the editor edits Universal and the character's own list too", functio
     test.assertEqual(7, world.database.universalList[1].count)
     click(editorRow(world, "Morning Glory Dew").removeButton)
     test.assertEqual(0, #world.database.characters.aria.characterList)
+end)
+
+-- The list heading strip for `name` in section `sectionKey`.
+local function groupHeading(world, name, sectionKey)
+    local index
+    for index = 1, #world.profiles.groupHeadings do
+        local heading = world.profiles.groupHeadings[index]
+        if heading:IsVisible() and heading.text.text == name and heading.sectionKey == sectionKey then
+            return heading
+        end
+    end
+    error("no heading " .. name)
+end
+
+test.test("dropping a bag item on a list's heading adds a Carry entry under On Hand and a Limit entry under Leave Behind", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", {})
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+    local items = world.database.lists[healer].items
+
+    world.cursor.item = 200
+    groupHeading(world, "Healer", "onHand").scripts.OnReceiveDrag(groupHeading(world, "Healer", "onHand"))
+    test.assertEqual(1, #items)
+    test.assertEqual("carry", items[1].mode)
+    test.assertEqual(nil, world.cursor.item, "the item goes back to the bag")
+    test.assertEqual("carry", editorRow(world, "Major Healing Potion").mode)
+
+    world.cursor.item = 300
+    click(groupHeading(world, "Healer", "leaveBehind"))
+    test.assertEqual(2, #items)
+    test.assertEqual("limit", items[2].mode)
+    test.assertEqual(0, items[2].count, "a Limit entry starts at Never")
+    test.assertEqual("limit", editorRow(world, "Elixir of the Mongoose").mode)
+
+    world.cursor.item = 400
+    local row = editorRow(world, "Major Healing Potion")
+    row.scripts.OnReceiveDrag(row)
+    test.assertEqual(3, #items, "dropping on a row adds to its list, in its section")
+    test.assertEqual("carry", items[3].mode)
+end)
+
+test.test("a dropped item already on the list says so and picks out its row", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+
+    world.cursor.item = 200
+    click(groupHeading(world, "Healer", "leaveBehind"))
+
+    test.assertEqual(1, #world.database.lists[healer].items, "no duplicate row")
+    test.assertEqual("carry", world.database.lists[healer].items[1].mode, "and the entry is untouched")
+    test.assertEqual("Already on Healer.", world.profiles.message.text)
+    local row = editorRow(world, "Major Healing Potion")
+    test.assertEqual(addon.Theme.COLORS.highlight[1], row.edges[1].color[1], "its row is picked out")
+    local index
+    for index = 1, #world.timers do
+        world.timers[index]()
+    end
+    test.assertEqual("", world.profiles.message.text)
+    test.assertEqual(addon.Theme.COLORS.divider[1], editorRow(world, "Major Healing Potion").edges[1].color[1])
+end)
+
+test.test("a list made with New list… in the editor is ticked in the viewed profile, and the window stays", function()
+    local world = newWorld()
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+
+    click(world.profiles.listsChip)
+    click(world.profiles.listsMenu.menu.newList)
+    test.assertEqual(1, world.newListOpened)
+    local box = world.dialog.nameBox
+    box:SetText("Blackwing Lair")
+    box.scripts.OnEnterPressed(box)
+
+    local linked = world.library:Linked("aria")
+    test.assertEqual(1, #linked)
+    test.assertTrue(world.state:IsChecked(trip, linked[1].id), "ticked in the viewed profile")
+    test.assertEqual(nil, world.database.characters.aria.profiles[1].lists[linked[1].id], "not in Custom")
+    test.assertEqual("profiles", world.window.model.page, "still on Mission profiles")
+    test.assertContains(texts(world, world.profiles.page), "Blackwing Lair")
 end)
 
 test.test("stopping using a list takes it out of every profile", function()

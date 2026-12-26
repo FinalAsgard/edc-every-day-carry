@@ -75,3 +75,11 @@ test.test("an entry with no mode counts as Carry, and building changes nothing",
     test.assertEqual(9, entries[1].itemID)
     test.assertEqual("1", tostring(#Model.Build({ { id = "a", name = "A", entries = entries } })[1].groups[1].entries))
 end)
+
+test.test("a drop under On Hand is a Carry entry, under Leave Behind a Limit entry", function()
+    test.assertEqual("carry", Model.DropMode("onHand"))
+    test.assertEqual("limit", Model.DropMode("leaveBehind"))
+    test.assertEqual(nil, Model.DropMode("somewhere else"))
+    test.assertEqual("onHand", Model.SectionOf("carry"))
+    test.assertEqual("leaveBehind", Model.SectionOf("limit"))
+end)

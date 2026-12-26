@@ -334,8 +334,8 @@ local function startInterface(database, characterKey, character)
         end
     end
 
-    local function openNewList()
-        newListDialog:Show(window.frame)
+    local function openNewList(onCreated)
+        newListDialog:Show(window.frame, onCreated)
     end
     addon.newListDialog = newListDialog
 
