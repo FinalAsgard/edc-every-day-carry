@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/StorageList.lua")
+local addon = test.newAddon("Core/StorageList.lua", "Core/OutlineAllocation.lua")
 local StorageList = addon.StorageList
 
 test.test("adding an item to storage keeps 1 by default and refuses duplicates and bad IDs", function()
@@ -117,4 +117,38 @@ test.test("split: a stored item on no carry list is stashed up to keep, the exce
     test.assertEqual(0, #summary.storing, "bank never seen: no storage effects")
     test.assertEqual(0, #summary.leaveBehind)
     test.assertFalse(split(12, 0).allSet == false, "nothing carried, nothing to do")
+end)
+
+test.test("bank stacks: gold while the bank holds fewer than keep, red on the overage, plain when just right", function()
+    local function slots(...)
+        local list = {}
+        for index, count in ipairs({ ... }) do
+            table.insert(list, { bag = -1, slot = index, itemID = 100, count = count })
+        end
+        return list
+    end
+    local OutlineAllocation = addon.OutlineAllocation
+    local low = OutlineAllocation.AllocateBank({ [100] = 20 }, {}, slots(5, 10))
+    test.assertEqual("gold", low["-1:1"])
+    test.assertEqual("gold", low["-1:2"])
+    local over = OutlineAllocation.AllocateBank({ [100] = 20 }, {}, slots(20, 5, 10))
+    test.assertEqual(nil, over["-1:1"], "the biggest stack covers the keep amount")
+    test.assertEqual("red", over["-1:2"])
+    test.assertEqual("red", over["-1:3"])
+    local drawn = OutlineAllocation.AllocateBank({ [100] = 20 }, { [100] = 10 }, slots(20, 5, 10))
+    test.assertEqual("red", drawn["-1:2"], "keep 20 + 10 the Kit draws still leaves the 5 over")
+    test.assertEqual(nil, drawn["-1:3"])
+    test.assertEqual(nil, OutlineAllocation.AllocateBank({}, {}, slots(5))["-1:1"], "untracked stacks get nothing")
+end)
+
+test.test("bank overage is what the bank holds over keep after what the Kit draws", function()
+    local summary = { stillNeed = { { itemID = 100, need = 10, have = 4 } } }
+    local bank = { [100] = 30, [200] = 12 }
+    local overage, draws = StorageList.Overage(summary, { [100] = 20, [200] = 12, [300] = 5 }, function(itemID)
+        return bank[itemID]
+    end)
+    test.assertEqual(6, draws[100], "the Kit draws its shortfall of 6")
+    test.assertEqual(1, #overage)
+    test.assertEqual(4, overage[1].extra, "30 - 6 drawn - 20 kept")
+    test.assertEqual(0, #StorageList.Overage(summary, { [100] = 20 }, function() end), "bank never seen")
 end)

@@ -231,9 +231,12 @@ function State:Summary()
     if addon.StorageList == nil or addon.BankSnapshot == nil then
         return summary
     end
-    return addon.StorageList.Split(summary, self:Storage(), function(itemID)
+    local function bankCount(itemID)
         return self:BankCount(itemID)
-    end, {
+    end
+    local overage, draws = addon.StorageList.Overage(summary, self:Storage(), bankCount, self.nameOf)
+    summary.overage, summary.bankDraws = overage, draws
+    summary = addon.StorageList.Split(summary, self:Storage(), bankCount, {
         tracked = function(itemID)
             return applied[itemID] ~= nil
         end,
@@ -242,6 +245,8 @@ function State:Summary()
         end,
         nameOf = self.nameOf,
     })
+    summary.allSet = summary.allSet and #overage == 0
+    return summary
 end
 
 -- The character list's editor (EditableList). The base list's own edits
@@ -850,6 +855,12 @@ function State:Jobs(bankCount)
         if not merged then
             table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra, action = "bank" })
         end
+    end
+    -- What the bank holds over its keep amount is taken out, then goes by
+    -- the item's disposition like any extra.
+    for index = 1, #(summary.overage or {}) do
+        local item = summary.overage[index]
+        table.insert(jobs.stillNeed, { itemID = item.itemID, shortfall = item.extra, inBank = item.extra })
     end
     for index = 1, #summary.stillNeed do
         local item = summary.stillNeed[index]

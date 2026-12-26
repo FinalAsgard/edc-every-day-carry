@@ -164,3 +164,39 @@ function StorageList.Split(summary, storage, bankCount, options)
     summary.allSet = #summary.stillNeed == 0 and #leave == 0 and #storing == 0
     return summary
 end
+
+-- The bank's overage of stored items: bank count over the keep amount after
+-- what this character's own Kit draws from it (the shortfalls in
+-- summary.stillNeed, as far as the bank holds them). Only for a bank that
+-- has been seen. Returns { { itemID, extra, name } } by name, and the draws
+-- (itemID -> count the Kit takes).
+function StorageList.Overage(summary, storage, bankCount, nameOf)
+    local draws = {}
+    local index
+    for index = 1, #summary.stillNeed do
+        local item = summary.stillNeed[index]
+        local bank = bankCount(item.itemID)
+        if bank ~= nil then
+            draws[item.itemID] = math.min(bank, math.max(0, item.need - (item.have or 0)))
+        end
+    end
+    local overage = {}
+    local itemID, keep
+    for itemID, keep in pairs(storage) do
+        local bank = bankCount(itemID)
+        if bank ~= nil then
+            local extra = bank - (draws[itemID] or 0) - keep
+            if extra > 0 then
+                table.insert(overage, { itemID = itemID, extra = extra,
+                    name = nameOf ~= nil and nameOf(itemID) or "" })
+            end
+        end
+    end
+    table.sort(overage, function(a, b)
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.itemID < b.itemID
+    end)
+    return overage, draws
+end

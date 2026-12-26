@@ -357,3 +357,20 @@ test.test("a stored item on no list is stashed up to keep and its excess gets th
     test.assertEqual(3, stash, "5 kept - 2 banked")
     test.assertEqual(6, sell, "9 carried - 3 stashed")
 end)
+
+test.test("bank overage is taken out as an errand and the Kit check says so", function()
+    local database, aria = sharedWorld()
+    aria:AddStorage(9001)
+    aria:SetStorageKeep(9001, 10)
+    test.assertEqual(0, #aria:Summary().overage, "bank never seen")
+    database.characters.aria.bank = { seenAt = 1, counts = { [9001] = 25 } }
+    test.assertEqual(15, aria:Summary().overage[1].extra)
+    local take
+    for _, job in ipairs(aria:Jobs().stillNeed) do
+        if job.itemID == 9001 then
+            take = job
+        end
+    end
+    test.assertEqual(15, take.shortfall)
+    test.assertEqual(15, take.inBank)
+end)

@@ -78,6 +78,61 @@ function OutlineAllocation.Allocate(requirements, slots)
     return outlines
 end
 
+-- The bank's stacks of stored items. storage: itemID -> keep amount;
+-- draws (optional): itemID -> what this character's own Kit draws from the
+-- bank (kept on top of the keep amount); slots: the bank's stacks as
+-- { bag, slot, itemID, count }. An item the bank holds fewer of than its keep
+-- amount has every stack gold; otherwise stacks are kept largest-first
+-- while they fit within keep + draws and the rest are red (the overage).
+-- Returns key ("bag:slot") -> "gold" | "red"; stacks that are just right
+-- get nothing.
+function OutlineAllocation.AllocateBank(storage, draws, slots)
+    local byItem = {}
+    local index
+    for index = 1, #(slots or {}) do
+        local slot = slots[index]
+        if storage[slot.itemID] ~= nil and (slot.count or 0) > 0 then
+            byItem[slot.itemID] = byItem[slot.itemID] or {}
+            table.insert(byItem[slot.itemID], slot)
+        end
+    end
+    local outlines = {}
+    local itemID, stacks
+    for itemID, stacks in pairs(byItem) do
+        local keep = storage[itemID]
+        local total = 0
+        for index = 1, #stacks do
+            total = total + stacks[index].count
+        end
+        if total < keep then
+            for index = 1, #stacks do
+                outlines[OutlineAllocation.Key(stacks[index].bag, stacks[index].slot)] = OutlineAllocation.GOLD
+            end
+        else
+            local allowed = keep + ((draws or {})[itemID] or 0)
+            table.sort(stacks, function(a, b)
+                if a.count ~= b.count then
+                    return a.count > b.count
+                end
+                if a.bag ~= b.bag then
+                    return a.bag < b.bag
+                end
+                return a.slot < b.slot
+            end)
+            local kept = 0
+            for index = 1, #stacks do
+                local stack = stacks[index]
+                if kept + stack.count <= allowed then
+                    kept = kept + stack.count
+                else
+                    outlines[OutlineAllocation.Key(stack.bag, stack.slot)] = OutlineAllocation.RED
+                end
+            end
+        end
+    end
+    return outlines
+end
+
 -- The corner marker for an outline: "+" need more (short), "−" carry fewer
 -- (excess), ">" move it over (a bank stack you need), nil otherwise.
 function OutlineAllocation.Marker(color)
