@@ -19,7 +19,25 @@ local function modeOf(entry)
     return entry.mode == "limit" and "limit" or "carry"
 end
 
--- lists: array of { id, name, entries, fixed }, `fixed` marking Universal
+-- The small line under a list's heading naming who an edit also reaches:
+-- "Shared with Alfred, Stormblessed · Also in Raid, Gathering". `sharedWith`
+-- is the other characters that link the list, `alsoIn` this character's
+-- other profiles that use it (arrays of names). Nil when both are empty.
+function ProfileEditorModel.SharedLine(sharedWith, alsoIn)
+    local parts = {}
+    if type(sharedWith) == "table" and #sharedWith > 0 then
+        table.insert(parts, "Shared with " .. table.concat(sharedWith, ", "))
+    end
+    if type(alsoIn) == "table" and #alsoIn > 0 then
+        table.insert(parts, "Also in " .. table.concat(alsoIn, ", "))
+    end
+    if #parts == 0 then
+        return nil
+    end
+    return table.concat(parts, " · ")
+end
+
+-- lists: array of { id, name, entries, fixed, sharedWith, alsoIn }, `fixed` marking Universal
 -- and the character list, which always sort first (in the order given).
 -- Returns an array of sections: { key, title, mode, count, groups }, each
 -- group { id, name, fixed, entries } holding only that section's entries.
@@ -43,7 +61,8 @@ function ProfileEditorModel.Build(lists)
         local section = { key = def.key, title = def.title, mode = def.mode, count = 0, groups = {} }
         for index = 1, #ordered do
             local list = ordered[index]
-            local group = { id = list.id, name = list.name, fixed = list.fixed == true, entries = {} }
+            local group = { id = list.id, name = list.name, fixed = list.fixed == true, entries = {},
+                shared = ProfileEditorModel.SharedLine(list.sharedWith, list.alsoIn) }
             local entryIndex
             for entryIndex = 1, #list.entries do
                 local entry = list.entries[entryIndex]

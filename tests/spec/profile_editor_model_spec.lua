@@ -83,3 +83,22 @@ test.test("a drop under On Hand is a Carry entry, under Leave Behind a Limit ent
     test.assertEqual("onHand", Model.SectionOf("carry"))
     test.assertEqual("leaveBehind", Model.SectionOf("limit"))
 end)
+
+test.test("the shared line names other characters and other profiles using a list", function()
+    test.assertEqual("Shared with Alfred, Stormblessed · Also in Raid, Gathering",
+        Model.SharedLine({ "Alfred", "Stormblessed" }, { "Raid", "Gathering" }))
+    test.assertEqual("Shared with Alfred", Model.SharedLine({ "Alfred" }, {}))
+    test.assertEqual("Also in Raid", Model.SharedLine({}, { "Raid" }))
+    test.assertEqual(nil, Model.SharedLine({}, {}))
+    test.assertEqual(nil, Model.SharedLine(nil, nil))
+end)
+
+test.test("each group carries its shared line, in both sections", function()
+    local sections = Model.Build({
+        { id = "a", name = "A", entries = {}, sharedWith = { "Brin" }, alsoIn = { "Raid" } },
+        { id = "b", name = "B", entries = {} },
+    })
+    test.assertEqual("Shared with Brin · Also in Raid", sections[1].groups[1].shared)
+    test.assertEqual("Shared with Brin · Also in Raid", sections[2].groups[1].shared)
+    test.assertEqual(nil, sections[1].groups[2].shared)
+end)

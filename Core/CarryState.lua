@@ -564,6 +564,25 @@ function State:SharedWith(id)
     return self.library:UsedBy(id, self.characterKey)
 end
 
+-- The names of this character's other Mission Profiles (not Custom) that
+-- tick list `id`, leaving out profile `exceptId`.
+function State:AlsoIn(id, exceptId)
+    local character = self:Character()
+    if character == nil then
+        return {}
+    end
+    local names = {}
+    local list = Profiles.List(character)
+    local index
+    for index = 1, #list do
+        if list[index].id ~= Profiles.CUSTOM_ID and list[index].id ~= exceptId
+            and Profiles.IsChecked(character, list[index].id, id) then
+            table.insert(names, list[index].name)
+        end
+    end
+    return names
+end
+
 -- Whether other characters use list `id` too.
 function State:IsShared(id)
     return #self:SharedWith(id) > 0

@@ -32,6 +32,7 @@ local MissionProfiles = {
     SECTION_GAP = 18,
     GROUP_HEADING = 26,
     EMPTY_GROUP = 24,
+    SHARED_LINE = 14,
     LIST_WIDTH = 660,
     HIGHLIGHT_SECONDS = 2,
     MESSAGE_SECONDS = 4,
@@ -67,6 +68,7 @@ function MissionProfiles.Create(options)
         rows = {},
         groupHeadings = {},
         groupEmpties = {},
+        sharedLines = {},
         sectionHeadings = {},
         menuItems = {},
     }, View)
@@ -412,7 +414,9 @@ function View:ProfileLists(chosen)
         for index = 1, #groups[groupIndex].lists do
             local entry = groups[groupIndex].lists[index]
             if self.state:IsChecked(chosen.id, entry.id) then
-                table.insert(lists, { id = entry.id, name = entry.list.name, entries = entry.list.items })
+                table.insert(lists, { id = entry.id, name = entry.list.name, entries = entry.list.items,
+                    sharedWith = self.state:SharedWith(entry.id),
+                    alsoIn = self.state:AlsoIn(entry.id, chosen.id) })
             end
         end
     end
@@ -526,7 +530,7 @@ end
 function View:RefreshBody(chosen)
     local list = self.list
     local sections = addon.ProfileEditorModel.Build(self:ProfileLists(chosen))
-    local y, rowIndex, groupIndex, emptyIndex = 0, 1, 1, 1
+    local y, rowIndex, groupIndex, emptyIndex, sharedIndex = 0, 1, 1, 1, 1
     local sectionIndex
     for sectionIndex = 1, #sections do
         local section = sections[sectionIndex]
@@ -564,6 +568,14 @@ function View:RefreshBody(chosen)
                 label.listId, label.sectionKey = group.id, section.key
                 groupIndex = groupIndex + 1
                 y = y + MissionProfiles.GROUP_HEADING
+                if group.shared ~= nil then
+                    local line = self:TextLine(self.sharedLines, sharedIndex, group.shared, "faint")
+                    line:ClearAllPoints()
+                    line:SetPoint("TOPLEFT", list, "TOPLEFT", 8, -(y - 4))
+                    line:Show()
+                    sharedIndex = sharedIndex + 1
+                    y = y + MissionProfiles.SHARED_LINE
+                end
                 if #group.entries == 0 then
                     local empty = self:TextLine(self.groupEmpties, emptyIndex, MissionProfiles.NOTHING, "faint")
                     empty:ClearAllPoints()
@@ -597,6 +609,9 @@ function View:RefreshBody(chosen)
     end
     for index = emptyIndex, #self.groupEmpties do
         self.groupEmpties[index]:Hide()
+    end
+    for index = sharedIndex, #self.sharedLines do
+        self.sharedLines[index]:Hide()
     end
     if chosen == nil then
         self.empty:SetText(MissionProfiles.NO_PROFILES)
