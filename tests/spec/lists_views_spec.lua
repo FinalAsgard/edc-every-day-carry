@@ -2216,8 +2216,8 @@ test.test("Kit check rows show the source on Still need and the action on Leave 
     world.state:SetCounts({ [400] = 2, [500] = 2, [600] = 2, [700] = 2 })
     world.window:Show()
 
-    test.assertEqual("Open the profession window that crafts this item", routeText(world, "Morning Glory Dew"),
-        "crafted here, with no profession read yet")
+    test.assertEqual("Craft", routeText(world, "Morning Glory Dew"),
+        "crafted here, with no profession read yet: the warning icon carries the text, not the row")
     test.assertEqual("Brin Hollowmere · 0 in bank, 0 on hand", routeText(world, "Major Healing Potion"), "never seen: zero")
     test.assertEqual("No source", routeText(world, "Elixir of the Mongoose"), "no source: the No source group")
     test.assertEqual("Sell", routeText(world, "Thing 400"))
@@ -2508,8 +2508,25 @@ test.test("an unscanned or unknown Craft (self) row says why and derives nothing
     addon.CharacterRoutes.SetSource(world.database.characters.aria, 100, "craft", "aria", "Aria", "aria")
     world.state:SetCounts({})
     world.window:Show()
-    test.assertEqual("Open the profession window that crafts this item", routeText(world, "Morning Glory Dew"))
+    test.assertEqual("Craft", routeText(world, "Morning Glory Dew"))
+    test.assertEqual(nil, string.find(texts(world), "Open the profession window", 1, true), "no inline text")
     test.assertEqual(nil, string.find(texts(world), "Major Healing Potion", 1, true))
+
+    local tooltip = { lines = {} }
+    function tooltip:SetOwner() self.lines = {} end
+    function tooltip:SetText(text) self.title = text end
+    function tooltip:AddLine(text) table.insert(self.lines, text) end
+    function tooltip:Show() self.shown = true end
+    function tooltip:Hide() self.shown = false end
+    world.environment.GameTooltip = tooltip
+    local row = kitRow(world, "Morning Glory Dew")
+    test.assertTrue(row.warning:IsShown(), "the warning icon shows on the unscanned row")
+    test.assertEqual("Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew", row.warning.texture.texture)
+    row.warning.scripts.OnEnter(row.warning)
+    test.assertEqual("Open the profession window that crafts this item", tooltip.title)
+    test.assertEqual(0, #tooltip.lines, "no professions named here, so nothing follows the first line")
+    row.warning.scripts.OnLeave(row.warning)
+    test.assertFalse(tooltip.shown)
 
     world.state.recipeContext = function()
         return { { key = "185", name = "Cooking" } }, true
@@ -2517,4 +2534,5 @@ test.test("an unscanned or unknown Craft (self) row says why and derives nothing
     addon.RecipeBook.Record(world.database.characters.aria.recipes, { key = "185", name = "Cooking", recipes = {} }, 1)
     world.state:Changed()
     test.assertEqual("You don't know this recipe", routeText(world, "Morning Glory Dew"))
+    test.assertFalse(kitRow(world, "Morning Glory Dew").warning:IsShown(), "no warning once the recipe is read")
 end)

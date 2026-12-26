@@ -1051,6 +1051,32 @@ function View:Row(index)
     end)
     bank:Hide()
     row.bank = bank
+    -- A yellow warning beside the name on an unscanned Craft (self) row; its
+    -- tooltip says what to do, then which professions aren't read yet.
+    local warning = self:CreateFrame("Button", row)
+    warning:SetSize(14, 14)
+    warning:SetPoint("LEFT", row.name, "LEFT", 0, 0)
+    warning.texture = warning:CreateTexture(nil, "OVERLAY")
+    warning.texture:SetAllPoints(warning)
+    warning.texture:SetTexture(KitCheck.WARNING_ICON)
+    warning:SetScript("OnEnter", function()
+        local tooltip = self.environment.GameTooltip
+        local lines = warning.lines or {}
+        if type(tooltip) == "table" and #lines > 0 then
+            tooltip:SetOwner(warning, "ANCHOR_TOP")
+            tooltip:SetText(lines[1], 1, 1, 1)
+            local index
+            for index = 2, #lines do
+                pcall(tooltip.AddLine, tooltip, lines[index], 1, 1, 1)
+            end
+            tooltip:Show()
+        end
+    end)
+    warning:SetScript("OnLeave", function()
+        addon.ItemTooltip.Hide(self.environment)
+    end)
+    warning:Hide()
+    row.warning = warning
     row:SetScript("OnEnter", function()
         addon.ItemTooltip.Show(self.environment, row, row.itemID)
         local tooltip = self.environment.GameTooltip
@@ -1089,6 +1115,22 @@ end
 function KitCheck.LeaveText(extra, mode, max)
     return Theme.ColorCode("over") .. tostring(extra) .. "|r" .. Theme.ColorCode("label") .. " ("
         .. (mode == "limit" and "limit " or "carry ") .. tostring(max) .. ")|r"
+end
+
+-- Stock alert icon, present on WoW Forever and Retail.
+KitCheck.WARNING_ICON = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew"
+
+-- The warning icon's tooltip on an unscanned Craft (self) row: what to do,
+-- then the professions not read yet. Empty when there's no warning.
+function View.WarningLines(item)
+    if item.craft == nil or item.craft.status ~= "unscanned" then
+        return {}
+    end
+    local lines = { addon.DerivedNeeds.STATUS_TEXT.unscanned }
+    if #(item.craft.professionNames or {}) > 0 then
+        table.insert(lines, "Not read yet: " .. table.concat(item.craft.professionNames, ", "))
+    end
+    return lines
 end
 
 KitCheck.SECTION_HEADING = 20
@@ -1149,7 +1191,7 @@ function View:RouteLabel(section, item, covered)
         return addon.CharacterSnapshot.SourceText(routes.sourceName, inBank, onHand), false
     end
     -- Craft (self): "Craft 5", or why EDC can't work it out.
-    if routes.source == "craft" and item.craft ~= nil then
+    if routes.source == "craft" and item.craft ~= nil and item.craft.status ~= "unscanned" then
         local text = addon.DerivedNeeds.CraftText(item.craft)
         if text ~= nil then
             return text, false
@@ -1240,6 +1282,17 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.routeForgotten = forgotten
             row.sourceAge = nil
             row.tooltipLines = View.TooltipLines(item, self.state.nameOf)
+            local warningLines = View.WarningLines(item)
+            if #warningLines > 0 and not covered then
+                row.warning.lines = warningLines
+                row.warning:ClearAllPoints()
+                local width = tonumber((row.name:GetStringWidth())) or (#tostring(name) * 6)
+                row.warning:SetPoint("LEFT", row.name, "LEFT", math.min(width, 150) + 4, 0)
+                row.warning:Show()
+            else
+                row.warning.lines = nil
+                row.warning:Hide()
+            end
             if not covered and section == "need" then
                 local routes = self.state:Routes(item.itemID)
                 if routes.source == "from" then
@@ -1327,6 +1380,8 @@ function View:Refresh()
             self.rows[index].sourceId = nil
             self.rows[index].entry = nil
             self.rows[index].derived = nil
+            self.rows[index].warning.lines = nil
+            self.rows[index].warning:Hide()
             self.rows[index]:Hide()
         end
         local view = math.min(y, KitCheck.MAX_HEIGHT)
