@@ -991,11 +991,45 @@ test.test("the Kit check says what is in the mail, under its own group when it c
         local shown = table.concat(FakeFrames.visibleTexts(view.environment, view.page), "\n")
         return shown, view
     end
-    local shown = rowTexts(15)
+    test.assertEqual("20 in mail", addon.KitCheck.MailPill({ count = 20, from = { "Alfred", "Bram" } }))
+    local shown, view = rowTexts(15)
     test.assertTrue(shown:find("In the mail", 1, true) ~= nil, shown)
-    test.assertTrue(shown:find("15 in the mail from Druid · check your mail", 1, true) ~= nil, shown)
+    test.assertTrue(shown:find("15 in mail", 1, true) ~= nil, shown)
+    test.assertTrue(shown:find("check your mail", 1, true) == nil, "the full line waits for the tooltip")
+    local pill = view.rows[1].bank
+    test.assertTrue(pill.width <= addon.KitCheck.HINT_MAX_WIDTH, "the pill never runs into the count column")
+    local tooltip = {}
+    view.environment.GameTooltip = { SetOwner = function() end, Show = function() end,
+        SetText = function(_, text)
+            tooltip.text = text
+        end }
+    pill.scripts.OnEnter(pill)
+    test.assertEqual("15 in the mail from Druid · check your mail", tooltip.text)
     shown = rowTexts(4)
     test.assertTrue(shown:find("In the mail", 1, true) == nil, "part covered: it stays under its source")
-    test.assertTrue(shown:find("4 in the mail from Druid", 1, true) ~= nil, shown)
+    test.assertTrue(shown:find("4 in mail", 1, true) ~= nil, shown)
     test.assertTrue(shown:find("From Druid", 1, true) ~= nil, shown)
+end)
+
+test.test("a For Storage row shows what is in the mail for the bank as a pill", function()
+    local state, database = supplyWorld(nil)
+    local record = database.characters.aria
+    record.bank = { seenAt = 1, counts = { [1] = 2 } }
+    state:AddStorage(1)
+    state:SetStorageKeep(1, 10)
+    state:SetSource(1, "from", "druid", "Druid")
+    state:SetCounts({})
+    record.incoming = { { itemID = 1, count = 6, from = "druid", sentAt = 100 } }
+    state:Changed()
+    local view = kitCheck(state)
+    local shown = table.concat(FakeFrames.visibleTexts(view.environment, view.page), "\n")
+    test.assertTrue(shown:find("6 in mail", 1, true) ~= nil, shown)
+    local pill = view.rows[1].bank
+    local tooltip = {}
+    view.environment.GameTooltip = { SetOwner = function() end, Show = function() end,
+        SetText = function(_, text)
+            tooltip.text = text
+        end }
+    pill.scripts.OnEnter(pill)
+    test.assertEqual("6 in the mail from Druid · check your mail", tooltip.text)
 end)

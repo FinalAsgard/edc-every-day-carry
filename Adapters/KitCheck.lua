@@ -1200,6 +1200,11 @@ function View:Row(index)
     bank:SetPoint("LEFT", row.source, "RIGHT", 6, 0)
     bank.text = Theme.Text(bank, "", "regular", 11, "muted")
     bank.text:SetPoint("LEFT", bank, "LEFT", 0, 0)
+    bank.text:SetPoint("RIGHT", bank, "RIGHT", 0, 0)
+    bank.text:SetJustifyH("LEFT")
+    if bank.text.SetWordWrap ~= nil then
+        bank.text:SetWordWrap(false)
+    end
     bank:SetScript("OnEnter", function()
         local tooltip = self.environment.GameTooltip
         if type(tooltip) == "table" and bank.age ~= nil then
@@ -1501,9 +1506,34 @@ function View:InfoLines(section, item, covered)
 end
 
 -- "20 in the mail from Alfred · check your mail" for an item with letters on
--- their way (item.inMail = { count, from = { names } }).
+-- their way (item.inMail = { count, from = { names } }): the pill's tooltip.
 function KitCheck.MailText(inMail)
     return inMail.count .. " in the mail from " .. table.concat(inMail.from, ", ") .. " · check your mail"
+end
+
+-- The short pill beside the source: "20 in mail" (MailText on hover).
+function KitCheck.MailPill(inMail)
+    return inMail.count .. " in mail"
+end
+
+-- The widest a row's hint pill grows, so it never reaches the count and
+-- route column; longer text is cut short.
+KitCheck.HINT_MAX_WIDTH = 120
+
+-- Shows `hint` in a row's pill after its source (hovering shows `tip`), or
+-- hides the pill when hint is nil.
+function View.ShowHint(row, hint, tip)
+    if hint == nil then
+        row.bank.age = nil
+        row.bank:Hide()
+        return
+    end
+    row.bank.text:SetText(hint)
+    row.bank.age = tip
+    local measured = row.bank.text:GetStringWidth()
+    local width = tonumber(measured) or (#hint * 6)
+    row.bank:SetWidth(math.min(KitCheck.HINT_MAX_WIDTH, math.max(20, width)))
+    row.bank:Show()
 end
 
 -- A place group's heading inside a section ("Vendor · 3"), from the pool.
@@ -1558,7 +1588,7 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
         -- What is in the mail: the hint says so; a row it covers whole sits
         -- under "In the mail" (it is not carried yet, so the Kit stays short).
         if entry.hint == nil and item.inMail ~= nil then
-            entry.hint = KitCheck.MailText(item.inMail)
+            entry.hint, entry.age = KitCheck.MailPill(item.inMail), KitCheck.MailText(item.inMail)
             entry.mailed = (item.have or 0) + item.inMail.count >= (item.need or 0)
         end
         table.insert(prepared, entry)
@@ -1639,16 +1669,7 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
                 row.route:Hide()
                 row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
             end
-            if hint ~= nil then
-                row.bank.text:SetText(hint)
-                row.bank.age = age
-                local width = row.bank.text:GetStringWidth()
-                row.bank:SetWidth(math.max(20, tonumber(width) or (#hint * 6)))
-                row.bank:Show()
-            else
-                row.bank.age = nil
-                row.bank:Hide()
-            end
+            View.ShowHint(row, hint, age)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
             row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
@@ -1703,8 +1724,12 @@ function View:StorageSection(rows, unseen, y, rowIndex)
         row.tooltipLines, row.sourceAge, row.listName, row.group = nil, nil, nil, nil
         View.PlaceIcon(row, row.warning, {}, name, 0)
         View.PlaceIcon(row, row.info, {}, name, 0)
-        row.bank.age = nil
-        row.bank:Hide()
+        -- What is in the mail on its way to the bank: a pill, as on a need row.
+        if entry.kind == "need" and entry.inMail ~= nil then
+            View.ShowHint(row, KitCheck.MailPill(entry.inMail), KitCheck.MailText(entry.inMail))
+        else
+            View.ShowHint(row, nil)
+        end
         local route
         if entry.kind == "need" then
             row.count:SetText(KitCheck.CountText(entry.bank + entry.spare, entry.keep))
