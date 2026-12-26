@@ -202,3 +202,13 @@ test.test("overage: only what would be over the carry maximum once in the bags i
     test.assertEqual(10, overage(12, 10)[1].extra, "already over: all of it")
     test.assertEqual(10, overage(nil, nil)[1].extra, "on no carry list: all of it")
 end)
+
+test.test("storage needs count what the Kit itself takes from the bank, as overage does", function()
+    local summary = { stillNeed = { { itemID = 100, need = 10, have = 4 } }, storing = {} }
+    local needs = StorageList.Needs(summary, { [100] = 20 }, function()
+        return 20
+    end)
+    test.assertEqual(1, #needs)
+    test.assertEqual(6, needs[1].need, "the Kit takes 6 of the 20 banked")
+    test.assertEqual(14, needs[1].bank, "the bank as it will stand")
+end)

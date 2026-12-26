@@ -205,16 +205,24 @@ end
 -- maximum of a tracked item (nil for an item on no carry list). Only what
 -- would be over that maximum once in the bags is taken out, so whatever is
 -- taken goes on by its disposition instead of sitting in the bags.
-function StorageList.Overage(summary, storage, bankCount, nameOf, bagLimits)
+-- What this character's own Kit draws from the bank: the shortfalls in
+-- summary.stillNeed, as far as the bank (as last seen) holds them. itemID ->
+-- count.
+function StorageList.Draws(summary, bankCount)
     local draws = {}
     local index
-    for index = 1, #summary.stillNeed do
+    for index = 1, #(summary.stillNeed or {}) do
         local item = summary.stillNeed[index]
         local bank = bankCount(item.itemID)
         if bank ~= nil then
             draws[item.itemID] = math.min(bank, math.max(0, item.need - (item.have or 0)))
         end
     end
+    return draws
+end
+
+function StorageList.Overage(summary, storage, bankCount, nameOf, bagLimits)
+    local draws = StorageList.Draws(summary, bankCount)
     local overage = {}
     local itemID, keep
     for itemID, keep in pairs(storage) do
@@ -244,9 +252,10 @@ function StorageList.Overage(summary, storage, bankCount, nameOf, bagLimits)
 end
 
 -- The storage shortfalls: stored items where keep exceeds the bank as last
--- seen plus the bag surplus on its way there (summary.storing). Only for a
--- bank that has been seen. Returns { { itemID, name, keep, bank, spare,
--- need } } by name.
+-- seen, less what this character's own Kit draws from it (Draws), plus the
+-- bag stock on its way there (summary.storing). Only for a bank that has
+-- been seen. Returns { { itemID, name, keep, bank (after the Kit's draw),
+-- spare, need } } by name.
 function StorageList.Needs(summary, storage, bankCount, nameOf)
     local spare = {}
     local index
@@ -254,11 +263,13 @@ function StorageList.Needs(summary, storage, bankCount, nameOf)
         spare[summary.storing[index].itemID] = (spare[summary.storing[index].itemID] or 0)
             + summary.storing[index].extra
     end
+    local draws = StorageList.Draws(summary, bankCount)
     local needs = {}
     local itemID, keep
     for itemID, keep in pairs(storage) do
         local bank = bankCount(itemID)
         if bank ~= nil then
+            bank = math.max(0, bank - (draws[itemID] or 0))
             local need = keep - bank - (spare[itemID] or 0)
             if need > 0 then
                 table.insert(needs, { itemID = itemID, name = nameOf ~= nil and nameOf(itemID) or "", keep = keep,
