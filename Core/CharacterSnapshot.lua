@@ -2,7 +2,7 @@ local _, addon = ...
 
 -- Each character's bags as last seen: { seenAt = seconds, counts = {
 -- [itemID] = n } }, saved in characters[key].bags beside the bank snapshot.
--- Recorded on bag changes and at logout, so other characters can see what
+-- Recorded on bag changes, so other characters can see what
 -- this one has ("Thrall · 2 in bank, 10 on hand"). Bags are only ever shown;
 -- they never count as available to anyone else. A character with no
 -- snapshot counts zero. Pure.

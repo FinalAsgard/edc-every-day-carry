@@ -19,6 +19,10 @@ One package for WoW Forever and WoW Retail.
 - Storage shortfalls are needs: Supply lists them under **For my bank**, the Supply tab is always shown, and the Kit check has a **For Storage** section with its own **Buy N for storage** and **Craft N <item> for storage** buttons.
 - Until your bank has been opened once, none of this applies and EDC asks you to open it.
 
+## Fixes
+
+- After a character logged out, your other characters saw its bags as empty, so Supply asked you to send things that character already had. Its bags now stay as they were; any character affected shows correctly again after its next bag change.
+
 ## For testers
 
 - Storage lists are saved per character; no existing data changes.

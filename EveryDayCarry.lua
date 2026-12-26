@@ -171,8 +171,9 @@ local function startInterface(database, characterKey, character)
         end,
     })
     local scanner = addon.BagScanner.Create(environment)
-    -- Every rescan (already debounced) and logout also save these bags
-    -- for this character, so the others can see what it has.
+    -- Every rescan (already debounced) saves these bags for this character,
+    -- so the others can see what it has. Not at logout: the container API
+    -- reads empty there and would wipe the snapshot.
     local function recordBags(counts)
         addon.CharacterSnapshot.Record(character.bags, counts, type(environment.time) == "function"
             and environment.time() or 0)
@@ -189,13 +190,6 @@ local function startInterface(database, characterKey, character)
         end
         carry:SetCounts(counts, worn)
     end)
-    if type(environment.CreateFrame) == "function" then
-        local logout = environment.CreateFrame("Frame")
-        logout:SetScript("OnEvent", function()
-            recordBags(scanner:Scan())
-        end)
-        pcall(logout.RegisterEvent, logout, "PLAYER_LOGOUT")
-    end
     addon.itemInfo, addon.carry, addon.bagScanner, addon.library = itemInfo, carry, scanner, library
     -- Places where the Kit check won't open by itself (every character).
     local exclusions = addon.Exclusions.Create(database.exclusions)
