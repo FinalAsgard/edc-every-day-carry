@@ -429,6 +429,34 @@ test.test("only the Dev build has resetkit, and it asks for confirm before reset
     test.assertContains(dev.messages[#dev.messages], "Starter kit set up again")
 end)
 
+test.test("only the Dev build has resetrecipes, and it clears recipes and nothing else", function()
+    local world, addon = loggedIn()
+    test.assertEqual(nil, addon.router.commands.resetrecipes, "not in the release build")
+    slash(world, "resetrecipes")
+    test.assertEqual(nil, string.find(table.concat(world.messages, "\n"), "Forgot", 1, true), "nothing is cleared")
+    world.messages = {}
+    slash(world, "help")
+    test.assertEqual(nil, string.find(table.concat(world.messages, "\n"), "resetrecipes", 1, true))
+
+    local dev, devAddon = loggedIn("EveryDayCarryDev_Camelot.toc", "EveryDayCarryDev")
+    test.assertTrue(devAddon.router.commands.resetrecipes.hidden)
+    local database = devAddon.persistence:GetDatabase()
+    local mine = database.characters["aria stormwind"]
+    local other = { recipes = { ["185"] = { name = "Cooking", recipes = {} } }, bank = { keep = true } }
+    database.characters["bob other"] = other
+    mine.recipes["171"] = { name = "Alchemy", recipes = {} }
+    mine.recipes["185"] = { name = "Cooking", recipes = {} }
+    local listsBefore = database.lists
+    devAddon.router:Execute("resetrecipes")
+    test.assertEqual(nil, next(mine.recipes), "this character is cleared")
+    test.assertTrue(other.recipes["185"] ~= nil, "others are kept without 'all'")
+    test.assertTrue(database.lists == listsBefore and database.characters["aria stormwind"] == mine)
+    test.assertContains(dev.messages[#dev.messages], "Open a profession window")
+    devAddon.router:Execute("resetrecipes all")
+    test.assertEqual(nil, next(other.recipes))
+    test.assertTrue(other.bank.keep, "other data stays")
+end)
+
 test.test("/edc toggles the window and /edc settings opens Settings", function()
     local world, addon = loggedIn()
 

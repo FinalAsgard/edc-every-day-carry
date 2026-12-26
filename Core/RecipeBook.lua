@@ -103,6 +103,34 @@ function RecipeBook.Forget(cache, professionKey)
     return false
 end
 
+-- Dev testing: empties the cache in place (the scanner holds the same table),
+-- so every profession reads as unscanned. Returns how many it dropped.
+function RecipeBook.Clear(cache)
+    local keys = {}
+    local key
+    for key in pairs(type(cache) == "table" and cache or {}) do
+        table.insert(keys, key)
+    end
+    for _, key in ipairs(keys) do
+        cache[key] = nil
+    end
+    return #keys
+end
+
+-- Clears the recipe cache of every character in `characters` (and nothing
+-- else about them). Returns the professions dropped and the characters seen.
+function RecipeBook.ClearAll(characters)
+    local dropped, seen = 0, 0
+    local _, character
+    for _, character in pairs(type(characters) == "table" and characters or {}) do
+        if type(character) == "table" and type(character.recipes) == "table" then
+            dropped = dropped + RecipeBook.Clear(character.recipes)
+            seen = seen + 1
+        end
+    end
+    return dropped, seen
+end
+
 -- Keeps the cache but rescans that profession the next time it's opened.
 function RecipeBook.MarkStale(cache, professionKey)
     if type(cache) == "table" and type(cache[professionKey]) == "table" then

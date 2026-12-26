@@ -111,6 +111,25 @@ if addon.Identity.isDev then
         print(addon.Identity.chatPrefix .. " Starter kit set up again: deleted " .. #preview.lists .. " list(s) and "
             .. preview.profiles .. " profile(s). Other characters get it at their next login.")
     end), { hidden = true })
+    -- `/edcdev resetrecipes` forgets the recipes this character has learned
+    -- (`all` for every character), so Craft rows show as unscanned again.
+    router:Register("resetrecipes", "dev: forget learned recipes (add 'all' for every character)", whenReady(function(arguments)
+        local database = persistence:GetDatabase()
+        local everyone = string.lower(arguments or "") == "all"
+        local dropped, seen
+        if everyone then
+            dropped, seen = addon.RecipeBook.ClearAll(database.characters)
+        else
+            local character = database.characters[addon.characterKey]
+            dropped, seen = addon.RecipeBook.Clear(character and character.recipes), 1
+        end
+        if addon.carry ~= nil then
+            addon.carry:Changed()
+        end
+        print(addon.Identity.chatPrefix .. " Forgot " .. dropped .. " scanned profession(s) for "
+            .. (everyone and (seen .. " character(s)") or "this character")
+            .. ". Open a profession window to scan it again.")
+    end), { hidden = true })
 end
 addon.router = router
 

@@ -119,3 +119,23 @@ test.test("Repair keeps only well-formed professions and recipe entries", functi
     test.assertEqual(0, #repaired["164"].recipes)
     test.assertEqual(0, #RecipeBook.Repair("junk"))
 end)
+
+test.test("Clear empties a recipe cache in place and ClearAll touches only recipes", function()
+    local cache = {}
+    RecipeBook.Record(cache, scan("185", "Cooking", { recipe(500, 11, 1) }), 1)
+    RecipeBook.Record(cache, scan("171", "Alchemy", { recipe(600, 21, 1) }), 1)
+    local same = cache
+    test.assertEqual(2, RecipeBook.Clear(cache))
+    test.assertTrue(same == cache and next(cache) == nil)
+    test.assertFalse(RecipeBook.Scanned(cache, "185"))
+    test.assertEqual(0, RecipeBook.Clear(nil))
+
+    local characters = { a = { recipes = {}, characterList = { 1 } }, b = { recipes = {}, ignores = { x = 1 } } }
+    RecipeBook.Record(characters.a.recipes, scan("185", "Cooking", { recipe(500, 11, 1) }), 1)
+    RecipeBook.Record(characters.b.recipes, scan("171", "Alchemy", { recipe(600, 21, 1) }), 1)
+    local dropped, seen = RecipeBook.ClearAll(characters)
+    test.assertEqual(2, dropped)
+    test.assertEqual(2, seen)
+    test.assertEqual(1, characters.a.characterList[1], "other data stays")
+    test.assertEqual(1, characters.b.ignores.x)
+end)
