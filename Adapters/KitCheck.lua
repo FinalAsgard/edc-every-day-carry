@@ -1011,17 +1011,29 @@ function View:StorageCraftSpec()
         return nil
     end
     local needs = self.state:StorageNeeds()
+    -- The craft leaves in the bags what the Kit carries, its own crafts'
+    -- reagents included.
+    local reserved
     local index
     for index = 1, #needs do
         local need = needs[index]
         if self.state:Routes(need.itemID).source == "craft" then
-            local offer, wanted = self.crafter:OfferForItems(need.itemID, need.need, nil)
+            if reserved == nil then
+                reserved = {}
+                local itemID, requirement
+                for itemID, requirement in pairs(self.state:Requirements()) do
+                    if (requirement.min or 0) > 0 then
+                        reserved[itemID] = requirement.min
+                    end
+                end
+            end
+            local offer, wanted = self.crafter:OfferForItems(need.itemID, need.need, reserved)
             if offer ~= nil then
                 local itemID = need.itemID
                 local name = self.itemInfo:Get(itemID) or need.name or tostring(itemID)
                 return {
                     job = "craftStorage",
-                    label = "Craft " .. offer.count .. " " .. name .. " for storage",
+                    label = "Craft " .. (offer.items or offer.count) .. " " .. name .. " for storage",
                     primary = false,
                     section = "storage",
                     itemID = itemID,

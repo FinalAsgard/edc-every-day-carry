@@ -176,7 +176,9 @@ local function fakeButton(options)
     local state = {
         counts = counts,
         RecipeStatus = function()
-            return options.status or "known", recipe()
+            local known = recipe()
+            known.minYield = options.yield or known.minYield
+            return options.status or "known", known
         end,
         Character = function()
             return record
@@ -291,6 +293,13 @@ test.test("OfferForItems offers the capped crafts for a Supply row's item count"
     offer, wanted = roomy:OfferForItems(10, 4)
     test.assertEqual("Craft 4", offer.text)
     test.assertEqual(4, wanted)
+end)
+
+test.test("OfferForItems says how many items its crafts make, by the recipe's yield", function()
+    local offer = fakeButton({ counts = { [FISH] = 100, [SPICE] = 100 }, yield = 5 }):OfferForItems(10, 20)
+    test.assertEqual(4, offer.count, "20 items at 5 a craft")
+    test.assertEqual(20, offer.items)
+    test.assertEqual(3, fakeButton():OfferForItems(10, 5).items, "a yield of 1: one item a craft")
 end)
 
 test.test("OfferForItems follows the same gate and safety as the Kit button", function()

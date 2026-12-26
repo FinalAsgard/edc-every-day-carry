@@ -847,3 +847,35 @@ test.test("Supply never withdraws the kept bank stock: spare bags supply the alt
     row = rowFor(25, 10)
     test.assertEqual(5, SupplyPlan.Withdrawals({ row })[1].count, "only the 5 over keep come out")
 end)
+
+test.test("Craft for storage counts items, not crafts, and leaves the reagents the Kit carries", function()
+    local state, database = supplyWorld(nil)
+    table.insert(database.characters.aria.characterList, carry(5, 3))
+    state:AddStorage(1)
+    state:SetStorageKeep(1, 10)
+    test.assertTrue(state:SetSource(1, "craft", "aria", "Aria"))
+    local asked
+    local crafter = {
+        OfferForItems = function(_, itemID, items, reserved)
+            asked = { itemID = itemID, items = items, reserved = reserved }
+            return { text = "Craft 2", count = 2, items = 10 }, 2
+        end,
+        Craft = function() end,
+    }
+    local environment = FakeFrames.install({
+        C_Item = {
+            GetItemInfo = function(itemID)
+                return "Thing " .. itemID, nil, 1, 1, 1, "", "", 20, "", "icon"
+            end,
+            RequestLoadItemDataByID = function() end,
+        },
+    })
+    local view = addon.KitCheck.Create({ environment = environment, state = state, crafter = crafter,
+        itemInfo = addon.ItemInfo.Create(environment) })
+    view:Build(environment.CreateFrame("Frame"))
+    local spec = view:StorageCraftSpec()
+    test.assertEqual("Craft 10 Thing 1 for storage", spec.label, "2 crafts of 5 make 10")
+    test.assertEqual(9, asked.items, "keep 10 less the 1 banked")
+    test.assertTrue(asked.reserved ~= nil, "the Kit's reagents are reserved")
+    test.assertEqual(3, asked.reserved[5], "the Kit carries 3 of item 5")
+end)
