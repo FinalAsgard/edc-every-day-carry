@@ -157,6 +157,17 @@ test.test("requests are repaired on load, new characters start empty, rekey and 
     test.assertEqual(nil, next(record.requests))
 end)
 
+test.test("rekey merges into requests already under the new key, the new key winning per item", function()
+    local record = { requests = {
+        thrall = { [10] = { count = 2, kind = "from", at = 1 }, [11] = { count = 4, kind = "craft", at = 1 } },
+        ["thrall box"] = { [10] = { count = 7, kind = "from", at = 2 } },
+    } }
+    SupplyRequests.Rekey(record, "thrall", "thrall box")
+    test.assertEqual(nil, record.requests.thrall, "nothing left under the old key")
+    test.assertEqual(7, record.requests["thrall box"][10].count, "the new key wins")
+    test.assertEqual(4, record.requests["thrall box"][11].count, "the old key's other items move over")
+end)
+
 -- A world with Aria needing Linen (min 20) From Thrall, with 5 in the bags.
 local function requesterWorld()
     local database = addon.Persistence.NewDatabase()

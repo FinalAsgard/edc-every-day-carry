@@ -134,11 +134,21 @@ function SupplyRequests.Repair(requests)
 end
 
 -- Points the supplier keys of a record's requests, and the `from` of what
--- is in the mail to it, at `newKey`.
+-- is in the mail to it, at `newKey`. Requests already under newKey are
+-- merged with the old key's, newKey winning per item.
 function SupplyRequests.Rekey(record, oldKey, newKey)
     local requests = type(record.requests) == "table" and record.requests or nil
-    if requests ~= nil and requests[oldKey] ~= nil and requests[newKey] == nil then
-        requests[newKey] = requests[oldKey]
+    if requests ~= nil and oldKey ~= newKey and type(requests[oldKey]) == "table" then
+        if type(requests[newKey]) ~= "table" then
+            requests[newKey] = requests[oldKey]
+        else
+            local itemID, entry
+            for itemID, entry in pairs(requests[oldKey]) do
+                if requests[newKey][itemID] == nil then
+                    requests[newKey][itemID] = entry
+                end
+            end
+        end
         requests[oldKey] = nil
     end
     local index
