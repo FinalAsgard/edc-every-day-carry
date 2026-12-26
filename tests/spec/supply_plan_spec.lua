@@ -147,7 +147,7 @@ local function kitCheck(state)
     return view
 end
 
-test.test("the Kit | Supply switch shows only with a plan, with a gray count badge", function()
+test.test("the Kit | Supply switch is always shown, with a gray count badge", function()
     local state = supplyWorld({})
     local view = kitCheck(state)
     test.assertTrue(view.supplySwitch:IsShown())
@@ -167,8 +167,11 @@ test.test("the Kit | Supply switch shows only with a plan, with a gray count bad
     test.assertEqual("for Druid · Open the profession window that crafts this item", view.supplyRows[2].detail.text)
 
     local other = kitCheck((supplyWorld(nil)))
-    test.assertFalse(other.supplySwitch:IsShown(), "no plan: the Kit check is unchanged")
+    test.assertTrue(other.supplySwitch:IsShown(), "the Supply tab is always shown")
     test.assertEqual("kit", other.tab)
+    local tab = other.supplySwitch.buttons.supply
+    tab.scripts.OnClick(tab, "LeftButton")
+    test.assertEqual(addon.KitCheck.SUPPLY_EMPTY_TEXT, other.supplyHeadings[1].text, "and says so when empty")
 end)
 
 test.test("send amounts come from the bags, keep your own kit's need, and go to alts by name", function()

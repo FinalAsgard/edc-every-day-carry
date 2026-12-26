@@ -200,3 +200,35 @@ function StorageList.Overage(summary, storage, bankCount, nameOf)
     end)
     return overage, draws
 end
+
+-- The storage shortfalls: stored items where keep exceeds the bank as last
+-- seen plus the bag surplus on its way there (summary.storing). Only for a
+-- bank that has been seen. Returns { { itemID, name, keep, bank, spare,
+-- need } } by name.
+function StorageList.Needs(summary, storage, bankCount, nameOf)
+    local spare = {}
+    local index
+    for index = 1, #(summary.storing or {}) do
+        spare[summary.storing[index].itemID] = (spare[summary.storing[index].itemID] or 0)
+            + summary.storing[index].extra
+    end
+    local needs = {}
+    local itemID, keep
+    for itemID, keep in pairs(storage) do
+        local bank = bankCount(itemID)
+        if bank ~= nil then
+            local need = keep - bank - (spare[itemID] or 0)
+            if need > 0 then
+                table.insert(needs, { itemID = itemID, name = nameOf ~= nil and nameOf(itemID) or "", keep = keep,
+                    bank = bank, spare = spare[itemID] or 0, need = need })
+            end
+        end
+    end
+    table.sort(needs, function(a, b)
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.itemID < b.itemID
+    end)
+    return needs
+end

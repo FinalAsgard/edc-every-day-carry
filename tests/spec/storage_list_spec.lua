@@ -152,3 +152,14 @@ test.test("bank overage is what the bank holds over keep after what the Kit draw
     test.assertEqual(4, overage[1].extra, "30 - 6 drawn - 20 kept")
     test.assertEqual(0, #StorageList.Overage(summary, { [100] = 20 }, function() end), "bank never seen")
 end)
+
+test.test("storage needs: keep less the bank as last seen and the bag surplus on its way, never before the bank is seen", function()
+    local summary = { storing = { { itemID = 100, extra = 4 } } }
+    local bank = { [100] = 6, [200] = 3, [300] = 9 }
+    local needs = StorageList.Needs(summary, { [100] = 20, [200] = 3, [300] = 8, [400] = 5 }, function(itemID)
+        return bank[itemID]
+    end)
+    test.assertEqual(1, #needs, "full banks and a bank never seen (400) have no need")
+    test.assertEqual(10, needs[1].need, "20 - 6 banked - 4 stashing")
+    test.assertEqual(0, #StorageList.Needs(summary, { [100] = 20 }, function() end))
+end)

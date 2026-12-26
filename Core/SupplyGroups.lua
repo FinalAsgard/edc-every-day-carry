@@ -12,6 +12,7 @@ local SupplyGroups = {
     BANK = "Bank",
     CRAFT = "Craft",
     WAITING = "Waiting",
+    STORAGE = "For my bank",
 }
 addon.SupplyGroups = SupplyGroups
 
@@ -50,14 +51,16 @@ end
 -- already holds; default rows. The Bank group always reads `rows`.
 -- reagentsFor (optional): function(itemID, count) -> reagents, for a Craft
 -- row whose count the letter lowered (CarryState:SupplyReagents).
--- Returns { { kind = "bank" | "mailbox" | "craft" | "waiting", label,
+-- storageNeeds (optional): CarryState:StorageNeeds, listed as the "For my
+-- bank" group (kind "storage"), placed last.
+-- Returns { { kind = "bank" | "mailbox" | "craft" | "storage" | "waiting", label,
 -- recipient (mailbox only), rows = { { itemID, name, count, forWhom, whom
 -- (alts with seenAt, stale), reagents, statusText, eligible (craft only:
 -- the row's craftsForAlts), line (waiting only) } } },
 -- ... } in that order, empty groups left out; rows by item name inside a
 -- group. Waiting holds the plan rows nothing else shows (a From-only
 -- shortage with no stock), so a plan never comes out empty.
-function SupplyGroups.Build(rows, reserved, sendRows, reagentsFor)
+function SupplyGroups.Build(rows, reserved, sendRows, reagentsFor, storageNeeds)
     local byItem = {}
     local index
     for index = 1, #(rows or {}) do
@@ -138,6 +141,17 @@ function SupplyGroups.Build(rows, reserved, sendRows, reagentsFor)
     end
     if #waiting.rows > 0 then
         table.insert(groups, waiting)
+    end
+    -- This character's own bank shortfalls (CarryState:StorageNeeds), always
+    -- listed, whatever the Kit or the alts need.
+    local storage = { kind = "storage", label = SupplyGroups.STORAGE, rows = {} }
+    for index = 1, #(storageNeeds or {}) do
+        local need = storageNeeds[index]
+        table.insert(storage.rows, { itemID = need.itemID, name = need.name, count = need.need, forWhom = "",
+            whom = {}, line = need.line })
+    end
+    if #storage.rows > 0 then
+        table.insert(groups, storage)
     end
     return groups
 end

@@ -631,19 +631,14 @@ function View:BuildSupplyGroups(rows)
             return self.state:SupplyReagents(itemID, count)
         end
     end
-    return addon.SupplyGroups.Build(rows, reserved, credited, reagentsFor)
+    local storageNeeds = self.state.StorageNeeds ~= nil and self.state:StorageNeeds() or nil
+    return addon.SupplyGroups.Build(rows, reserved, credited, reagentsFor, storageNeeds)
 end
 
 -- groups: what the Supply tab shows; the badge counts its items.
 function View:RefreshSupplySwitch(groups)
     local switch = self.supplySwitch
     local count = addon.SupplyGroups.Count(groups)
-    if count == 0 then
-        switch:Hide()
-        self.tab = "kit"
-        self.switchHeight = 0
-        return
-    end
     switch:Show()
     self.switchHeight = KitCheck.SUPPLY_SWITCH_ROW
     switch.badge.count:SetText(tostring(count))
@@ -775,6 +770,23 @@ function View:RefreshSupply(groups)
     self.supplyGroups = groups
     local now = self.now ~= nil and self.now() or nil
     local y, rowIndex, headingIndex = 0, 1, 1
+    -- A line of its own when there is nothing to show, or the bank has never
+    -- been counted.
+    local message
+    if self.state.StorageUnseen ~= nil and self.state:StorageUnseen() then
+        message = KitCheck.OPEN_BANK_TEXT
+    elseif #groups == 0 then
+        message = KitCheck.SUPPLY_EMPTY_TEXT
+    end
+    if message ~= nil then
+        local heading = self:SupplyHeading(headingIndex)
+        heading:SetText(message)
+        heading:ClearAllPoints()
+        heading:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -y)
+        heading:Show()
+        headingIndex = headingIndex + 1
+        y = y + KitCheck.GROUP_HEADING
+    end
     local groupNumber
     for groupNumber = 1, #groups do
         local group = groups[groupNumber]
@@ -1282,6 +1294,8 @@ end
 KitCheck.SECTION_HEADING = 20
 KitCheck.SECTION_GAP = 14
 KitCheck.GROUP_HEADING = 18
+KitCheck.OPEN_BANK_TEXT = "Open your bank once so EDC can count it."
+KitCheck.SUPPLY_EMPTY_TEXT = "Nothing to supply right now."
 KitCheck.MAX_HEIGHT = 8 * (KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP)
 
 -- The line under a row's name: the list that set it, and for a derived

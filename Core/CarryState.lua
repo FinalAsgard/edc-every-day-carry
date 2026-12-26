@@ -874,6 +874,33 @@ function State:Jobs(bankCount)
     return jobs
 end
 
+-- The storage shortfalls with how each is sourced (StorageList.Needs), as
+-- { itemID, name, need, line } where line is the source text ("Source:
+-- Vendor"). Empty until this character's bank has been seen.
+function State:StorageNeeds()
+    if addon.StorageList == nil or addon.BankSnapshot == nil then
+        return {}
+    end
+    local needs = addon.StorageList.Needs(self:Summary(), self:Storage(), function(itemID)
+        return self:BankCount(itemID)
+    end, self.nameOf)
+    local index
+    for index = 1, #needs do
+        needs[index].line = addon.RowRoutes.Tag(self:Routes(needs[index].itemID)) or "No source set"
+    end
+    return needs
+end
+
+-- Whether stored items are waiting on a first look at the bank: the storage
+-- list has items and the bank has never been seen.
+function State:StorageUnseen()
+    if addon.BankSnapshot == nil or next(self:Storage()) == nil then
+        return false
+    end
+    local character = self:Character()
+    return character == nil or not addon.BankSnapshot.Seen(character.bank)
+end
+
 -- The reagents (DerivedNeeds.Reagents, recipe ignores left out) for
 -- crafting `count` of itemID for the alts, or nil (recipe not known).
 function State:SupplyReagents(itemID, count)
