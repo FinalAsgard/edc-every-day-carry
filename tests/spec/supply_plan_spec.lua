@@ -5,7 +5,7 @@ local addon = test.newAddon(
     "Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/Persistence.lua",
     "Core/SettingsModel.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
     "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
-    "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/SupplyPlan.lua",
+    "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/SupplyPlan.lua", "Core/SupplyGroups.lua",
     "Adapters/Theme.lua", "Adapters/ItemInfo.lua", "Adapters/ItemTooltip.lua", "Adapters/KitCheck.lua"
 )
 local SupplyPlan = addon.SupplyPlan
@@ -159,9 +159,12 @@ test.test("the Kit | Supply switch shows only with a plan, with a gray count bad
     supply.scripts.OnClick(supply, "LeftButton")
     test.assertTrue(view.supply:IsShown())
     test.assertFalse(view.need:IsShown())
-    test.assertEqual("Root Tea: alts need 6 · you have 1 (1 bank, 0 bags) · Craft 5 · Open the profession window that crafts this item",
-        view.supplyRows[1].line.text)
-    test.assertEqual("→ Druid 6", view.supplyRows[1].alts.text)
+    test.assertEqual("Bank", view.supplyGroups[1].label)
+    test.assertEqual("Craft", view.supplyGroups[2].label)
+    test.assertEqual("Thing 1", view.supplyRows[2].name.text, "icon and name like a Kit row")
+    test.assertEqual("icon", view.supplyRows[2].icon.texture)
+    test.assertEqual("5", view.supplyRows[2].count.text)
+    test.assertEqual("for Druid · Open the profession window that crafts this item", view.supplyRows[2].detail.text)
 
     local other = kitCheck((supplyWorld(nil)))
     test.assertFalse(other.supplySwitch:IsShown(), "no plan: the Kit check is unchanged")
@@ -226,7 +229,8 @@ test.test("the Kit | Supply switch has its own row, and a long Supply list scrol
     local supply = view.supplySwitch.buttons.supply
     supply.scripts.OnClick(supply, "LeftButton")
     test.assertEqual(addon.KitCheck.MAX_HEIGHT, view.supply.scroll.viewHeight)
-    test.assertEqual(30 * addon.KitCheck.SUPPLY_ROW_HEIGHT, view.supply.scroll.contentHeight)
+    test.assertEqual(2 * addon.KitCheck.GROUP_HEADING + 31 * (addon.KitCheck.ROW_HEIGHT + addon.KitCheck.ROW_GAP),
+        view.supply.scroll.contentHeight, "Bank and Craft headings, 31 rows (item 1 is in both)")
     test.assertEqual(addon.KitCheck.MAX_HEIGHT, view.contentHeight, "only the viewport counts")
 end)
 
@@ -305,4 +309,41 @@ test.test("a From source resolves on the state, is never a buying job, and shows
     test.assertTrue(found, "Root Tea is a shortfall, so its job exists")
     test.assertEqual("Seen just now", state:SourceAge("druid", 100))
     test.assertEqual("not seen yet", state:SourceAge("nobody", 100))
+end)
+
+local function groupSummary(groups)
+    local text = {}
+    local index
+    for index = 1, #groups do
+        local items = {}
+        local item
+        for item = 1, #groups[index].rows do
+            local row = groups[index].rows[item]
+            table.insert(items, row.itemID .. "×" .. row.count .. " (" .. row.forWhom .. ")")
+        end
+        table.insert(text, groups[index].label .. ": " .. table.concat(items, ", "))
+    end
+    return table.concat(text, " | ")
+end
+
+test.test("Supply groups: bank withdrawals, mail by recipient, crafts, each with who it is for", function()
+    local rows = build({
+        alt("druid", "Druid", { carry(1, 10, "from", "me"), carry(2, 4, "craft", "me") }, {}, nil, 10 * DAY),
+        alt("paladin", "Paladin", { carry(1, 3, "from", "me") }, {}, nil, 10 * DAY),
+    }, { need = {}, bank = { [1] = 20, [2] = 0 }, bags = { [1] = 5, [2] = 0 } })
+    test.assertEqual("Bank: 1×8 (Druid, Paladin) | Mail to Druid: 1×5 (Druid) | Craft: 2×4 (Druid)",
+        groupSummary(addon.SupplyGroups.Build(rows)),
+        "13 needed: 5 in bags to mail now (Druid first), the other 8 to take from the bank; item 2 is crafted")
+end)
+
+test.test("Supply groups: an item moves from Bank to Mailbox once it is in the bags, and drops when covered", function()
+    local function groups(bank, bags, druidHas)
+        local rows = build({ alt("druid", "Druid", { carry(1, 6, "from", "me") }, druidHas, nil, 10 * DAY) },
+            { need = {}, bank = { [1] = bank }, bags = { [1] = bags } })
+        return groupSummary(addon.SupplyGroups.Build(rows))
+    end
+    test.assertEqual("Bank: 1×6 (Druid)", groups(10, 0, {}))
+    test.assertEqual("Mail to Druid: 1×6 (Druid)", groups(4, 6, {}), "taken out: now in the bags")
+    test.assertEqual("", groups(4, 6, { [1] = 6 }), "the druid already has it: the row drops")
+    test.assertEqual(0, #addon.SupplyGroups.Build({}))
 end)

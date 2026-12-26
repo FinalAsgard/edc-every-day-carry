@@ -16,6 +16,7 @@ local addon = test.newAddon(
     "Core/ActiveRequirements.lua",
     "Core/CarryState.lua",
     "Core/SupplyPlan.lua",
+    "Core/SupplyGroups.lua",
     "Core/LauncherState.lua",
     "Core/AutoOpenPolicy.lua",
     "Core/PlaceJobs.lua",

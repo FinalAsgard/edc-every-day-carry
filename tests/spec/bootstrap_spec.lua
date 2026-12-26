@@ -35,6 +35,7 @@ local MANIFEST_FILES = {
     "Core/BankSnapshot.lua",
     "Core/CharacterSnapshot.lua",
     "Core/SupplyPlan.lua",
+    "Core/SupplyGroups.lua",
     "Core/QuoteDeck.lua",
     "Core/QuoteTiming.lua",
     "Data/Quotes.lua",

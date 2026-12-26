@@ -7,7 +7,7 @@ local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRo
     "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
     "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
     "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
-    "Core/SupplyPlan.lua", "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/PlaceJobs.lua",
+    "Core/SupplyPlan.lua", "Core/SupplyGroups.lua", "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/PlaceJobs.lua",
     "Core/ErrandPlan.lua", "Core/OutlineAllocation.lua", "Core/TooltipLine.lua")
 
 local COOKED, RAW, SPICE, BREAD, FLOUR = 10, 20, 30, 40, 50

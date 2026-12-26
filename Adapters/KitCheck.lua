@@ -37,7 +37,6 @@ local KitCheck = {
     IGNORED_MAX = 6,
     -- Kit | Supply: the switch on a character who crafts for others.
     SUPPLY_TAB_WIDTH = 78,
-    SUPPLY_ROW_HEIGHT = 40,
     -- The switch's own row under the header.
     SUPPLY_SWITCH_ROW = 38,
     -- The errand strip's usable width: buttons wrap onto more rows past it.
@@ -780,81 +779,114 @@ function View:BuildSupply(page)
     -- Past MAX_HEIGHT the rows scroll, like the Kit list.
     supply.scroll = Theme.Scroller(function(kind, parent)
         return self:CreateFrame(kind, parent)
-    end, supply, 348, KitCheck.SUPPLY_ROW_HEIGHT)
+    end, supply, 348, KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP)
     supply.scroll:SetPoint("TOPLEFT", supply, "TOPLEFT", 0, 0)
     supply.scroll:SetPoint("RIGHT", supply, "RIGHT", 0, 0)
     supply:Hide()
     self.supply = supply
 end
 
+-- A group heading in the Supply list ("Bank · 2"), from a pool.
+function View:SupplyHeading(index)
+    self.supplyHeadings = self.supplyHeadings or {}
+    if self.supplyHeadings[index] == nil then
+        self.supplyHeadings[index] = Theme.Text(self.supply.scroll.content, "", "semibold", 11, "muted")
+    end
+    return self.supplyHeadings[index]
+end
+
+-- One Supply row, styled like a Kit row: icon tile, name, who it is for (and
+-- the reagents), and the count.
 function View:SupplyRow(index)
     local row = self.supplyRows[index]
     if row ~= nil then
         return row
     end
     row = self:CreateFrame("Frame", self.supply.scroll.content)
-    row:SetHeight(KitCheck.SUPPLY_ROW_HEIGHT)
-    row.line = Theme.Text(row, "", "semibold", 12, "text")
-    row.line:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -2)
-    row.line:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-    row.line:SetJustifyH("LEFT")
-    -- Long names and many alts wrap (the Craft count comes last and must
-    -- stay readable); the row grows to fit.
-    row.line:SetWordWrap(true)
-    row.alts = Theme.Text(row, "", "regular", 11, "muted")
-    row.alts:SetPoint("TOPLEFT", row.line, "BOTTOMLEFT", 12, -4)
-    row.alts:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-    row.alts:SetJustifyH("LEFT")
-    row.alts:SetWordWrap(true)
+    row:SetHeight(KitCheck.ROW_HEIGHT)
+    Theme.Fill(row, "surface")
+    Theme.Border(row, "divider")
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(30, 30)
+    row.icon:SetPoint("LEFT", row, "LEFT", 8, 0)
+    row.name = Theme.Text(row, "", "semibold", 12, "text")
+    row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -1)
+    row.name:SetPoint("RIGHT", row, "RIGHT", -70, 0)
+    row.name:SetJustifyH("LEFT")
+    row.detail = Theme.Text(row, "", "regular", 11, "muted")
+    row.detail:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
+    row.detail:SetPoint("RIGHT", row, "RIGHT", -70, 0)
+    row.detail:SetJustifyH("LEFT")
+    row.count = Theme.Text(row, "", "regular", 13, "label")
+    row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
     self.supplyRows[index] = row
     return row
 end
 
--- "→ Druid 9 · Paladin 6", stale ages dimmed.
-function KitCheck.SupplyAlts(row, now)
+-- "for Druid, Paladin", then " · 8 Raw Fish, 8 Mild Spices" for a craft.
+function KitCheck.SupplyDetail(entry, nameOf)
+    local text = entry.forWhom ~= "" and ("for " .. entry.forWhom) or ""
     local parts = {}
     local index
-    for index = 1, #row.alts do
-        local alt = row.alts[index]
-        local text = addon.SupplyPlan.AltText(alt, now)
-        if alt.stale then
-            text = Theme.ColorCode("faint") .. text .. "|r"
-        end
-        table.insert(parts, text)
+    for index = 1, #(entry.reagents or {}) do
+        local reagent = entry.reagents[index]
+        table.insert(parts, reagent.count .. " " .. tostring(nameOf ~= nil and nameOf(reagent.itemID) or reagent.itemID))
     end
-    return "→ " .. table.concat(parts, " · ")
+    if #parts > 0 then
+        text = text .. (text ~= "" and " · " or "") .. table.concat(parts, ", ")
+    elseif entry.statusText ~= nil then
+        text = text .. (text ~= "" and " · " or "") .. entry.statusText
+    end
+    return text
 end
 
--- Draws the Supply list; returns its height.
+-- Draws the Supply list, grouped Bank / Mail to <name> / Craft; returns its
+-- height.
 function View:RefreshSupply(rows)
     local top = self:HeaderHeight() + 12
     self.supply:ClearAllPoints()
     self.supply:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -top)
     self.supply:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
-    local now = self.now ~= nil and self.now() or nil
-    local y = 0
-    local index
-    for index = 1, #rows do
-        local row = self:SupplyRow(index)
-        local content = self.supply.scroll.content
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
-        row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
-        row.line:SetText(addon.SupplyPlan.Line(rows[index], self.state.nameOf))
-        row.alts:SetText(KitCheck.SupplyAlts(rows[index], now))
-        local lineHeight, altsHeight = row.line:GetStringHeight(), row.alts:GetStringHeight()
-        local height = KitCheck.SUPPLY_ROW_HEIGHT
-        if type(lineHeight) == "number" and type(altsHeight) == "number" then
-            height = math.max(height, lineHeight + altsHeight + 14)
+    local content = self.supply.scroll.content
+    local groups = addon.SupplyGroups.Build(rows)
+    self.supplyGroups = groups
+    local y, rowIndex, headingIndex = 0, 1, 1
+    local groupNumber
+    for groupNumber = 1, #groups do
+        local group = groups[groupNumber]
+        local heading = self:SupplyHeading(headingIndex)
+        heading:SetText(group.label .. " · " .. #group.rows)
+        heading:ClearAllPoints()
+        heading:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -y)
+        heading:Show()
+        headingIndex = headingIndex + 1
+        y = y + KitCheck.GROUP_HEADING
+        local index
+        for index = 1, #group.rows do
+            local entry = group.rows[index]
+            local row = self:SupplyRow(rowIndex)
+            local name, icon = self.itemInfo:Get(entry.itemID)
+            row.icon:SetTexture(icon)
+            row.name:SetText(name or entry.name)
+            row.detail:SetText(KitCheck.SupplyDetail(entry, self.state.nameOf))
+            row.count:SetText(tostring(entry.count))
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+            row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+            row.itemID = entry.itemID
+            row.group = group.kind
+            row:Show()
+            y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
+            rowIndex = rowIndex + 1
         end
-        row:SetHeight(height)
-        row.itemID = rows[index].itemID
-        row:Show()
-        y = y + height
     end
-    for index = #rows + 1, #self.supplyRows do
+    local index
+    for index = rowIndex, #self.supplyRows do
         self.supplyRows[index].itemID = nil
         self.supplyRows[index]:Hide()
+    end
+    for index = headingIndex, #(self.supplyHeadings or {}) do
+        self.supplyHeadings[index]:Hide()
     end
     -- Only the viewport counts toward the window's height.
     local view = Theme.FitScroll(self.supply.scroll, y, KitCheck.MAX_HEIGHT)
