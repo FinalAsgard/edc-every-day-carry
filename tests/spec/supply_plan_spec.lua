@@ -1011,6 +1011,33 @@ test.test("the Kit check says what is in the mail, under its own group when it c
     test.assertTrue(shown:find("From Druid", 1, true) ~= nil, shown)
 end)
 
+test.test("a remainder row after the bank part sits under In the mail when the mail covers it", function()
+    local state, database = supplyWorld(nil)
+    table.insert(database.characters.aria.characterList, carry(1, 20))
+    state:SetSource(1, "from", "druid", "Druid")
+    database.characters.aria.incoming = { { itemID = 1, count = 9, from = "druid", sentAt = 100 } }
+    state:SetCounts({ [1] = 5 })
+    local environment = FakeFrames.install({
+        C_Item = {
+            GetItemInfo = function(itemID)
+                return "Thing " .. itemID, nil, 1, 1, 1, "", "", 20, "", "icon"
+            end,
+            RequestLoadItemDataByID = function() end,
+        },
+    })
+    local view = addon.KitCheck.Create({ environment = environment, state = state,
+        itemInfo = addon.ItemInfo.Create(environment), now = function()
+            return 200
+        end,
+        bankHint = function(_, shortfall)
+            return "(6 in bank)", nil, shortfall <= 6, 6
+        end })
+    view:Build(environment.CreateFrame("Frame"))
+    local shown = table.concat(FakeFrames.visibleTexts(view.environment, view.page), "\n")
+    test.assertTrue(shown:find("In the mail", 1, true) ~= nil, "5 carried + 6 banked + 9 mailed cover 20: " .. shown)
+    test.assertTrue(shown:find("9 in mail", 1, true) ~= nil, shown)
+end)
+
 test.test("a For Storage row shows what is in the mail for the bank as a pill", function()
     local state, database = supplyWorld(nil)
     local record = database.characters.aria

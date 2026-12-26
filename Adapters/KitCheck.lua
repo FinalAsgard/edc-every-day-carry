@@ -1589,7 +1589,8 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
         -- under "In the mail" (it is not carried yet, so the Kit stays short).
         if entry.hint == nil and item.inMail ~= nil then
             entry.hint, entry.age = KitCheck.MailPill(item.inMail), KitCheck.MailText(item.inMail)
-            entry.mailed = (item.have or 0) + item.inMail.count >= (item.need or 0)
+            -- A remainder row counts the bank part as in the bags already.
+            entry.mailed = (entry.countHave or item.have or 0) + item.inMail.count >= (item.need or 0)
         end
         table.insert(prepared, entry)
     end
