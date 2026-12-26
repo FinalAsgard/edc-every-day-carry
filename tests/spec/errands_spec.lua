@@ -574,6 +574,15 @@ test.test("the plan sells Vendor extras and skips items worth nothing", function
     test.assertTrue(plan.sell.moves[1].split, "3 split off the 5")
 end)
 
+test.test("a 10 shortfall with 8 in the bank buys only the 2 left", function()
+    local plan = addon.ErrandPlan.Merchant({
+        shortfalls = { { itemID = 1, shortfall = 10, source = "vendor", inBank = 8 } },
+        goods = { [1] = { index = 1, price = 100, bundle = 1, maxStack = 20 } },
+        money = 100000,
+    })
+    test.assertEqual(2, plan.buy.count)
+end)
+
 test.test("the plan buys Vendor shortfalls less the bank, in whole bundles, never Craft rows", function()
     local plan = addon.ErrandPlan.Merchant({
         shortfalls = {

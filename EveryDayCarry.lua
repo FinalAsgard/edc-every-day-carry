@@ -220,7 +220,7 @@ local function startInterface(database, characterKey, character)
     end
     local function bankHint(itemID, shortfall)
         return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, epoch()),
-            addon.BankSnapshot.Covers(bank, itemID, shortfall)
+            addon.BankSnapshot.Covers(bank, itemID, shortfall), addon.BankSnapshot.Count(bank, itemID)
     end
     addon.bankWatcher = addon.BankWatcher.Create({
         environment = environment,

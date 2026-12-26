@@ -83,7 +83,7 @@ local function newWorld(base, loaded, universal)
     local kitCheck = addon.KitCheck.Create({ environment = environment, state = state, itemInfo = itemInfo,
         bankHint = function(itemID, shortfall)
             return addon.BankSnapshot.Hint(bank, itemID, shortfall), addon.BankSnapshot.AgeText(bank, 4600),
-                addon.BankSnapshot.Covers(bank, itemID, shortfall)
+                addon.BankSnapshot.Covers(bank, itemID, shortfall), addon.BankSnapshot.Count(bank, itemID)
         end })
     local editor = addon.BaseEditor.Create({
         environment = environment,
@@ -963,7 +963,8 @@ test.test("Still need rows show the bank hint, with its age on hover; never befo
     test.assertEqual("(9 in bank ✓)", world.kitCheck.rows[1].bank.text.text, "covers the 5 missing")
     test.assertEqual("(3 in bank)", world.kitCheck.rows[2].bank.text.text, "short of the 8 needed")
     test.assertEqual("Bank seen 1 h ago", world.kitCheck.rows[1].bank.age)
-    test.assertEqual(addon.KitCheck.CountText(12, 20), world.kitCheck.rows[2].count.text, "the bank never counts as carried")
+    test.assertEqual(addon.KitCheck.CountText(12, 15), world.kitCheck.rows[2].count.text, "the bank's part")
+    test.assertEqual(addon.KitCheck.CountText(15, 20), world.kitCheck.rows[3].count.text, "the remainder after the bank")
 end)
 
 local function tab(world, key)
@@ -1066,5 +1067,45 @@ test.test("own bank first: when the bank covers the shortfall the row shows the 
     addon.BankSnapshot.Record(world.bank, { [100] = 38, [200] = 2 }, 1000)
     world.state:SetCounts({})
     test.assertEqual("Bank", routeOf("Morning Glory Dew"), "38 in bank covers the 20: the Bank group")
-    test.assertEqual("Vendor", routeOf("Major Healing Potion"), "2 in bank doesn't cover 5")
+    test.assertEqual("Bank", routeOf("Major Healing Potion"), "2 in bank covers part of the 5: its row is first")
+end)
+
+test.test("bank first split: the banked part shows under Bank, the remainder under the source", function()
+    local world = newWorld({ carry(100, 10), carry(200, 5), carry(300, 4) })
+    local record = { displayName = "Aria", linkedLists = {}, ignores = {},
+        profiles = { { id = "custom", name = "Custom", lists = {} } }, selectedProfile = "custom" }
+    world.state.Character = function()
+        return record
+    end
+    world.state:SetSource(100, "vendor")
+    world.state:SetSource(200, "vendor")
+    world.state:SetSource(300, "vendor")
+    world.window:Show()
+    addon.BankSnapshot.Record(world.bank, { [100] = 8, [200] = 9 }, 1000)
+    world.state:SetCounts({})
+    local function rowsOf(name)
+        local found = {}
+        local index
+        for index = 1, #world.kitCheck.rows do
+            local row = world.kitCheck.rows[index]
+            if row:IsVisible() and row.name.text == name then
+                table.insert(found, row)
+            end
+        end
+        return found
+    end
+    local dew = rowsOf("Morning Glory Dew")
+    test.assertEqual(2, #dew, "10 needed, 8 in the bank: two rows")
+    test.assertEqual("Bank", dew[1].group)
+    test.assertEqual(addon.KitCheck.CountText(0, 8), dew[1].count.text)
+    test.assertEqual("(8 in bank)", dew[1].bank.text.text)
+    test.assertEqual("Vendor", dew[2].group)
+    test.assertEqual(addon.KitCheck.CountText(8, 10), dew[2].count.text, "2 left to buy")
+    test.assertFalse(dew[2].bank:IsShown(), "the bank hint stays on the Bank row")
+    local potion = rowsOf("Major Healing Potion")
+    test.assertEqual(1, #potion, "the bank covers it all: Bank only")
+    test.assertEqual("Bank", potion[1].group)
+    local elixir = rowsOf("Elixir of the Mongoose")
+    test.assertEqual(1, #elixir, "nothing banked: the source alone")
+    test.assertEqual("Vendor", elixir[1].group)
 end)

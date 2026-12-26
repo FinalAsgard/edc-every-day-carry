@@ -1462,7 +1462,19 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
         local item = items[index]
         local entry = { item = item }
         if self.bankHint ~= nil and item.need ~= nil then
-            entry.hint, entry.age, entry.covered = self.bankHint(item.itemID, item.need - (item.have or 0))
+            local banked
+            entry.hint, entry.age, entry.covered, banked = self.bankHint(item.itemID, item.need - (item.have or 0))
+            banked = banked or 0
+            if not entry.covered and banked > 0 then
+                -- Bank first: the bank's part sits under Bank (what Take
+                -- fetches), the remainder under the item's source, counted
+                -- as it will stand once the bank part is in the bags.
+                local have = item.have or 0
+                entry.covered = true
+                entry.countHave, entry.countNeed = have, have + banked
+                table.insert(prepared, entry)
+                entry = { item = item, remainder = true, countHave = have + banked, countNeed = item.need }
+            end
         end
         table.insert(prepared, entry)
     end
@@ -1493,7 +1505,11 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.icon:SetTexture(icon)
             row.name:SetText(name)
             row.source:SetText(View.SourceText(item, self.state.nameOf))
-            row.count:SetText(countText(item))
+            if entry.countNeed ~= nil then
+                row.count:SetText(KitCheck.CountText(entry.countHave, entry.countNeed))
+            else
+                row.count:SetText(countText(item))
+            end
             local hint, age, covered = entry.hint, entry.age, entry.covered
             row.section = section
             row.entry = item.entry
