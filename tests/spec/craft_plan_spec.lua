@@ -101,10 +101,10 @@ test.test("CallAvailable needs C_TradeSkillUI.CraftRecipe to be a function", fun
     test.assertFalse(CraftPlan.CallAvailable(nil))
 end)
 
-test.test("Enabled: Retail with the call; never where the call is missing; Forever stays off", function()
+test.test("Enabled: Retail with the call; never where the call is missing; Forever too", function()
     test.assertTrue(CraftPlan.Enabled(true, "retail"))
     test.assertFalse(CraftPlan.Enabled(false, "retail"))
-    test.assertFalse(CraftPlan.Enabled(true, "forever"))
+    test.assertTrue(CraftPlan.Enabled(true, "forever"))
     test.assertFalse(CraftPlan.Enabled(false, "forever"))
     test.assertFalse(CraftPlan.Enabled(true, nil))
 end)
@@ -212,11 +212,23 @@ test.test("the adapter hides the button and never crafts where the craft call is
     test.assertEqual(0, #calls)
 end)
 
-test.test("the adapter stays off on Forever even with the call present", function()
+test.test("the adapter crafts on Forever, capping from the bags when numAvailable is nil", function()
     local button, calls = fakeButton({ client = "forever" })
-    test.assertEqual(nil, button:Offer(10, 5))
-    test.assertFalse(button:Craft(10, 5))
-    test.assertEqual(0, #calls)
+    local offer = button:Offer(10, 5)
+    test.assertTrue(offer ~= nil)
+    test.assertTrue(button:Craft(10, 5))
+    test.assertEqual(1, #calls)
+    test.assertEqual(offer.count, calls[1][2])
+    test.assertEqual(nil, (fakeButton({ client = "forever", counts = {} }):Offer(10, 5)), "gone at 0")
+end)
+
+test.test("MaxCrafts treats a reagent with no count as not craftable", function()
+    local broken = { reagents = { { itemIDs = { 1 } } } }
+    test.assertEqual(0, CraftPlan.MaxCrafts(broken, function() return 99 end))
+    broken = { reagents = { { itemIDs = { 1 }, count = 1 }, { count = 2 } } }
+    test.assertEqual(0, CraftPlan.MaxCrafts(broken, function() return 99 end))
+    broken = { reagents = { { count = 2 } } }
+    test.assertEqual(0, CraftPlan.MaxCrafts(broken, function() return 99 end))
 end)
 
 test.test("the adapter stops on combat, a closed window and another profession", function()
@@ -272,8 +284,7 @@ test.test("OfferForItems offers the capped crafts for a Supply row's item count"
 end)
 
 test.test("OfferForItems follows the same gate and safety as the Kit button", function()
-    test.assertEqual(nil, (fakeButton({ client = "forever" }):OfferForItems(10, 5)))
-    test.assertEqual(nil, (fakeButton({ call = false }):OfferForItems(10, 5)))
+        test.assertEqual(nil, (fakeButton({ call = false }):OfferForItems(10, 5)))
     test.assertEqual(nil, (fakeButton({ windowOpen = false }):OfferForItems(10, 5)))
     test.assertEqual(nil, (fakeButton({ openKey = "164" }):OfferForItems(10, 5)))
     test.assertEqual(nil, (fakeButton({ status = "unscanned" }):OfferForItems(10, 5)))

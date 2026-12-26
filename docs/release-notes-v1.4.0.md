@@ -15,7 +15,7 @@ One package for WoW Forever and WoW Retail.
 ## Craft button
 
 - **Craft N** appears on rows you craft yourself, on the Kit check and on Supply's Craft group. It crafts what your reagents allow ("Craft N of M" when short) and stops in combat, with the wrong profession open, or with the window closed.
-- **Retail only for now.** Forever support depends on the Forever probe (`/edc probe tradeskill`), which has not been reviewed yet. Until it is, Forever shows the rows without the button.
+- The button works on both Forever and Retail. Forever doesn't report how many you can make, so EDC counts the reagents in your bags instead.
 
 ## For testers
 

@@ -6,13 +6,14 @@ local _, addon = ...
 -- the craft; nothing here touches it.
 --
 -- Capability gate: the button shows only when this client exposes the craft
--- call AND the client is one where crafting is enabled (Retail today; Forever
--- stays off until the /edc probe tradeskill result has been reviewed), the
+-- call AND the client is one where crafting is enabled (Retail and Forever; the
+-- Forever probe showed C_TradeSkillUI.CraftRecipe there), the
 -- profession window is open, and the recipe belongs to the open profession.
 local CraftPlan = {
-    -- Clients where the craft call is trusted. Forever is added here once its
-    -- probe result is reviewed.
-    ENABLED_CLIENTS = { retail = true },
+    -- Clients where the craft call is trusted (Forever's probe confirmed
+    -- C_TradeSkillUI.CraftRecipe; its numAvailable is nil, so MaxCrafts counts
+    -- the bags).
+    ENABLED_CLIENTS = { retail = true, forever = true },
     STOP_COMBAT = "in combat",
     STOP_CLOSED = "the profession window is closed",
     STOP_PROFESSION = "the recipe is not in the open profession",
@@ -71,6 +72,12 @@ function CraftPlan.MaxCrafts(recipe, have, numAvailable)
     local slot
     for slot = 1, #recipe.reagents do
         local reagent = recipe.reagents[slot]
+        -- A slot with no usable count or items can't be capped: none craftable.
+        if type(reagent) ~= "table" or type(reagent.count) ~= "number" or reagent.count <= 0
+            or type(reagent.itemIDs) ~= "table"
+        then
+            return 0
+        end
         local held = 0
         local index
         for index = 1, #reagent.itemIDs do

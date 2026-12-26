@@ -134,7 +134,7 @@ On a character that crafts something another character needs, the Kit check gets
 
 Rows you craft yourself get a **Craft N** button, on the Kit check (your own Craft-sourced shortfalls) and on Supply's Craft group (what alts need). It crafts as many as your reagents allow ("Craft N of M" when you can't make them all), one click per press. It only works with the matching profession window open, and it stops in combat.
 
-- **Retail only for now.** The button currently shows on WoW Retail only. Forever support depends on the Forever probe (`/edc probe tradeskill`, which reports whether the craft call exists there); until that is reviewed, Forever shows the rows without the button.
+- **Works on Forever and Retail.** Forever doesn't report how many you can make, so EDC counts the reagents in your bags instead.
 
 ## Development
 
