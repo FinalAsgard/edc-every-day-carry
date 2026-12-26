@@ -356,6 +356,9 @@ local function startInterface(database, characterKey, character)
                 onEdit = function(profileId, listId)
                     window:EditFromKit(profileId, listId)
                 end,
+                onSetStorage = function(itemID)
+                    window:EditStorage(itemID)
+                end,
                 exclusions = exclusions,
                 zone = currentZone,
                 bankHint = bankHint,

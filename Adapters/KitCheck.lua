@@ -33,6 +33,7 @@ local KitCheck = {
     IGNORED_ROW = 28,
     IGNORE = "Ignore on this character",
     EDIT = "Edit",
+    SET_STORAGE = "Set storage amount",
     -- Long lists scroll past these heights (#79).
     PROFILE_MENU_MAX = 10,
     IGNORED_MAX = 6,
@@ -75,6 +76,8 @@ function KitCheck.Create(options)
         -- (nil, listId) and opens that list; otherwise (profileId, listId)
         -- and opens the profile in its editor.
         onEdit = options.onEdit,
+        -- onSetStorage(itemID): the row menu's Set storage amount.
+        onSetStorage = options.onSetStorage,
         exclusions = options.exclusions,
         zone = options.zone,
         -- bankHint(itemID, shortfall) -> "(8 in bank)" or nil, and the age
@@ -1670,6 +1673,11 @@ function View:RowMenuActions(row)
                 self.onEdit(nil, listId)
             end })
         end
+    end
+    if self.onSetStorage ~= nil and itemID ~= nil then
+        table.insert(actions, { KitCheck.SET_STORAGE, function()
+            self.onSetStorage(itemID)
+        end })
     end
     -- A derived reagent is ignored on `recipes`: that removes it from every
     -- derived need on this character (a list's own Carry stays).

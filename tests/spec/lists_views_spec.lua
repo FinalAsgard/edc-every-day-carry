@@ -137,6 +137,8 @@ local function newWorld(base)
     world.kitCheck = addon.KitCheck.Create({ environment = environment, state = state, itemInfo = itemInfo,
         onNewList = openNewList, onEdit = function(profileId, listId)
             window:EditFromKit(profileId, listId)
+        end, onSetStorage = function(itemID)
+            window:EditStorage(itemID)
         end, exclusions = world.exclusions, zone = function()
             return world.place.zone, world.place.subzone
         end })
@@ -2514,7 +2516,7 @@ test.test("right-clicking a Still need row changes this character's source at on
     world.window:Show()
 
     click(kitRow(world, "Major Healing Potion"), "RightButton")
-    test.assertEqual("Set Source Location ›,Edit,Ignore on this character", rowMenuLabels(world))
+    test.assertEqual("Set Source Location ›,Edit,Set storage amount,Ignore on this character", rowMenuLabels(world))
     chooseRowMenu(world, "Set Source Location ›")
     test.assertTrue(world.kitCheck.rowCatcher:IsShown(), "the submenu opens in place")
     test.assertEqual("None✓,Vendor,AH,Gather,Craft (self)", rowMenuLabels(world))
@@ -2564,7 +2566,7 @@ test.test("right-clicking a Leave behind row on a shared list changes this chara
     world.window:Show()
 
     click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
-    test.assertEqual("Set Disposition ›,Edit,Ignore on this character", rowMenuLabels(world))
+    test.assertEqual("Set Disposition ›,Edit,Set storage amount,Ignore on this character", rowMenuLabels(world))
     chooseRowMenu(world, "Set Disposition ›")
     test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft,Destroy", rowMenuLabels(world))
     chooseRowMenu(world, "Mail to ›")
@@ -2747,7 +2749,7 @@ test.test("a derived row offers Set Source Location and Ignore on recipes", func
     local world = craftWorld()
 
     click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
-    test.assertEqual("Set Source Location ›,Ignore on this character", rowMenuLabels(world))
+    test.assertEqual("Set Source Location ›,Set storage amount,Ignore on this character", rowMenuLabels(world))
     chooseRowMenu(world, "Set Source Location ›")
     chooseRowMenu(world, "Vendor")
     test.assertEqual("vendor", world.database.characters.aria.sources[300].kind)
@@ -2934,4 +2936,36 @@ test.test("the Manage Storage page takes drops from the bags and edits the keep 
     test.assertEqual(20, world.database.characters.aria.storage[200])
     row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
     test.assertEqual(21, world.database.characters.aria.storage[200])
+end)
+
+test.test("Set storage amount on a Kit check row opens Manage Storage on that item, ready to type", function()
+    local world = newWorld()
+    makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    local index
+    for index = 1, 30 do
+        world.state:AddStorage(1000 + index)
+    end
+    world.window:Show()
+
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    chooseRowMenu(world, "Set storage amount")
+
+    test.assertEqual("storage", world.window.model.page)
+    test.assertEqual(1, world.database.characters.aria.storage[200], "added when it wasn't stored yet")
+    local row
+    for index = 1, #world.storage.rows do
+        if world.storage.rows[index]:IsShown() and world.storage.rows[index].itemID == 200 then
+            row = world.storage.rows[index]
+        end
+    end
+    test.assertTrue(row ~= nil)
+    test.assertTrue(row.keepBox:HasFocus(), "the amount box has focus")
+
+    -- Already stored: nothing is added twice, and the box is focused again.
+    world.window.model:ShowCompact()
+    world.window:Show()
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    chooseRowMenu(world, "Set storage amount")
+    test.assertEqual(1, world.database.characters.aria.storage[200])
+    test.assertEqual("storage", world.window.model.page)
 end)

@@ -1078,6 +1078,18 @@ function Window:EditProfile(id)
     return self:Show()
 end
 
+-- Opens the window on Manage Storage with `itemID` on the list, scrolled
+-- into view, its keep box focused.
+function Window:EditStorage(itemID)
+    local view = self.views.storage
+    if view == nil or self:Build() == nil then
+        return false
+    end
+    self:ShowPage("storage")
+    self:Show()
+    return view:Reveal(itemID)
+end
+
 -- The Kit check's row menu Edit: the profile in its editor, or, with no
 -- profile (Custom), the list that decided the row in My lists (Universal and
 -- the character's own list live on the Base loadout page).

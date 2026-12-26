@@ -433,3 +433,36 @@ function View:Reset()
         self:Refresh()
     end
 end
+
+-- Opens the page on itemID for the Kit check's "Set storage amount": adds
+-- it when it isn't stored yet, scrolls its row into view, and focuses its
+-- keep box. Returns whether the item is on the list afterwards.
+function View:Reveal(itemID)
+    if self.state:Storage()[itemID] == nil and not self:AddItem(itemID) then
+        return false
+    end
+    if self.page == nil then
+        return true
+    end
+    self:Refresh()
+    local entries = self.state:StorageEntries()
+    local index
+    for index = 1, #entries do
+        if entries[index].itemID == itemID then
+            local top = (index - 1) * (StorageEditor.ROW_HEIGHT + StorageEditor.ROW_GAP)
+            local height = type(self.scroll.GetHeight) == "function" and tonumber(self.scroll:GetHeight()) or 0
+            local offset = self.scroll.offset or 0
+            if top < offset then
+                offset = top
+            elseif height > 0 and top + StorageEditor.ROW_HEIGHT > offset + height then
+                offset = top + StorageEditor.ROW_HEIGHT - height
+            end
+            offset = math.max(0, math.min(offset, math.max(0, (self.list.contentHeight or 0) - height)))
+            self.scroll.offset = offset
+            self.scroll:SetVerticalScroll(offset)
+            self.rows[index].keepBox:SetFocus()
+            return true
+        end
+    end
+    return true
+end
