@@ -191,6 +191,24 @@ test.test("every character has a bags snapshot table; a damaged one is reset", f
     test.assertEqual(5, database.characters.bryn.bags.seenAt, "a good snapshot is kept")
 end)
 
+test.test("requests and incoming are repaired on load, and new characters start empty", function()
+    local fresh = Persistence.NewCharacter("Aria")
+    test.assertEqual(nil, next(fresh.requests))
+    test.assertEqual(0, #fresh.incoming)
+    local database = Persistence.NewDatabase()
+    database.characters.aria = { displayName = "Aria", requests = "lots", incoming = 4 }
+    database.characters.bryn = { displayName = "Bryn",
+        requests = { aria = { [5] = { count = 3, kind = "from", at = 9 }, [6] = { count = -1, kind = "from", at = 9 } } },
+        incoming = { { itemID = 5, count = 3, from = "aria", sentAt = 9 }, { itemID = 5, count = 0 } } }
+    Persistence.Repair(database)
+    test.assertEqual(nil, next(database.characters.aria.requests))
+    test.assertEqual(0, #database.characters.aria.incoming)
+    test.assertEqual(3, database.characters.bryn.requests.aria[5].count)
+    test.assertEqual(0, database.characters.bryn.requests.aria[5].storage, "a missing storage part reads 0")
+    test.assertEqual(nil, database.characters.bryn.requests.aria[6])
+    test.assertEqual(1, #database.characters.bryn.incoming)
+end)
+
 test.test("every character has a saved recipe cache; damaged entries are repaired and it survives a rekey", function()
     test.assertEqual("table", type(Persistence.NewCharacter("Aria").recipes))
     local good = { recipeID = 11, minYield = 1, reagents = { { itemIDs = { 700 }, count = 2 } } }

@@ -215,3 +215,101 @@ test.test("a request moves with the source, and a state without a clock or bag c
     state:SetSource(100, "from", "thrall", "Thrall")
     test.assertEqual(nil, next(early.characters.aria.requests), "bags not counted yet: nothing saved")
 end)
+
+test.test("Record puts sent items in transit up to the open request, less what is already there", function()
+    local incoming = {}
+    local requests = { [10] = { count = 20 }, [11] = { count = 5 } }
+    local recorded = SupplyRequests.Record(incoming, requests, { [10] = 12, [11] = 9, [12] = 3 }, "alfred", 100)
+    test.assertEqual(12, recorded[10])
+    test.assertEqual(5, recorded[11], "capped at the open request")
+    test.assertEqual(nil, recorded[12], "nobody asked for it: a Mail extra")
+    test.assertEqual(12, SupplyRequests.InTransit(incoming, 10, "alfred"))
+    recorded = SupplyRequests.Record(incoming, requests, { [10] = 30 }, "alfred", 200)
+    test.assertEqual(8, recorded[10], "20 asked less the 12 already in the mail")
+    test.assertEqual(0, SupplyRequests.InTransit(incoming, 10, "bram"), "per supplier")
+    test.assertEqual(20, SupplyRequests.InTransit(incoming, 10), "from anyone")
+    test.assertEqual(0, #(function()
+        local none = {}
+        SupplyRequests.Record(none, nil, { [10] = 5 }, "alfred", 1)
+        return none
+    end)(), "no request: nothing recorded")
+end)
+
+test.test("in transit expires after 30 days, and no longer counts past that", function()
+    local day = 86400
+    test.assertEqual(30 * day, SupplyRequests.EXPIRY_SECONDS)
+    local incoming = { { itemID = 10, count = 4, from = "alfred", sentAt = 0 },
+        { itemID = 10, count = 6, from = "alfred", sentAt = 20 * day } }
+    test.assertEqual(10, SupplyRequests.InTransit(incoming, 10, "alfred", 30 * day), "exactly 30 days still counts")
+    test.assertEqual(6, SupplyRequests.InTransit(incoming, 10, "alfred", 30 * day + 1), "the first is past its lifetime")
+    test.assertEqual(0, SupplyRequests.Expire(incoming, 30 * day))
+    test.assertEqual(1, SupplyRequests.Expire(incoming, 30 * day + 1))
+    test.assertEqual(1, #incoming)
+    test.assertEqual(6, incoming[1].count)
+end)
+
+test.test("incoming is repaired, and rekey and forget follow it", function()
+    local repaired = SupplyRequests.RepairIncoming({
+        { itemID = 10, count = 4, from = "alfred", sentAt = 50 },
+        { itemID = 10, count = 4, from = "alfred", sentAt = 20 },
+        { itemID = 0, count = 4, from = "alfred", sentAt = 1 },
+        { itemID = 10, count = 0, from = "alfred", sentAt = 1 },
+        { itemID = 10, count = 4, from = 7, sentAt = 1 },
+        { itemID = 10, count = 4, from = "alfred", sentAt = "x" },
+        "junk",
+    })
+    test.assertEqual(2, #repaired)
+    test.assertEqual(20, repaired[1].sentAt, "oldest first")
+    test.assertEqual(0, #SupplyRequests.RepairIncoming(nil))
+    local record = { incoming = { { itemID = 10, count = 4, from = "alfred", sentAt = 1 },
+        { itemID = 10, count = 2, from = "bram", sentAt = 2 } } }
+    SupplyRequests.Rekey(record, "alfred", "alfred box")
+    test.assertEqual("alfred box", record.incoming[1].from)
+    SupplyRequests.Forget(record, "alfred box")
+    test.assertEqual(1, #record.incoming)
+    test.assertEqual("bram", record.incoming[1].from)
+    local fresh = addon.Persistence.NewCharacter("Aria")
+    test.assertEqual(0, #fresh.incoming)
+end)
+
+-- Alfred (playing) supplies Aria, who asked for 20 Linen (item 100).
+local function supplierWorld()
+    local database = addon.Persistence.NewDatabase()
+    database.characters.alfred = addon.Persistence.NewCharacter("Alfred")
+    database.characters.aria = addon.Persistence.NewCharacter("Aria")
+    database.characters.aria.requests = { alfred = { [100] = { count = 20, kind = "from", storage = 0, at = 50 } } }
+    local library = addon.Library.Create(database)
+    local now = 1000
+    local state = addon.CarryState.Create({ base = database.characters.alfred.characterList, library = library,
+        characterKey = "alfred", characterName = "Alfred", clock = function()
+            return now
+        end })
+    state:SetCounts({ [100] = 30 })
+    return database, state, function(value)
+        now = value
+    end
+end
+
+test.test("a sent letter puts the requested items in transit for the requester and out of Supply", function()
+    local database, alfred = supplierWorld()
+    test.assertEqual(20, alfred:SupplyRows()[1].need)
+    local recorded = alfred:RecordSent("aria", { [100] = 12, [200] = 5 })
+    test.assertEqual(12, recorded[100])
+    test.assertEqual(nil, recorded[200])
+    test.assertEqual(12, database.characters.aria.incoming[1].count)
+    test.assertEqual("alfred", database.characters.aria.incoming[1].from)
+    test.assertEqual(1000, database.characters.aria.incoming[1].sentAt)
+    test.assertEqual(8, alfred:SupplyRows()[1].need, "no double send: 20 asked less 12 in the mail")
+    alfred:RecordSent("aria", { [100] = 50 })
+    test.assertEqual(0, #alfred:SupplyRows(), "everything asked is in the mail")
+    test.assertEqual("no recipient", select(2, alfred:RecordSent("alfred", { [100] = 1 })))
+    test.assertEqual("unknown character", select(2, alfred:RecordSent("nobody", { [100] = 1 })))
+end)
+
+test.test("Supply asks again once the mail is past its 30 days", function()
+    local _, alfred, setNow = supplierWorld()
+    alfred:RecordSent("aria", { [100] = 20 })
+    test.assertEqual(0, #alfred:SupplyRows())
+    setNow(1000 + SupplyRequests.EXPIRY_SECONDS + 1)
+    test.assertEqual(20, alfred:SupplyRows()[1].need)
+end)

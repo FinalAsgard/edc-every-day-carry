@@ -369,7 +369,7 @@ test.test("RegisterAll adds the issue's five topics, auras, then item", function
     local probe = addon.Probe.Create()
     Probes.RegisterAll(probe, readOnly({}))
 
-    test.assertEqual("bags,rest,auras,bagframes,tooltip,bank,errands,tradeskill,item", table.concat(probe.order, ","))
+    test.assertEqual("bags,rest,auras,bagframes,tooltip,bank,errands,mail,tradeskill,item", table.concat(probe.order, ","))
     local lines = probe:Lines("rest")
     test.assertContains(lines[1], "Probe: rest")
     test.assertContains(joined(lines), "IsResting: missing")

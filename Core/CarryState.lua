@@ -1083,6 +1083,11 @@ function State:SupplyRows(now, requirements)
     return addon.SupplyPlan.Build({
         currentKey = self.characterKey,
         requests = addon.SupplyRequests.AddressedTo(characters, self.characterKey),
+        inTransit = function(key, itemID)
+            local requester = self.library:Character(key)
+            return addon.SupplyRequests.InTransit(requester ~= nil and requester.incoming or nil, itemID,
+                self.characterKey, self.clock ~= nil and self.clock() or nil)
+        end,
         ownNeed = function(itemID)
             return own[itemID] ~= nil and own[itemID].min or 0
         end,
@@ -1098,6 +1103,29 @@ function State:SupplyRows(now, requirements)
         nameOf = self.nameOf,
         now = now,
     })
+end
+
+-- A letter to character `key` was sent carrying `sends` (itemID -> count):
+-- what they asked this character for, up to their open request, is now in
+-- the mail to them (SupplyRequests.Record), and Supply stops asking for it.
+-- Returns itemID -> count recorded, or nil and why.
+function State:RecordSent(key, sends)
+    if self.library == nil or self.characterKey == nil or key == self.characterKey then
+        return nil, "no recipient"
+    end
+    local requester = self.library:Character(key)
+    if requester == nil or self.clock == nil then
+        return nil, "unknown character"
+    end
+    if type(requester.incoming) ~= "table" then
+        requester.incoming = {}
+    end
+    local asked = type(requester.requests) == "table" and requester.requests[self.characterKey] or nil
+    local recorded = addon.SupplyRequests.Record(requester.incoming, asked, sends, self.characterKey, self.clock())
+    if next(recorded) ~= nil then
+        self:Changed()
+    end
+    return recorded
 end
 
 -- The items whose extras pulse at `place` (PlaceJobs.PulseItems): itemID ->

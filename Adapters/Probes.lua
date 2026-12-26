@@ -603,6 +603,16 @@ function Probes.Errands(environment)
     }
 end
 
+-- The mail send hooks supply requests rely on: whether SendMail,
+-- hooksecurefunc and the send events exist on this client.
+function Probes.Mail(environment)
+    return {
+        "Mail send: SendMail " .. has(environment.SendMail) .. ", hooksecurefunc " .. has(environment.hooksecurefunc)
+            .. ", GetSendMailItem " .. has(environment.GetSendMailItem),
+        eventLine(environment, { "MAIL_SEND_SUCCESS", "MAIL_FAILED", "MAIL_CLOSED" }),
+    }
+end
+
 -- The trade-skill reader: which C_TradeSkillUI calls exist, the events, the
 -- character's professions, and (with a profession window open) a few recipes.
 local TRADESKILL_CALLS = { "GetAllRecipeIDs", "GetRecipeInfo", "GetRecipeSchematic", "GetBaseProfessionInfo",
@@ -770,6 +780,10 @@ function Probes.RegisterAll(probe, environment)
     probe:Register("errands", "the container, merchant and mail calls errands use", function()
         return Probes.With(Probes.Errands(environment), addon.errands)
     end)
+    probe:Register("mail", "the mail send hooks supply requests use (SendMail, MAIL_SEND_SUCCESS, MAIL_FAILED)",
+        function()
+            return Probes.With(Probes.Mail(environment), addon.mailWatcher)
+        end)
     probe:Register("tradeskill", "the trade-skill API, your professions and a few recipes", function()
         return Probes.With(Probes.TradeSkill(environment), addon.recipeScanner)
     end)

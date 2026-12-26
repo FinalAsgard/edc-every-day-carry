@@ -271,6 +271,15 @@ local function startInterface(database, characterKey, character)
             return addon.BankSnapshot.Count(bank, itemID)
         end,
     })
+    -- A sent letter's requested items are in the mail to the requester.
+    addon.mailWatcher = addon.MailWatcher.Create({
+        environment = environment,
+        state = carry,
+        letterItems = function()
+            return errandApi:LetterItems()
+        end,
+    })
+    addon.mailWatcher:Start()
     -- The one credited plan: the Supply view, the glow, Attach and the
     -- craft derivation all count what the open letter already holds.
     carry:SetSupplyCredit(function(rows)

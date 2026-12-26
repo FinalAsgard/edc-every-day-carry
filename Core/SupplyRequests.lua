@@ -133,19 +133,32 @@ function SupplyRequests.Repair(requests)
     return repaired
 end
 
--- Points the supplier keys of a record's requests at `newKey`.
+-- Points the supplier keys of a record's requests, and the `from` of what
+-- is in the mail to it, at `newKey`.
 function SupplyRequests.Rekey(record, oldKey, newKey)
     local requests = type(record.requests) == "table" and record.requests or nil
     if requests ~= nil and requests[oldKey] ~= nil and requests[newKey] == nil then
         requests[newKey] = requests[oldKey]
         requests[oldKey] = nil
     end
+    local index
+    for index = 1, #(type(record.incoming) == "table" and record.incoming or {}) do
+        if record.incoming[index].from == oldKey then
+            record.incoming[index].from = newKey
+        end
+    end
 end
 
--- Drops a record's requests addressed to `key`.
+-- Drops a record's requests addressed to `key`, and what is in the mail from it.
 function SupplyRequests.Forget(record, key)
     if type(record.requests) == "table" then
         record.requests[key] = nil
+    end
+    local index
+    for index = #(type(record.incoming) == "table" and record.incoming or {}), 1, -1 do
+        if record.incoming[index].from == key then
+            table.remove(record.incoming, index)
+        end
     end
 end
 
@@ -166,4 +179,89 @@ function SupplyRequests.AddressedTo(characters, currentKey)
         end
     end
     return result
+end
+
+-- Items in the mail to a character: characters[key].incoming = { { itemID,
+-- count, from = supplierKey, sentAt }, ... }. The supplier adds to it when a
+-- letter carrying requested items is sent; the requester clears it.
+--
+-- How long WoW keeps a letter: anything still in transit after this is
+-- dropped, a safety net for bounced or deleted mail.
+SupplyRequests.EXPIRY_SECONDS = 30 * 86400
+
+local function live(entry, now)
+    return now == nil or now - entry.sentAt <= SupplyRequests.EXPIRY_SECONDS
+end
+
+-- How many of itemID are in the mail from `from` (nil: from anyone). With
+-- `now`, letters past their lifetime no longer count.
+function SupplyRequests.InTransit(incoming, itemID, from, now)
+    local total = 0
+    local index
+    for index = 1, #(incoming or {}) do
+        local entry = incoming[index]
+        if entry.itemID == itemID and (from == nil or entry.from == from) and live(entry, now) then
+            total = total + entry.count
+        end
+    end
+    return total
+end
+
+-- Records a sent letter: for each attached item (sends: itemID -> count),
+-- the count up to the requester's open request to `from` (requests: itemID
+-- -> { count, ... }, the requester's saved asks of this supplier) less what
+-- is already in transit. Items beyond the request (Mail extras) or nobody
+-- asked for are not recorded. Returns itemID -> count recorded.
+function SupplyRequests.Record(incoming, requests, sends, from, now)
+    local recorded = {}
+    local itemID, count
+    for itemID, count in pairs(sends or {}) do
+        local request = type(requests) == "table" and requests[itemID] or nil
+        if request ~= nil and isWhole(count) and count > 0 then
+            local open = request.count - SupplyRequests.InTransit(incoming, itemID, from, now)
+            local take = math.min(count, open)
+            if take > 0 then
+                table.insert(incoming, { itemID = itemID, count = take, from = from, sentAt = now })
+                recorded[itemID] = take
+            end
+        end
+    end
+    return recorded
+end
+
+-- Drops what has been in transit past EXPIRY_SECONDS. Returns how many
+-- entries went.
+function SupplyRequests.Expire(incoming, now)
+    local dropped = 0
+    local index
+    for index = #incoming, 1, -1 do
+        if not live(incoming[index], now) then
+            table.remove(incoming, index)
+            dropped = dropped + 1
+        end
+    end
+    return dropped
+end
+
+-- Keeps only well-formed entries: a whole positive item ID and count, a text
+-- supplier key and a numeric time. Oldest first.
+function SupplyRequests.RepairIncoming(incoming)
+    local repaired = {}
+    if type(incoming) ~= "table" then
+        return repaired
+    end
+    local key, entry
+    for key, entry in pairs(incoming) do
+        if type(key) == "number" and type(entry) == "table" and isWhole(entry.itemID) and entry.itemID > 0
+            and isWhole(entry.count) and entry.count > 0 and validKey(entry.from)
+            and type(entry.sentAt) == "number"
+        then
+            table.insert(repaired, { itemID = entry.itemID, count = entry.count, from = entry.from,
+                sentAt = entry.sentAt })
+        end
+    end
+    table.sort(repaired, function(a, b)
+        return a.sentAt < b.sentAt
+    end)
+    return repaired
 end

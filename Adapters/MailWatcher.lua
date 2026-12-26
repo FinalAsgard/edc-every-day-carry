@@ -1,0 +1,115 @@
+local _, addon = ...
+
+-- Records items in the mail when this character sends a letter that carries
+-- what another character asked it for (CarryState:RecordSent), so Supply
+-- stops asking for them and the requester's Kit check says "in the mail".
+-- EDC never sends: the player clicks Send.
+--
+-- Best guesses, checked with /edc probe mail:
+--   SendMail(recipient, subject, body) is hooked with hooksecurefunc; at that
+--   moment the letter's recipient and attachments are snapshotted
+--   (the attachments stay in the letter until the send succeeds).
+--   MAIL_SEND_SUCCESS records the snapshot; MAIL_FAILED and MAIL_CLOSED
+--   discard it. A client missing SendMail, hooksecurefunc or the events
+--   simply records nothing.
+local MailWatcher = {
+    EVENTS = { "MAIL_SEND_SUCCESS", "MAIL_FAILED", "MAIL_CLOSED" },
+}
+addon.MailWatcher = MailWatcher
+
+local Watcher = {}
+Watcher.__index = Watcher
+
+-- options: environment, state (CarryState), letterItems (function ->
+-- itemID -> count of the letter being written)
+function MailWatcher.Create(options)
+    return setmetatable({
+        environment = options.environment,
+        state = options.state,
+        letterItems = options.letterItems,
+        counts = { snapshots = 0, recorded = 0, discarded = 0 },
+    }, Watcher)
+end
+
+-- The character a letter to `name` goes to, or nil: names compared the way
+-- the Attach errand does (realm trimmed, case ignored).
+function Watcher:Resolve(name)
+    local state = self.state
+    local wanted = string.lower(addon.ErrandPlan.Recipient(name, state.characterName) or "")
+    if wanted == "" then
+        return nil
+    end
+    local characters = state:Characters()
+    local index
+    for index = 1, #characters do
+        local character = characters[index]
+        if not character.current then
+            local mailName = state:MailName(character.key) or character.name
+            if string.lower(addon.ErrandPlan.Recipient(mailName, state.characterName) or "") == wanted then
+                return character.key
+            end
+        end
+    end
+    return nil
+end
+
+-- SendMail was called: remember who it goes to and what it carries.
+function Watcher:Snapshot(recipient)
+    local items = {}
+    if type(self.letterItems) == "function" then
+        local ok, held = pcall(self.letterItems)
+        items = ok and type(held) == "table" and held or {}
+    end
+    self.counts.snapshots = self.counts.snapshots + 1
+    self.snapshot = { recipient = recipient, items = items }
+end
+
+function Watcher:OnEvent(event)
+    local snapshot = self.snapshot
+    self.snapshot = nil
+    if snapshot == nil then
+        return
+    end
+    if event ~= "MAIL_SEND_SUCCESS" then
+        self.counts.discarded = self.counts.discarded + 1
+        return
+    end
+    local key = self:Resolve(snapshot.recipient)
+    if key ~= nil and next(snapshot.items) ~= nil then
+        local recorded = self.state:RecordSent(key, snapshot.items)
+        if recorded ~= nil and next(recorded) ~= nil then
+            self.counts.recorded = self.counts.recorded + 1
+        end
+    end
+end
+
+function Watcher:Start()
+    local environment = self.environment
+    if type(environment.CreateFrame) ~= "function" or type(environment.hooksecurefunc) ~= "function"
+        or type(environment.SendMail) ~= "function"
+    then
+        return false
+    end
+    local frame = environment.CreateFrame("Frame")
+    local index
+    for index = 1, #MailWatcher.EVENTS do
+        pcall(frame.RegisterEvent, frame, MailWatcher.EVENTS[index])
+    end
+    frame:SetScript("OnEvent", function(_, event)
+        self:OnEvent(event)
+    end)
+    self.frame = frame
+    self.hooked = pcall(environment.hooksecurefunc, "SendMail", function(recipient)
+        self:Snapshot(recipient)
+    end)
+    return self.hooked
+end
+
+-- `/edc probe mail`: what EDC saw.
+function Watcher:ProbeLines()
+    return {
+        "EDC mail: send hook " .. (self.hooked and "installed" or "missing (nothing is recorded in transit)")
+            .. ", letters seen " .. self.counts.snapshots .. ", recorded " .. self.counts.recorded
+            .. ", discarded " .. self.counts.discarded,
+    }
+end

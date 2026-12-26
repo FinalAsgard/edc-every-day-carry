@@ -63,6 +63,7 @@ local MANIFEST_FILES = {
     "Adapters/PlaceWatcher.lua",
     "Adapters/ErrandRunner.lua",
     "Adapters/Errands.lua",
+    "Adapters/MailWatcher.lua",
     "Adapters/BagOverlay.lua",
     "Adapters/TooltipHook.lua",
     "Adapters/BankWatcher.lua",

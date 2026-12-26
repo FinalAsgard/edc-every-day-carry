@@ -111,6 +111,7 @@ function Persistence.NewCharacter(displayName, class)
         bank = {},
         storage = {},
         requests = {},
+        incoming = {},
         bags = {},
         settings = {},
     }
@@ -325,6 +326,8 @@ local function repairCharacters(characters, lists)
             character.storage = addon.StorageList.Repair(character.storage)
             -- What it asks the other characters for; added in 1.5.0, no conversion.
             character.requests = addon.SupplyRequests.Repair(character.requests)
+            -- Items in the mail to it, also added in 1.5.0.
+            character.incoming = addon.SupplyRequests.RepairIncoming(character.incoming)
             character.bags = tableOr(character.bags, {})
             character.settings = tableOr(character.settings, {})
             if character.lastSeen ~= nil and type(character.lastSeen) ~= "number" then
