@@ -219,8 +219,9 @@ end
 
 function State:Summary()
     local requirements, names, derivation = self:Derivation()
+    local applied = addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf)
     local summary = CarrySummary.Build({
-        requirements = addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf),
+        requirements = applied,
         carried = self.counts,
         nameOf = self.nameOf,
         activeLists = names,
@@ -232,7 +233,15 @@ function State:Summary()
     end
     return addon.StorageList.Split(summary, self:Storage(), function(itemID)
         return self:BankCount(itemID)
-    end)
+    end, {
+        tracked = function(itemID)
+            return applied[itemID] ~= nil
+        end,
+        have = function(itemID)
+            return math.max(0, (self.counts[itemID] or 0) - ((self.worn or {})[itemID] or 0))
+        end,
+        nameOf = self.nameOf,
+    })
 end
 
 -- The character list's editor (EditableList). The base list's own edits

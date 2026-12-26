@@ -337,3 +337,23 @@ test.test("keep in bank first: surplus tops up the bank, mail and sell see only 
     database.characters.aria.bank = { seenAt = 1, counts = { [2589] = 9 } }
     test.assertEqual(4, aria:Jobs().leaveBehind[1].extra, "a full bank splits nothing")
 end)
+
+test.test("a stored item on no list is stashed up to keep and its excess gets the disposition", function()
+    local database, aria = sharedWorld()
+    aria:SetCounts({ [7777] = 9 })
+    aria:AddStorage(7777)
+    aria:SetStorageKeep(7777, 5)
+    aria:SetAction(7777, "vendor")
+    database.characters.aria.bank = { seenAt = 1, counts = { [7777] = 2 } }
+    local jobs = aria:Jobs()
+    local stash, sell
+    for _, job in ipairs(jobs.leaveBehind) do
+        if job.itemID == 7777 and job.action == "bank" then
+            stash = job.extra
+        elseif job.itemID == 7777 and job.action == "vendor" then
+            sell = job.extra
+        end
+    end
+    test.assertEqual(3, stash, "5 kept - 2 banked")
+    test.assertEqual(6, sell, "9 carried - 3 stashed")
+end)

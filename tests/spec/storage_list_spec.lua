@@ -90,3 +90,31 @@ test.test("split: a bank never seen has no storage effects", function()
     test.assertEqual(0, #summary.storing)
     test.assertEqual(10, summary.leaveBehind[1].extra)
 end)
+
+test.test("split: a stored item on no carry list is stashed up to keep, the excess gets its disposition", function()
+    local function split(bank, have)
+        return StorageList.Split({ leaveBehind = {}, stillNeed = {}, allSet = true }, { [500] = 10 }, function()
+            return bank
+        end, {
+            tracked = function()
+                return false
+            end,
+            have = function()
+                return have
+            end,
+            nameOf = function()
+                return "Moonroot"
+            end,
+        })
+    end
+    local summary = split(4, 20)
+    test.assertEqual(6, summary.storing[1].extra, "10 kept - 4 banked")
+    test.assertEqual(14, summary.leaveBehind[1].extra, "the excess goes by disposition")
+    summary = split(4, 5)
+    test.assertEqual(5, summary.storing[1].extra)
+    test.assertEqual(0, #summary.leaveBehind)
+    summary = split(nil, 20)
+    test.assertEqual(0, #summary.storing, "bank never seen: no storage effects")
+    test.assertEqual(0, #summary.leaveBehind)
+    test.assertFalse(split(12, 0).allSet == false, "nothing carried, nothing to do")
+end)

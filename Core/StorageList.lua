@@ -103,8 +103,11 @@ end
 -- last seen, or nil when never seen. Each row's extra drops by what the
 -- bank still wants (rows left with none go); what moved is returned as
 -- `storing`: { { itemID, extra, name, ... } } with the row's other fields.
--- Mutates and returns the summary.
-function StorageList.Split(summary, storage, bankCount)
+-- Stored items on no carry list (options.tracked(itemID) false) have no
+-- maximum: their bag stock (options.have(itemID), options.nameOf) tops up
+-- the bank, and anything above that is Leave behind with the item's
+-- disposition. Mutates and returns the summary.
+function StorageList.Split(summary, storage, bankCount, options)
     local leave, storing = {}, {}
     local index
     for index = 1, #summary.leaveBehind do
@@ -123,6 +126,38 @@ function StorageList.Split(summary, storage, bankCount)
         if item.extra > 0 then
             table.insert(leave, item)
         end
+    end
+    if options ~= nil then
+        local untracked = {}
+        local itemID
+        for itemID in pairs(storage) do
+            if not options.tracked(itemID) then
+                table.insert(untracked, itemID)
+            end
+        end
+        table.sort(untracked)
+        for index = 1, #untracked do
+            itemID = untracked[index]
+            local have = options.have(itemID)
+            local held = math.min(have, StorageList.Wanted(storage[itemID], bankCount(itemID)))
+            local name = options.nameOf ~= nil and options.nameOf(itemID) or ""
+            if held > 0 then
+                table.insert(storing, { itemID = itemID, have = have, max = 0, extra = held, mode = "limit",
+                    source = "Storage list", name = name })
+            end
+            if have - held > 0 and bankCount(itemID) ~= nil then
+                table.insert(leave, { itemID = itemID, have = have, max = 0, extra = have - held, mode = "limit",
+                    source = "Storage list", name = name })
+            end
+        end
+        local function byName(a, b)
+            if a.name ~= b.name then
+                return a.name < b.name
+            end
+            return a.itemID < b.itemID
+        end
+        table.sort(leave, byName)
+        table.sort(storing, byName)
     end
     summary.leaveBehind = leave
     summary.storing = storing
