@@ -11,6 +11,7 @@ local WindowModel = {
         { id = "profiles", label = "Mission profiles" },
         { id = "lists", label = "My lists" },
         { id = "library", label = "Library" },
+        { id = "storage", label = "Manage storage" },
         { id = "settings", label = "Settings", bottom = true },
     },
     -- The round icon's center, in the frame's units from its top-left.

@@ -393,6 +393,12 @@ local function startInterface(database, characterKey, character)
                     window:ShowPage("library")
                 end,
             }),
+            storage = addon.StorageEditor.Create({
+                environment = environment,
+                state = carry,
+                itemInfo = itemInfo,
+                characterName = getCharacterName,
+            }),
             library = addon.LibraryBrowser.Create({
                 environment = environment,
                 state = carry,

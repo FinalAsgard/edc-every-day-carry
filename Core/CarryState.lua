@@ -674,6 +674,67 @@ function State:MailName(key)
     return self.library ~= nil and self.library:MailName(key) or nil
 end
 
+-- This character's storage list: the items to keep in the bank, with amounts
+-- (see StorageList). Edits save at once and tell the views.
+function State:Storage()
+    local character = self:Character()
+    if character == nil then
+        return {}
+    end
+    if type(character.storage) ~= "table" then
+        character.storage = {}
+    end
+    return character.storage
+end
+
+-- { itemID, keep } by item name.
+function State:StorageEntries()
+    return addon.StorageList.Entries(self:Storage(), self.nameOf)
+end
+
+function State:AddStorage(itemID)
+    if self:Character() == nil then
+        return nil, "no library"
+    end
+    local ok, reason = addon.StorageList.Add(self:Storage(), itemID)
+    if ok then
+        self:Changed()
+    end
+    return ok, reason
+end
+
+function State:SetStorageKeep(itemID, value)
+    if self:Character() == nil then
+        return nil, "no library"
+    end
+    local keep, reason = addon.StorageList.SetKeep(self:Storage(), itemID, value)
+    if keep ~= nil then
+        self:Changed()
+    end
+    return keep, reason
+end
+
+function State:RemoveStorage(itemID)
+    if self:Character() == nil then
+        return nil, "no library"
+    end
+    local ok, reason = addon.StorageList.Remove(self:Storage(), itemID)
+    if ok then
+        self:Changed()
+    end
+    return ok, reason
+end
+
+-- The count in this character's bank as last seen, or nil when the bank has
+-- never been seen.
+function State:BankCount(itemID)
+    local character = self:Character()
+    if character == nil then
+        return nil
+    end
+    return addon.BankSnapshot.Count(character.bank, itemID)
+end
+
 -- The editor (EditableList) for a list by its source id: Universal, the
 -- character list, or a linked library list. Nil for anything else.
 function State:EditorFor(listId)

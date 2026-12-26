@@ -1,0 +1,55 @@
+local test = require("tests.test_helper")
+
+local addon = test.newAddon("Core/StorageList.lua")
+local StorageList = addon.StorageList
+
+test.test("adding an item to storage keeps 1 by default and refuses duplicates and bad IDs", function()
+    local storage = {}
+    test.assertTrue(StorageList.Add(storage, 100))
+    test.assertEqual(1, storage[100])
+    local ok, reason = StorageList.Add(storage, 100)
+    test.assertEqual(nil, ok)
+    test.assertEqual("duplicate", reason)
+    test.assertEqual("unknown id", select(2, StorageList.Add(storage, 0)))
+    test.assertEqual("unknown id", select(2, StorageList.Add(storage, 1.5)))
+end)
+
+test.test("the keep amount is set from numbers or typed text and stays at least 1", function()
+    local storage = { [100] = 1 }
+    test.assertEqual(20, StorageList.SetKeep(storage, 100, "20"))
+    test.assertEqual(20, storage[100])
+    test.assertEqual(1, StorageList.SetKeep(storage, 100, 0))
+    test.assertEqual(3, StorageList.SetKeep(storage, 100, 3.7))
+    test.assertEqual("not a number", select(2, StorageList.SetKeep(storage, 100, "abc")))
+    test.assertEqual(3, storage[100], "unchanged")
+    test.assertEqual("not stored", select(2, StorageList.SetKeep(storage, 200, 5)))
+end)
+
+test.test("removing takes an item off the storage list", function()
+    local storage = { [100] = 4 }
+    test.assertTrue(StorageList.Remove(storage, 100))
+    test.assertEqual(nil, storage[100])
+    test.assertEqual("not stored", select(2, StorageList.Remove(storage, 100)))
+end)
+
+test.test("repair keeps usable entries and drops the rest, with no conversion needed", function()
+    local repaired = StorageList.Repair({ [100] = 20, [200] = 0, [300] = "x", [-4] = 3, [5.5] = 2, name = 4 })
+    test.assertEqual(20, repaired[100])
+    test.assertEqual(1, repaired[200], "a keep below 1 becomes 1")
+    test.assertEqual(nil, repaired[300])
+    test.assertEqual(nil, repaired[-4])
+    test.assertEqual(nil, repaired[5.5])
+    test.assertEqual(nil, repaired.name)
+    test.assertEqual(0, #StorageList.Entries(StorageList.Repair(nil)))
+end)
+
+test.test("entries come back by name, then item ID", function()
+    local names = { [1] = "Silk", [2] = "Linen", [3] = "linen" }
+    local entries = StorageList.Entries({ [1] = 5, [2] = 6, [3] = 7 }, function(itemID)
+        return names[itemID]
+    end)
+    test.assertEqual(2, entries[1].itemID)
+    test.assertEqual(3, entries[2].itemID)
+    test.assertEqual(1, entries[3].itemID)
+    test.assertEqual(5, entries[3].keep)
+end)

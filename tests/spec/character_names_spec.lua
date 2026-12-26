@@ -49,7 +49,7 @@ test.test("Forever: a second value that's the realm, or missing, gives no full n
 end)
 
 local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
-    "Core/Persistence.lua", "Core/Library.lua")
+    "Core/StorageList.lua", "Core/Persistence.lua", "Core/Library.lua")
 
 test.test("logging in saves the full name and keeps it when the client can't say", function()
     local saved = { database = nil }

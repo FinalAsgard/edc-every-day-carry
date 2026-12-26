@@ -109,6 +109,7 @@ function Persistence.NewCharacter(displayName, class)
         actions = {},
         recipes = {},
         bank = {},
+        storage = {},
         bags = {},
         settings = {},
     }
@@ -319,6 +320,8 @@ local function repairCharacters(characters, lists)
             addon.CharacterRoutes.Repair(character, key)
             character.recipes = addon.RecipeBook.Repair(character.recipes)
             character.bank = tableOr(character.bank, {})
+            -- Items to keep in the bank, with amounts; added in 1.5.0, no conversion.
+            character.storage = addon.StorageList.Repair(character.storage)
             character.bags = tableOr(character.bags, {})
             character.settings = tableOr(character.settings, {})
             if character.lastSeen ~= nil and type(character.lastSeen) ~= "number" then

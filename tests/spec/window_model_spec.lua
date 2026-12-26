@@ -36,8 +36,8 @@ test.test("the side panel lists its pages with Settings at the bottom", function
     for index = 1, #WindowModel.PAGES do
         table.insert(labels, WindowModel.PAGES[index].label)
     end
-    test.assertEqual("Base loadout,Mission profiles,My lists,Library,Settings", table.concat(labels, ","))
-    test.assertTrue(WindowModel.PAGES[5].bottom)
+    test.assertEqual("Base loadout,Mission profiles,My lists,Library,Manage storage,Settings", table.concat(labels, ","))
+    test.assertTrue(WindowModel.PAGES[6].bottom)
 end)
 
 test.test("the Dev build's titles carry its own short name", function()

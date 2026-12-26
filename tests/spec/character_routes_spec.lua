@@ -1,7 +1,7 @@
 local test = require("tests.test_helper")
 
 local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua",
-    "Core/RouteMenus.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/Library.lua",
+    "Core/RouteMenus.lua", "Core/StorageList.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/Library.lua",
     "Core/ActiveRequirements.lua")
 local CharacterRoutes = addon.CharacterRoutes
 local Persistence = addon.Persistence

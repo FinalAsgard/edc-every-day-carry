@@ -5,7 +5,7 @@ local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
     "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
-    "Core/Persistence.lua",
+    "Core/StorageList.lua", "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
@@ -31,6 +31,7 @@ local addon = test.newAddon(
     "Adapters/BaseEditor.lua",
     "Adapters/MyLists.lua",
     "Adapters/MissionProfiles.lua",
+    "Adapters/StorageEditor.lua",
     "Adapters/NewListDialog.lua",
     "Adapters/LibraryBrowser.lua",
     "Adapters/CategorySettings.lua",
@@ -147,6 +148,10 @@ local function newWorld(base)
         onNewList = openNewList, characterName = function()
             return "Aria"
         end })
+    world.storage = addon.StorageEditor.Create({ environment = environment, state = state, itemInfo = itemInfo,
+        characterName = function()
+            return "Aria"
+        end })
     world.browser = addon.LibraryBrowser.Create({ environment = environment, state = state, itemInfo = itemInfo,
         onCopied = function(id)
             window:EditList(id)
@@ -164,6 +169,7 @@ local function newWorld(base)
             base = addon.BaseEditor.Create({ environment = environment, state = state, itemInfo = itemInfo }),
             profiles = world.profiles,
             lists = world.lists,
+            storage = world.storage,
             library = world.browser,
         },
         settingsCards = { world.categories, world.excluded, world.characters },
@@ -2857,4 +2863,75 @@ test.test("the Kit check's Lists dropdown is the shared ListsMenu widget", funct
     test.assertEqual(world.kitCheck.listsMenu.menu, world.kitCheck.menu)
     click(world.kitCheck.listsChip)
     test.assertFalse(world.kitCheck.listsMenu:IsShown(), "the chip toggles it closed")
+end)
+
+local function openStorage(world)
+    world.window:Show()
+    world.window:ShowPage("storage")
+end
+
+local function storageRows(world)
+    local rows = {}
+    local index
+    for index = 1, #world.storage.rows do
+        if world.storage.rows[index]:IsShown() then
+            table.insert(rows, world.storage.rows[index])
+        end
+    end
+    return rows
+end
+
+test.test("the Manage Storage page adds by typing, refuses duplicates, and removes", function()
+    local world = newWorld()
+    openStorage(world)
+    test.assertContains(texts(world, world.storage.page), "Nothing yet.")
+
+    world.storage.addBox:SetText("100")
+    world.storage.addBox.scripts.OnEnterPressed(world.storage.addBox)
+    test.assertEqual(1, world.database.characters.aria.storage[100])
+    test.assertEqual("", world.storage.addBox:GetText())
+    local rows = storageRows(world)
+    test.assertEqual(1, #rows)
+    test.assertEqual("Morning Glory Dew", rows[1].name.text)
+    test.assertEqual("Bank not seen", rows[1].bank.text)
+    test.assertEqual(nil, string.find(texts(world, world.storage.page), "Nothing yet.", 1, true))
+
+    world.storage.addBox:SetText("100")
+    world.storage.addBox.scripts.OnEnterPressed(world.storage.addBox)
+    test.assertContains(texts(world, world.storage.page), "Already on the storage list.")
+    test.assertEqual(1, #storageRows(world))
+
+    click(rows[1].removeButton)
+    test.assertEqual(nil, world.database.characters.aria.storage[100])
+    test.assertEqual(0, #storageRows(world))
+end)
+
+test.test("the Manage Storage page takes drops from the bags and edits the keep amount", function()
+    local world = newWorld()
+    openStorage(world)
+    world.cursor.item = 200
+    world.storage.addHolder.scripts.OnReceiveDrag(world.storage.addHolder)
+    test.assertEqual(1, world.database.characters.aria.storage[200])
+    test.assertEqual(nil, world.cursor.item, "the item goes back to the bag")
+
+    world.cursor.item = 300
+    world.storage.scroll.scripts.OnReceiveDrag(world.storage.scroll)
+    test.assertEqual(1, world.database.characters.aria.storage[300])
+
+    world.database.characters.aria.bank = { seenAt = 10, counts = { [200] = 15 } }
+    world.state:Changed()
+    local row
+    local index
+    for index = 1, #storageRows(world) do
+        if storageRows(world)[index].itemID == 200 then
+            row = storageRows(world)[index]
+        end
+    end
+    test.assertEqual("In bank: 15", row.bank.text)
+    row.keepBox:SetFocus()
+    row.keepBox:SetText("20")
+    row.keepBox.scripts.OnEditFocusLost(row.keepBox)
+    test.assertEqual(20, world.database.characters.aria.storage[200])
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    test.assertEqual(21, world.database.characters.aria.storage[200])
 end)

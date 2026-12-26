@@ -22,6 +22,7 @@ Core/CharacterRoutes.lua
 Core/RecipeBook.lua
 Core/DerivedNeeds.lua
 Core/RouteMenus.lua
+Core/StorageList.lua
 Core/Persistence.lua
 Core/Lifecycle.lua
 Core/LibraryCheck.lua
@@ -65,6 +66,7 @@ Adapters/KitCheck.lua
 Adapters/BaseEditor.lua
 Adapters/MyLists.lua
 Adapters/MissionProfiles.lua
+Adapters/StorageEditor.lua
 Adapters/NewListDialog.lua
 Adapters/LibraryBrowser.lua
 Adapters/CategorySettings.lua

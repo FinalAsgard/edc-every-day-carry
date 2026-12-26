@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/Persistence.lua")
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/StorageList.lua", "Core/Persistence.lua")
 local Persistence = addon.Persistence
 
 local function newClient(database)
@@ -235,6 +235,7 @@ test.test("damaged characters are repaired or dropped", function()
             linkedLists = { healing = true, bad = "yes", [4] = true },
             activeLists = "none",
             bank = 5,
+            storage = { [100] = 20, [200] = "x" },
             lastSeen = 100,
         },
         ["thrall-area52"] = { displayName = 9, class = {}, lastSeen = "today" },
@@ -255,6 +256,8 @@ test.test("damaged characters are repaired or dropped", function()
     test.assertEqual("custom", aria.profiles[1].id, "a damaged character still gets Custom")
     test.assertEqual("custom", aria.selectedProfile)
     test.assertEqual("table", type(aria.bank))
+    test.assertEqual(20, aria.storage[100])
+    test.assertEqual(nil, aria.storage[200])
     test.assertEqual(100, aria.lastSeen)
 
     local thrall = database.characters["thrall-area52"]

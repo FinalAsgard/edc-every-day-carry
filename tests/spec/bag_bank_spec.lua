@@ -5,7 +5,7 @@ local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
     "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
-    "Core/Persistence.lua",
+    "Core/StorageList.lua", "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/Requirement.lua",
     "Core/OutlineAllocation.lua",
