@@ -499,17 +499,42 @@ test.test("a request credits the mail once: the supplier takes off its own lette
     test.assertEqual(5, aria:StorageNeeds()[1].need, "errands: the Kit takes its mail first")
     test.assertEqual(10, record.requests.alfred[100].count,
         "30 wanted, 20 held: the 10 asked, of which Alfred's 5 in the mail come off on his side")
+    local alfred = addon.CarryState.Create({ base = database.characters.alfred.characterList,
+        library = addon.Library.Create(database), characterKey = "alfred", characterName = "Alfred",
+        clock = function()
+            return 1000
+        end })
+    alfred:SetCounts({ [100] = 30 })
+    test.assertEqual(5, alfred:SupplyRows()[1].need, "Alfred takes his 5 off once: 10 asked less 5 in the mail")
 end)
 
-test.test("a changed source does not ask again for what is in the mail from the old supplier", function()
-    local database, aria = mailWorld(12)
+local function supplierState(database, key, name, now)
+    local state = addon.CarryState.Create({ base = database.characters[key].characterList,
+        library = addon.Library.Create(database), characterKey = key, characterName = name,
+        clock = function()
+            return now()
+        end })
+    state:SetCounts({ [100] = 30 })
+    return state
+end
+
+test.test("a changed source asks the new supplier for the whole need; each takes off only its own mail", function()
+    local database, aria, setNow = mailWorld(12)
     local record = database.characters.aria
     database.characters.bram = addon.Persistence.NewCharacter("Bram")
     test.assertEqual(15, record.requests.alfred[100].count, "the old supplier: 20 - 5, its own mail counted by it")
     aria:SetSource(100, "from", "bram", "Bram")
     test.assertEqual(nil, record.requests.alfred, "nothing more asked of the old supplier")
-    test.assertEqual(3, record.requests.bram[100].count, "15 short less the 12 Alfred sent")
+    test.assertEqual(15, record.requests.bram[100].count, "the whole 15 short: Alfred's mail is not taken off")
     test.assertEqual(12, SupplyRequests.InTransit(record.incoming, 100), "Alfred's letter is still on its way")
+    local now = 1000
+    local bram = supplierState(database, "bram", "Bram", function()
+        return now
+    end)
+    test.assertEqual(15, bram:SupplyRows()[1].need, "Bram sent nothing, so he sees all 15")
+    now = 900 + SupplyRequests.EXPIRY_SECONDS + 1
+    setNow(now)
+    test.assertEqual(15, bram:SupplyRows()[1].need, "still all 15 once Alfred's letter has expired")
 end)
 
 test.test("with the bank open, the live-need trim waits for coherent counts", function()
@@ -525,6 +550,27 @@ test.test("with the bank open, the live-need trim waits for coherent counts", fu
     aria:SetCounts({ [100] = 18 })
     aria:SetBankOpen(false)
     test.assertEqual(2, SupplyRequests.InTransit(record.incoming, 100), "closing trims to the live need")
+end)
+
+test.test("closing the bank with a bag rescan pending trims nothing until the rescan's counts", function()
+    local database, aria = mailWorld(12)
+    local record = database.characters.aria
+    local pending = false
+    aria:SetBagScanPending(function()
+        return pending
+    end)
+    aria:SetBankOpen(true)
+    aria:SetCounts({ [100] = 18 })
+    pending = true
+    aria:SetBankOpen(false)
+    test.assertEqual(12, SupplyRequests.InTransit(record.incoming, 100), "stale bag counts trim nothing")
+    aria:Changed()
+    test.assertEqual(12, SupplyRequests.InTransit(record.incoming, 100), "nor does any save before the rescan")
+    pending = false
+    aria:SetCounts({ [100] = 5 })
+    test.assertEqual(12, SupplyRequests.InTransit(record.incoming, 100), "the deposit left 15 short: still owed")
+    aria:SetCounts({ [100] = 18 })
+    test.assertEqual(2, SupplyRequests.InTransit(record.incoming, 100), "a fresh count trims to the live need")
 end)
 
 test.test("saving requests works out the own requirements once and each kind of storage need once per change", function()

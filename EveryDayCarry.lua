@@ -193,6 +193,11 @@ local function startInterface(database, characterKey, character)
         end
         carry:SetCounts(counts, worn)
     end)
+    -- The mail trim waits for a pending rescan (stale bag counts after a
+    -- deposit could trim mail still owed); the rescan's counts run it.
+    carry:SetBagScanPending(function()
+        return scanner.pending == true
+    end)
     addon.itemInfo, addon.carry, addon.bagScanner, addon.library = itemInfo, carry, scanner, library
     -- Places where the Kit check won't open by itself (every character).
     local exclusions = addon.Exclusions.Create(database.exclusions)

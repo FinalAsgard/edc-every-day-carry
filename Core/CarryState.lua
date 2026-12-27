@@ -113,6 +113,12 @@ function State:SetMailboxOpen(open)
     self.mailboxOpen = open == true
 end
 
+-- How to tell whether a bag rescan is pending (function -> boolean): the
+-- bag counts are stale until it runs, so the live-need trim waits for it.
+function State:SetBagScanPending(pending)
+    self.bagScanPending = pending
+end
+
 -- Whether the bank is open (PlaceWatcher). Closing it saves the requests
 -- again, so the live-need trim (ClearIncoming) catches up on coherent
 -- bag and bank counts.
@@ -310,15 +316,25 @@ function State:AnnotateMail(summary)
     end
 end
 
-function State:Summary()
-    local requirements, names, derivation = self:Derivation()
-    local applied = addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf)
+-- own (optional): OwnRequirements already worked out, to measure by this
+-- character's own needs alone (no alts' crafts): what its requests' storage
+-- part is worked out from, so a supplier's demand is never passed on.
+function State:Summary(own)
+    local applied, names, crafts
+    if own ~= nil then
+        applied = own
+    else
+        local requirements, derivation
+        requirements, names, derivation = self:Derivation()
+        applied = addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf)
+        crafts = derivation.crafts
+    end
     local summary = CarrySummary.Build({
         requirements = applied,
         carried = self.counts,
         nameOf = self.nameOf,
         activeLists = names,
-        crafts = derivation.crafts,
+        crafts = crafts,
     })
     self:AnnotateMail(summary)
     -- The bags' surplus tops up the bank to its keep amounts first.
@@ -1005,12 +1021,14 @@ end
 -- ("Source: Vendor") and inMail ({ count, from }, or nil) the part of what
 -- is in the mail beyond the Kit's shortfall. Empty until this character's
 -- bank has been seen. gross: the Kit's bank draw leaves its mail out, as a
--- request does (the supplier takes off what it sent).
-function State:StorageNeeds(gross)
+-- request does (the supplier takes off what it sent). own (optional):
+-- OwnRequirements, to measure the Kit's draw by this character's own needs
+-- alone (Summary), as a request does.
+function State:StorageNeeds(gross, own)
     if addon.StorageList == nil or addon.BankSnapshot == nil then
         return {}
     end
-    local summary = self:Summary()
+    local summary = self:Summary(own)
     local needs = addon.StorageList.Needs(summary, self:Storage(), function(itemID)
         return self:BankCount(itemID)
     end, self.nameOf, gross)
@@ -1089,26 +1107,22 @@ end
 -- from its own live needs, bags and bank: the Kit check's needs (its own
 -- derived reagents included, not what it crafts for others) and its storage
 -- needs, whose source is Craft on or From another character. requirements
--- and storageNeeds (optional) are OwnRequirements and StorageNeeds(true)
--- already worked out: gross of the mail, which the supplier takes off once.
+-- and storageNeeds (optional) are OwnRequirements and StorageNeeds(true,
+-- own) already worked out: own needs only, gross of the mail. Each supplier
+-- takes off only its own letters, so a new source sees the whole need.
 function State:BuildRequests(now, previous, requirements, storageNeeds)
+    requirements = requirements or self:OwnRequirements()
     return addon.SupplyRequests.Build({
-        requirements = requirements or self:OwnRequirements(),
+        requirements = requirements,
         stock = function(itemID)
             return self:OwnStock(itemID)
         end,
         routes = function(itemID)
             return self:Routes(itemID)
         end,
-        storageNeeds = storageNeeds or self:StorageNeeds(true),
+        storageNeeds = storageNeeds or self:StorageNeeds(true, requirements),
         previous = previous,
         now = now,
-        otherMail = function(itemID, supplier)
-            local record = self:Character()
-            local incoming = record ~= nil and record.incoming or nil
-            return addon.SupplyRequests.InTransit(incoming, itemID, nil, now)
-                - addon.SupplyRequests.InTransit(incoming, itemID, supplier, now)
-        end,
     })
 end
 
@@ -1119,15 +1133,16 @@ end
 -- (SupplyRequests.Trim). A need is the Kit check's shortfall in the bags
 -- plus a storage need. requirements and needs (optional) are
 -- OwnRequirements and StorageNeeds already worked out. While the bank is
--- open only the expiry runs: the bag and bank counts update separately
--- there, so a moment's double count could trim mail that is still owed;
--- the trim runs again when the bank closes.
+-- open, or while a bag rescan is pending, only the expiry runs: the bag and
+-- bank counts update separately, so a moment's double count could trim mail
+-- that is still owed; the trim runs again when the bank closes, or with the
+-- rescan's SetCounts.
 function State:ClearIncoming(record, requirements, needs)
     if type(record.incoming) ~= "table" or #record.incoming == 0 then
         return
     end
     addon.SupplyRequests.Expire(record.incoming, self.clock())
-    if self.bankOpen then
+    if self.bankOpen or (self.bagScanPending ~= nil and self.bagScanPending()) then
         return
     end
     requirements = requirements or self:OwnRequirements()
@@ -1157,7 +1172,8 @@ function State:SaveRequests()
     -- need; a request leaves it out, for the supplier takes off its own.
     local requirements = self:OwnRequirements()
     self:ClearIncoming(record, requirements, self:StorageNeeds())
-    local built = self:BuildRequests(self.clock(), record.requests, requirements, self:StorageNeeds(true))
+    local built = self:BuildRequests(self.clock(), record.requests, requirements,
+        self:StorageNeeds(true, requirements))
     self.savingRequests = nil
     if not addon.SupplyRequests.Same(record.requests, built) then
         record.requests = built

@@ -341,6 +341,23 @@ test.test("reagents only the alts need are in Take and Buy but never make the la
     test.assertEqual(false, needRow(summary, RAW).supplyOnly, "she needs 2 of the 10 herself")
 end)
 
+test.test("a reagent the alts' crafts draw from her bank is never asked of her own supplier for storage", function()
+    local world = newWorld({ base = { carry(FLOUR, 1) }, junk = {}, recipes = oneToOne() })
+    world.database.characters.alfred = addon.Persistence.NewCharacter("Alfred")
+    world.state.clock = function()
+        return 1000
+    end
+    addDruid(world, 8)
+    bank(world, { [RAW] = 10, [SPICE] = 8 })
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 10)
+    world.state:SetSource(RAW, "from", "alfred", "Alfred")
+    world.state:SetCounts({ [FLOUR] = 1 })
+
+    test.assertEqual(8, world.state:StorageNeeds()[1].need, "her errands: the Druid's crafts draw 8 of the 10")
+    test.assertEqual(nil, world.record.requests.alfred, "her own needs leave the bank at its keep: nothing asked")
+end)
+
 test.test("Craft (self) is assumed when the crafter has no source, and a source she set wins", function()
     local world = newWorld({ base = { carry(FLOUR, 1) }, recipes = oneToOne() })
     addDruid(world, 8)
