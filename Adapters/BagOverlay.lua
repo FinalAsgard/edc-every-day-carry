@@ -64,6 +64,7 @@ function BagOverlay.Create(options)
         settings = options.settings,
         state = options.state,
         scanner = options.scanner,
+        bankContainers = options.bankContainers,
         hooked = {},
         decorated = {},
     }, View)
@@ -282,7 +283,7 @@ function View:BankItem(bag, slot)
     if not self.readSlot then
         return nil
     end
-    return (self.readSlot(bag, slot))
+    return self.readSlot(bag, slot)
 end
 
 -- The overlay on one button: four edges and a corner marker.
@@ -361,6 +362,58 @@ function View:Decorate(button, color, pulse)
     overlay:Show()
 end
 
+-- The shown bank stacks of stored items outlined by their keep amount
+-- (OutlineAllocation.AllocateBank): key ("bag:slot") -> color.
+function View:StorageOutlines(bankFrames)
+    local storage = self.state.Storage ~= nil and self.state:Storage() or {}
+    if next(storage) == nil then
+        return {}
+    end
+    local slots = {}
+    local containers = type(self.bankContainers) == "function" and self.bankContainers() or nil
+    local numSlots
+    if containers ~= nil and type(self.scanner.Api) == "function" then
+        numSlots = self.scanner:Api()
+    end
+    if numSlots ~= nil then
+        -- Every bank container, shown or not, so gold and red go by the
+        -- item's whole bank count whichever tab is open.
+        local index
+        for index = 1, #containers do
+            local bag = containers[index]
+            local ok, total = pcall(numSlots, bag)
+            if ok and type(total) == "number" and not self:Carried(bag) then
+                local slot
+                for slot = 1, total do
+                    local itemID, count = self:BankItem(bag, slot)
+                    if itemID ~= nil and storage[itemID] ~= nil then
+                        table.insert(slots, { bag = bag, slot = slot, itemID = itemID, count = count or 1 })
+                    end
+                end
+            end
+        end
+        return OutlineAllocation.AllocateBank(storage, self.state:Summary().bankDraws, slots)
+    end
+    local index
+    for index = 1, #bankFrames do
+        local frame = bankFrames[index]
+        if method(frame, "IsShown") then
+            local buttons = self:Buttons(frame)
+            local buttonIndex
+            for buttonIndex = 1, #buttons do
+                local bag, slot = self:Slot(frame, buttons[buttonIndex])
+                if bag ~= nil and slot ~= nil and not self:Carried(bag) then
+                    local itemID, count = self:BankItem(bag, slot)
+                    if itemID ~= nil and storage[itemID] ~= nil then
+                        table.insert(slots, { bag = bag, slot = slot, itemID = itemID, count = count or 1 })
+                    end
+                end
+            end
+        end
+    end
+    return OutlineAllocation.AllocateBank(storage, self.state:Summary().bankDraws, slots)
+end
+
 -- Draws every shown bag frame's outlines.
 function View:Refresh()
     local outlines = {}
@@ -391,6 +444,7 @@ function View:Refresh()
     for index = 1, #bankFrames do
         table.insert(frames, bankFrames[index])
     end
+    local storageColors = drawing and self:StorageOutlines(bankFrames) or {}
     for index = 1, #frames do
         local frame = frames[index]
         if method(frame, "IsShown") then
@@ -404,13 +458,24 @@ function View:Refresh()
                     if self:Carried(bag) then
                         local key = OutlineAllocation.Key(bag, slot)
                         color = outlines[key]
-                        pulse = color == "red" and pulseItems[slotItems[key]] == true
+                        local pulsing = pulseItems[slotItems[key]]
+                        if pulsing == "stored" then
+                            -- On its way to the bank (or a stored item on no
+                            -- list): every stack of it may go.
+                            color = color or "red"
+                            pulse = true
+                        else
+                            pulse = color == "red" and pulsing == true
+                        end
                     else
                         local itemID = self:BankItem(bag, slot)
                         if itemID ~= nil and (needed[itemID] or supplyItems[itemID]) then
                             color = OutlineAllocation.BANK
                             pulse = place == "bank"
                             self.bankOutlined = self.bankOutlined + 1
+                        else
+                            -- A stored item: gold when the bank is low, red on overage.
+                            color = storageColors[OutlineAllocation.Key(bag, slot)]
                         end
                     end
                 end

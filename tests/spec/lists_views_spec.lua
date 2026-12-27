@@ -5,12 +5,13 @@ local addon = test.newAddon(
     "Core/Profiles.lua",
     "Core/Ignores.lua",
     "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
-    "Core/Persistence.lua",
+    "Core/StorageList.lua", "Core/SupplyRequests.lua", "Core/Persistence.lua",
     "Core/SettingsModel.lua",
     "Core/WindowModel.lua",
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
     "Core/DropResolution.lua",
+    "Core/ProfileEditorModel.lua",
     "Core/EditableList.lua",
     "Core/CarrySummary.lua",
     "Core/Library.lua",
@@ -25,10 +26,12 @@ local addon = test.newAddon(
     "Adapters/Theme.lua",
     "Adapters/ItemInfo.lua",
     "Adapters/ItemTooltip.lua",
+    "Adapters/ListsMenu.lua",
     "Adapters/KitCheck.lua",
     "Adapters/BaseEditor.lua",
     "Adapters/MyLists.lua",
     "Adapters/MissionProfiles.lua",
+    "Adapters/StorageEditor.lua",
     "Adapters/NewListDialog.lua",
     "Adapters/LibraryBrowser.lua",
     "Adapters/CategorySettings.lua",
@@ -125,21 +128,36 @@ local function newWorld(base)
             window:EditList(id)
         end,
     })
-    local function openNewList()
+    local function openNewList(onCreated)
         world.newListOpened = world.newListOpened + 1
-        world.dialog:Show(window.frame)
+        world.dialog:Show(window.frame, onCreated)
     end
     world.place = { zone = "Stormwind City", subzone = "Trade District" }
     world.exclusions = addon.Exclusions.Create(database.exclusions)
     world.kitCheck = addon.KitCheck.Create({ environment = environment, state = state, itemInfo = itemInfo,
-        onNewList = openNewList, exclusions = world.exclusions, zone = function()
+        onNewList = openNewList, onEdit = function(profileId, listId)
+            window:EditFromKit(profileId, listId)
+        end, onSetStorage = function(itemID)
+            window:EditStorage(itemID)
+        end, exclusions = world.exclusions, zone = function()
             return world.place.zone, world.place.subzone
         end })
     world.lists = addon.MyLists.Create({ environment = environment, state = state, itemInfo = itemInfo,
-        onNewList = openNewList, onAddExisting = function()
+        onSetStorage = function(itemID)
+            window:EditStorage(itemID)
+        end, onNewList = openNewList, onAddExisting = function()
             window:ShowPage("library")
         end })
-    world.profiles = addon.MissionProfiles.Create({ environment = environment, state = state })
+    world.profiles = addon.MissionProfiles.Create({ environment = environment, state = state, itemInfo = itemInfo,
+        onSetStorage = function(itemID)
+            window:EditStorage(itemID)
+        end, onNewList = openNewList, characterName = function()
+            return "Aria"
+        end })
+    world.storage = addon.StorageEditor.Create({ environment = environment, state = state, itemInfo = itemInfo,
+        characterName = function()
+            return "Aria"
+        end })
     world.browser = addon.LibraryBrowser.Create({ environment = environment, state = state, itemInfo = itemInfo,
         onCopied = function(id)
             window:EditList(id)
@@ -157,6 +175,7 @@ local function newWorld(base)
             base = addon.BaseEditor.Create({ environment = environment, state = state, itemInfo = itemInfo }),
             profiles = world.profiles,
             lists = world.lists,
+            storage = world.storage,
             library = world.browser,
         },
         settingsCards = { world.categories, world.excluded, world.characters },
@@ -554,10 +573,28 @@ test.test("the Custom Lists dropdown has plain headings, with lists a step in un
     local blacksmithing = heading(world.kitCheck.menu.headings, "BLACKSMITHING")
     test.assertEqual(nil, professions.box, "no checkbox on a heading")
     test.assertEqual(nil, professions.scripts.OnClick)
-    test.assertEqual(6, professions.points[1][4])
-    test.assertEqual(18, blacksmithing.points[1][4], "a subcategory sits a step in")
-    test.assertEqual(18, menuEntry(world, "Mining").points[1][4], "a category's list sits a step in")
-    test.assertEqual(30, menuEntry(world, "Forge Work").points[1][4], "a subcategory's list sits two steps in")
+    test.assertEqual(0, professions.points[1][4])
+    test.assertEqual(12, blacksmithing.points[1][4], "a subcategory sits a step in")
+    test.assertEqual(12, menuEntry(world, "Mining").points[1][4], "a category's list sits a step in")
+    test.assertEqual(24, menuEntry(world, "Forge Work").points[1][4], "a subcategory's list sits two steps in")
+end)
+
+test.test("a long Lists dropdown scrolls, with New list... still in view below it", function()
+    local world = newWorld()
+    local index
+    for index = 1, 40 do
+        makeList(world, "List " .. index, "cat1", {})
+    end
+    world.window:Show()
+    click(world.kitCheck.listsChip)
+
+    local menu = world.kitCheck.menu
+    test.assertEqual(addon.ListsMenu.MENU_MAX_HEIGHT, menu.scroll.viewHeight, "the lists show in a bounded viewport")
+    test.assertTrue(menu.scroll.contentHeight > menu.scroll.viewHeight, "the rest scrolls")
+    test.assertTrue(menu:GetHeight() < addon.ListsMenu.MENU_MAX_HEIGHT + 100, "the menu stays on screen")
+    test.assertTrue(menu.newList:IsVisible(), "New list... is outside the scroll")
+    menu.scroll.scripts.OnMouseWheel(menu.scroll, -1)
+    test.assertTrue(menu.scroll.offset > 0, "the wheel scrolls the lists")
 end)
 
 test.test("a character from before the starter kit sees a one-time Universal note until it's dismissed", function()
@@ -581,57 +618,91 @@ local function openProfiles(world)
     world.window:ShowPage("profiles")
 end
 
-local function profileRow(world, name)
+-- Opens the profile picker's dropdown and returns the entry named `name`.
+local function pickerEntry(world, name)
+    if world.profiles.profileCatcher == nil or not world.profiles.profileCatcher:IsShown() then
+        click(world.profiles.picker)
+    end
+    if name == "New profile…" then
+        return world.profiles.profileMenu.newProfile
+    end
     local index
-    for index = 1, #world.profiles.profileRows do
-        local row = world.profiles.profileRows[index]
-        if row:IsVisible() and row.name.text == name then
-            return row
+    for index = 1, #world.profiles.menuItems do
+        local item = world.profiles.menuItems[index]
+        if item:IsVisible() and item.label.text == name then
+            return item
         end
     end
-    error("no profile row " .. name)
+    error("no profile entry " .. name)
 end
 
-local function planRow(world, name)
+-- Opens the editor's Lists dropdown and returns its entry named `name`.
+local function profileListEntry(world, name)
+    if not world.profiles.listsMenu or not world.profiles.listsMenu:IsShown() then
+        click(world.profiles.listsChip)
+    end
+    local menu = world.profiles.listsMenu.menu
     local index
-    for index = 1, #world.profiles.listRows do
-        local row = world.profiles.listRows[index]
-        if row:IsVisible() and row.name.text == name then
-            return row
+    for index = 1, #menu.items do
+        if menu.items[index]:IsVisible() and menu.items[index].label.text == name then
+            return menu.items[index]
         end
     end
-    error("no list row " .. name)
+    error("no list entry " .. name)
 end
 
-test.test("Mission profiles lists the profiles but Custom, and checks the chosen one's lists, unchecked grayed", function()
+-- The editor's item rows (shown), as "list|item" in screen order.
+local function editorRows(world)
+    local found = {}
+    local index
+    for index = 1, #world.profiles.rows do
+        local row = world.profiles.rows[index]
+        if row:IsVisible() and row.itemID ~= nil then
+            table.insert(found, { row = row, name = row.name.text, listId = row.listId, mode = row.mode })
+        end
+    end
+    return found
+end
+
+local function editorRow(world, name, mode)
+    local rows = editorRows(world)
+    local index
+    for index = 1, #rows do
+        if rows[index].name == name and (mode == nil or rows[index].mode == mode) then
+            return rows[index].row
+        end
+    end
+    error("no editor row " .. name)
+end
+
+test.test("the picker lists this character's profiles but Custom, and picking one views it", function()
     local world = newWorld()
-    local healerId = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
-    local raidId = makeList(world, "Molten Core", "cat3", {})
+    local healerId = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local raidId = makeList(world, "Molten Core", "cat3", { carry(300, 2) })
     local questing = world.state:CreateProfile("Questing")
+    local raid = world.state:CreateProfile("Raid")
     world.state:SetChecked(questing, healerId, true)
+    world.state:SetChecked(raid, raidId, true)
     world.state:SelectProfile(questing)
     openProfiles(world)
 
-    local shown = texts(world)
-    test.assertContains(shown, "Mission profiles")
-    test.assertContains(shown, "LISTS IN QUESTING")
-    test.assertContains(shown, "ROLE")
-    test.assertContains(shown, "RAID")
-    test.assertTrue(profileRow(world, "Questing").delete:IsShown())
+    test.assertEqual("Questing", world.profiles.picker.label.text, "it opens on the profile picked on the Kit check")
+    test.assertContains(texts(world), "Major Healing Potion")
+    test.assertEqual(nil, string.find(texts(world), "Elixir of the Mongoose", 1, true))
     local index
-    for index = 1, #world.profiles.profileRows do
-        local row = world.profiles.profileRows[index]
-        test.assertFalse(row:IsVisible() and row.name.text == "Custom", "Custom isn't a profile here")
+    pickerEntry(world, "Raid")
+    for index = 1, #world.profiles.menuItems do
+        local item = world.profiles.menuItems[index]
+        test.assertFalse(item:IsVisible() and item.label.text == "Custom", "Custom isn't a profile here")
     end
-    local healer, raid = planRow(world, "Healer"), planRow(world, "Molten Core")
-    test.assertTrue(healer.box.check:IsShown())
-    test.assertFalse(raid.box.check:IsShown())
-    test.assertEqual(addon.Theme.COLORS.text[1], healer.name.color[1])
-    test.assertEqual(addon.Theme.COLORS.faint[1], raid.name.color[1], "unchecked lists are grayed out")
 
-    click(raid)
-    test.assertTrue(world.library:IsActive("aria", raidId), "checking the picked profile's list switches it on")
-    test.assertTrue(raid.box.check:IsShown())
+    click(pickerEntry(world, "Raid"))
+
+    test.assertFalse(world.profiles.profileCatcher:IsShown(), "picking closes the dropdown")
+    test.assertEqual("Raid", world.profiles.picker.label.text)
+    test.assertContains(texts(world), "Elixir of the Mongoose")
+    test.assertEqual(nil, string.find(texts(world), "Major Healing Potion", 1, true))
+    test.assertEqual(questing, world.state:SelectedProfile().id, "viewing doesn't pick it on the Kit check")
 end)
 
 test.test("with only Custom, Mission profiles asks for a first profile", function()
@@ -641,36 +712,16 @@ test.test("with only Custom, Mission profiles asks for a first profile", functio
 
     test.assertEqual(nil, world.profiles.chosen)
     test.assertContains(texts(world), "No profiles yet.")
-    test.assertEqual(nil, string.find(texts(world), "LISTS IN CUSTOM", 1, true))
-    test.assertTrue(world.profiles.newButton:IsShown())
+    test.assertFalse(world.profiles.listsChip:IsShown())
+    test.assertTrue(pickerEntry(world, "New profile…"):IsShown())
 end)
 
-test.test("the planner's heading checkboxes switch a category's lists in the chosen profile", function()
+test.test("New profile starts blank and opens the Lists dropdown once it is named", function()
     local world = newWorld()
-    local smithing = world.library:AddSubcategory("cat4", "Blacksmithing")
-    local mining = makeList(world, "Mining", "cat4", {})
-    local forge = makeList(world, "Forge Work", smithing, {})
-    local crafting = world.state:CreateProfile("Crafting")
-    openProfiles(world)
-    click(profileRow(world, "Crafting"))
-
-    click(heading(world.profiles.headings, "BLACKSMITHING"))
-    test.assertTrue(world.state:IsChecked(crafting, forge))
-    test.assertFalse(world.state:IsChecked(crafting, mining), "a subcategory covers only its own")
-    test.assertTrue(heading(world.profiles.headings, "PROFESSIONS").box.mixed:IsShown())
-
-    click(heading(world.profiles.headings, "PROFESSIONS"))
-    test.assertTrue(world.state:IsChecked(crafting, mining), "mixed: all on")
-    test.assertTrue(heading(world.profiles.headings, "PROFESSIONS").box.check:IsShown())
-    test.assertFalse(world.state:IsChecked("custom", mining), "only the chosen profile changes")
-end)
-
-test.test("New profile makes one, ready to check lists; it starts with nothing checked", function()
-    local world = newWorld()
-    local healer = makeList(world, "Healer", "cat1", {}, true)
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
     openProfiles(world)
 
-    click(world.profiles.newButton)
+    click(pickerEntry(world, "New profile…"))
     local box = world.profiles.newBox
     test.assertTrue(box:IsShown())
     test.assertTrue(box.placeholder:IsShown())
@@ -683,34 +734,44 @@ test.test("New profile makes one, ready to check lists; it starts with nothing c
     box:SetText("Custom")
     box.scripts.OnEnterPressed(box)
     test.assertContains(texts(world), "There's already a profile called that.")
+    test.assertTrue(box:IsShown(), "still naming it")
     box:SetText("Healing Dungeon")
     box.scripts.OnEnterPressed(box)
 
     test.assertFalse(box:IsShown())
-    test.assertContains(texts(world), "LISTS IN HEALING DUNGEON")
-    test.assertFalse(planRow(world, "Healer").box.check:IsShown())
+    test.assertEqual("Healing Dungeon", world.profiles.picker.label.text)
+    test.assertTrue(world.profiles.listsMenu:IsShown(), "the Lists dropdown opens by itself")
     local id = world.profiles.chosen
-    click(planRow(world, "Healer"))
+    test.assertFalse(world.state:IsChecked(id, healer), "it starts blank")
+    test.assertEqual(nil, string.find(texts(world), "Major Healing Potion", 1, true))
+
+    click(profileListEntry(world, "Healer"))
     test.assertTrue(world.state:IsChecked(id, healer))
+    test.assertTrue(world.profiles.listsMenu:IsShown(), "ticking keeps it open")
+    test.assertTrue(profileListEntry(world, "Healer").box.check:IsShown())
+    test.assertEqual("1", world.profiles.listsChip.badge.count.text)
+    test.assertContains(texts(world, world.profiles.page), "Major Healing Potion")
     test.assertEqual("custom", world.database.characters.aria.selectedProfile,
         "setting a profile up doesn't pick it")
+    click(profileListEntry(world, "Healer"))
+    test.assertFalse(world.state:IsChecked(id, healer), "unticking takes the list out again")
 end)
 
-test.test("the pencil renames a profile and the bin deletes it after asking", function()
+test.test("the pencil renames the viewed profile and the bin deletes it after asking", function()
     local world = newWorld()
     local questing = world.state:CreateProfile("Questing")
     world.state:SelectProfile(questing)
     openProfiles(world)
 
-    click(profileRow(world, "Questing").rename)
+    click(world.profiles.rename)
     local box = world.profiles.renameBox
     test.assertTrue(box:IsShown())
     box:SetText("Leveling")
     box.scripts.OnEnterPressed(box)
-    test.assertEqual("Leveling", profileRow(world, "Leveling").name.text)
+    test.assertEqual("Leveling", world.profiles.picker.label.text)
     test.assertEqual("Leveling", world.kitCheck.profilePicker.label.text)
 
-    click(profileRow(world, "Leveling").delete)
+    click(world.profiles.delete)
     test.assertTrue(world.profiles.confirm:IsShown())
     test.assertContains(texts(world, world.profiles.confirm), "Delete Leveling?")
     test.assertContains(texts(world, world.profiles.confirm), "The Kit check goes back to Custom.")
@@ -719,6 +780,284 @@ test.test("the pencil renames a profile and the bin deletes it after asking", fu
     test.assertEqual(1, #world.database.characters.aria.profiles)
     test.assertEqual("Custom", world.kitCheck.profilePicker.label.text)
     test.assertContains(texts(world), "No profiles yet.")
+end)
+
+test.test("the editor has On Hand and Leave Behind, a heading per ticked list, Universal and the character first", function()
+    local world = newWorld({ carry(100, 1) })
+    table.insert(world.database.universalList, carry(300, 4))
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5), { itemID = 400, mode = "limit", count = 3,
+        allowExtras = false, anyRank = false } })
+    makeList(world, "Unused", "cat3", { carry(500, 1) })
+    local raid = makeList(world, "Molten Core", "cat3", {})
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SetChecked(trip, raid, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+
+    local shown = texts(world, world.profiles.page)
+    test.assertContains(shown, "ON HAND")
+    test.assertContains(shown, "3 items")
+    test.assertContains(shown, "LEAVE BEHIND")
+    test.assertContains(shown, "1 item")
+    test.assertEqual(nil, string.find(shown, "Unused", 1, true), "an unticked list isn't shown")
+    local rows = editorRows(world)
+    local order = {}
+    local index
+    for index = 1, #rows do
+        order[index] = rows[index].name .. ":" .. rows[index].mode
+    end
+    test.assertEqual("Elixir of the Mongoose:carry,Morning Glory Dew:carry,Major Healing Potion:carry,Thing 400:limit",
+        table.concat(order, ","), "Universal, then the character's list, then the lists; Carry before Limit")
+    -- Every list has a heading in both sections, even when it has nothing of that kind.
+    local heads = {}
+    for index = 1, #world.profiles.groupHeadings do
+        if world.profiles.groupHeadings[index]:IsVisible() then
+            table.insert(heads, world.profiles.groupHeadings[index].text.text)
+        end
+    end
+    test.assertEqual(8, #heads, "four lists under each of the two sections")
+    test.assertContains(shown, "Nothing here yet.")
+end)
+
+test.test("a list's heading shows who shares it and which other profiles use it, and hides the line otherwise", function()
+    local world = newWorld()
+    local shared = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local plain = makeList(world, "Solo", "cat1", { carry(100, 1) })
+    world.database.characters.brin = addon.Persistence.NewCharacter("Brin")
+    world.database.characters.brin.linkedLists[shared] = true
+    local trip = world.state:CreateProfile("Trip")
+    local raid = world.state:CreateProfile("Raid")
+    world.state:SetChecked(trip, shared, true)
+    world.state:SetChecked(trip, plain, true)
+    world.state:SetChecked(raid, shared, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+
+    local shown = texts(world, world.profiles.page)
+    test.assertContains(shown, "List shared with Brin · Also in Raid")
+    local count = select(2, string.gsub(shown, "List shared with Brin", ""))
+    test.assertEqual(2, count, "once under each section")
+    test.assertEqual(nil, string.find(shown, "Also in Trip", 1, true), "the viewed profile isn't named")
+    world.state:SetChecked(raid, shared, false)
+    world.state:SelectProfile(trip)
+    world.state:Changed()
+    test.assertContains(texts(world, world.profiles.page), "List shared with Brin")
+    test.assertEqual(nil, string.find(texts(world, world.profiles.page), "Also in", 1, true))
+end)
+
+test.test("the profile editor's section headings are colored, count items, and carry an info tooltip", function()
+    local world = newWorld({ carry(100, 1) })
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5), { itemID = 400, mode = "limit", count = 3,
+        allowExtras = false, anyRank = false } })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+
+    local shown = texts(world, world.profiles.page)
+    test.assertContains(shown, "ON HAND")
+    test.assertContains(shown, "2 items")
+    test.assertContains(shown, "LEAVE BEHIND")
+    test.assertContains(shown, "1 item")
+    local heads = world.profiles.sectionHeadings
+    test.assertEqual("On Hand: items this profile has you carry.", heads[1].info.lines[1])
+    test.assertEqual("Leave Behind: items this profile limits, so extras are left behind.", heads[2].info.lines[1])
+    test.assertTrue(heads[1].hint == nil)
+    test.assertFalse(shown:find("bring exactly", 1, true) ~= nil)
+    test.assertFalse(shown:find("carry at most", 1, true) ~= nil)
+    test.assertTrue(heads[1].info:IsShown())
+    test.assertEqual("Interface\\FriendsFrame\\InformationIcon", heads[1].info.texture.texture)
+end)
+
+test.test("Set storage amount in the profile editor opens Manage Storage on that item", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+    local row = editorRow(world, "Major Healing Potion")
+    row.scripts.OnMouseUp(row, "RightButton")
+    local menu = world.profiles.menu
+    local at
+    local index
+    for index = 1, #menu.items do
+        if menu.items[index]:IsVisible() and menu.items[index].label.text == "Set storage amount" then
+            at = index
+        end
+    end
+    test.assertTrue(at ~= nil)
+    click(menu.items[at])
+    test.assertEqual("storage", world.window.model.page)
+    test.assertEqual(1, world.database.characters.aria.storage[200])
+end)
+
+test.test("hiding the Mission profiles page closes its row menu and both dropdowns", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+    local profiles = world.profiles
+
+    world.profiles:OpenRowMenu(editorRow(world, "Major Healing Potion", "carry"))
+    test.assertTrue(profiles.menuCatcher:IsShown())
+    profiles.page.scripts.OnHide(profiles.page)
+    test.assertFalse(profiles.menuCatcher:IsShown(), "the row menu")
+
+    click(profiles.picker)
+    test.assertTrue(profiles.profileCatcher:IsShown())
+    profiles.page.scripts.OnHide(profiles.page)
+    test.assertFalse(profiles.profileCatcher:IsShown(), "the profile dropdown")
+
+    click(profiles.listsChip)
+    test.assertTrue(profiles.listsMenu:IsShown())
+    profiles.page.scripts.OnHide(profiles.page)
+    test.assertFalse(profiles.listsMenu:IsShown(), "the Lists dropdown")
+end)
+
+test.test("editing a row in the profile editor changes the list itself", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+    local items = world.database.lists[healer].items
+
+    local row = editorRow(world, "Major Healing Potion", "carry")
+    row.countBox:SetFocus()
+    row.countBox:SetText("9")
+    row.countBox.scripts.OnEditFocusLost(row.countBox)
+    test.assertEqual(9, items[1].count)
+
+    click(row.modeButton)
+    test.assertEqual("limit", items[1].mode, "Carry becomes Limit")
+    test.assertEqual("limit", editorRow(world, "Major Healing Potion").mode)
+    click(editorRow(world, "Major Healing Potion").modeButton)
+    test.assertEqual("carry", items[1].mode)
+
+    editorRow(world, "Major Healing Potion").scripts.OnMouseUp(editorRow(world, "Major Healing Potion"), "RightButton")
+    local menu = world.profiles.menu
+    local labels = {}
+    local index
+    for index = 1, #menu.items do
+        if menu.items[index]:IsVisible() then
+            labels[#labels + 1] = menu.items[index].label.text
+        end
+    end
+    test.assertEqual("Allow extras,Move to Limit,Set Source Location ›,Set Disposition ›,Set storage amount,Remove", table.concat(labels, ","))
+    click(menu.items[1])
+    test.assertTrue(items[1].allowExtras)
+
+    click(editorRow(world, "Major Healing Potion").removeButton)
+    test.assertEqual(0, #items, "removing takes it out of the list for everyone")
+    test.assertEqual(nil, string.find(texts(world, world.profiles.page), "Major Healing Potion", 1, true))
+end)
+
+test.test("the editor edits Universal and the character's own list too", function()
+    local world = newWorld({ carry(100, 1) })
+    table.insert(world.database.universalList, carry(300, 4))
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+
+    local row = editorRow(world, "Elixir of the Mongoose")
+    row.countBox:SetFocus()
+    row.countBox:SetText("7")
+    row.countBox.scripts.OnEditFocusLost(row.countBox)
+    test.assertEqual(7, world.database.universalList[1].count)
+    click(editorRow(world, "Morning Glory Dew").removeButton)
+    test.assertEqual(0, #world.database.characters.aria.characterList)
+end)
+
+-- The list heading strip for `name` in section `sectionKey`.
+local function groupHeading(world, name, sectionKey)
+    local index
+    for index = 1, #world.profiles.groupHeadings do
+        local heading = world.profiles.groupHeadings[index]
+        if heading:IsVisible() and heading.text.text == name and heading.sectionKey == sectionKey then
+            return heading
+        end
+    end
+    error("no heading " .. name)
+end
+
+test.test("dropping a bag item on a list's heading adds a Carry entry under On Hand and a Limit entry under Leave Behind", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", {})
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+    local items = world.database.lists[healer].items
+
+    world.cursor.item = 200
+    groupHeading(world, "Healer", "onHand").scripts.OnReceiveDrag(groupHeading(world, "Healer", "onHand"))
+    test.assertEqual(1, #items)
+    test.assertEqual("carry", items[1].mode)
+    test.assertEqual(nil, world.cursor.item, "the item goes back to the bag")
+    test.assertEqual("carry", editorRow(world, "Major Healing Potion").mode)
+
+    world.cursor.item = 300
+    click(groupHeading(world, "Healer", "leaveBehind"))
+    test.assertEqual(2, #items)
+    test.assertEqual("limit", items[2].mode)
+    test.assertEqual(0, items[2].count, "a Limit entry starts at Never")
+    test.assertEqual("limit", editorRow(world, "Elixir of the Mongoose").mode)
+
+    world.cursor.item = 400
+    local row = editorRow(world, "Major Healing Potion")
+    row.scripts.OnReceiveDrag(row)
+    test.assertEqual(3, #items, "dropping on a row adds to its list, in its section")
+    test.assertEqual("carry", items[3].mode)
+end)
+
+test.test("a dropped item already on the list says so and picks out its row", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+
+    world.cursor.item = 200
+    click(groupHeading(world, "Healer", "leaveBehind"))
+
+    test.assertEqual(1, #world.database.lists[healer].items, "no duplicate row")
+    test.assertEqual("carry", world.database.lists[healer].items[1].mode, "and the entry is untouched")
+    test.assertEqual("Already on Healer.", world.profiles.message.text)
+    local row = editorRow(world, "Major Healing Potion")
+    test.assertEqual(addon.Theme.COLORS.highlight[1], row.edges[1].color[1], "its row is picked out")
+    local index
+    for index = 1, #world.timers do
+        world.timers[index]()
+    end
+    test.assertEqual("", world.profiles.message.text)
+    test.assertEqual(addon.Theme.COLORS.divider[1], editorRow(world, "Major Healing Potion").edges[1].color[1])
+end)
+
+test.test("a list made with New list… in the editor is ticked in the viewed profile, and the window stays", function()
+    local world = newWorld()
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+
+    click(world.profiles.listsChip)
+    click(world.profiles.listsMenu.menu.newList)
+    test.assertEqual(1, world.newListOpened)
+    local box = world.dialog.nameBox
+    box:SetText("Blackwing Lair")
+    box.scripts.OnEnterPressed(box)
+
+    local linked = world.library:Linked("aria")
+    test.assertEqual(1, #linked)
+    test.assertTrue(world.state:IsChecked(trip, linked[1].id), "ticked in the viewed profile")
+    test.assertEqual(nil, world.database.characters.aria.profiles[1].lists[linked[1].id], "not in Custom")
+    test.assertEqual("profiles", world.window.model.page, "still on Mission profiles")
+    test.assertContains(texts(world, world.profiles.page), "Blackwing Lair")
 end)
 
 test.test("stopping using a list takes it out of every profile", function()
@@ -2045,6 +2384,16 @@ local function editList(world, id)
     return world.lists.editor
 end
 
+test.test("Set storage amount in the My List editor opens Manage Storage on that item", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local editor = editList(world, id)
+    editor.rows[1].scripts.OnMouseUp(editor.rows[1], "RightButton")
+    chooseMenu(editor, "Set storage amount")
+    test.assertEqual("storage", world.window.model.page)
+    test.assertEqual(1, world.database.characters.aria.storage[200])
+end)
+
 test.test("the editor's right-click sets a row's source, with a Craft on picker listing me first", function()
     local world = newWorld()
     world.database.characters.zed = addon.Persistence.NewCharacter("Zed")
@@ -2055,7 +2404,7 @@ test.test("the editor's right-click sets a row's source, with a Craft on picker 
     test.assertFalse(row.routes:IsShown(), "no tag on the defaults")
 
     row.scripts.OnMouseUp(row, "RightButton")
-    test.assertEqual("Allow extras,Move to Limit,Set Source Location ›,Set Disposition ›,Ignore on this character,Remove",
+    test.assertEqual("Allow extras,Move to Limit,Set Source Location ›,Set Disposition ›,Set storage amount,Ignore on this character,Remove",
         editorMenuLabels(editor))
     chooseMenu(editor, "Set Source Location ›")
     test.assertTrue(editor.menuCatcher:IsShown(), "a submenu keeps the menu open")
@@ -2273,7 +2622,7 @@ test.test("right-clicking a Still need row changes this character's source at on
     world.window:Show()
 
     click(kitRow(world, "Major Healing Potion"), "RightButton")
-    test.assertEqual("Set Source Location ›,Ignore on this character", rowMenuLabels(world))
+    test.assertEqual("Set Source Location ›,Edit,Set storage amount,Ignore on this character", rowMenuLabels(world))
     chooseRowMenu(world, "Set Source Location ›")
     test.assertTrue(world.kitCheck.rowCatcher:IsShown(), "the submenu opens in place")
     test.assertEqual("None✓,Vendor,AH,Gather,Craft (self)", rowMenuLabels(world))
@@ -2285,6 +2634,53 @@ test.test("right-clicking a Still need row changes this character's source at on
     test.assertEqual("AH", routeText(world, "Major Healing Potion"), "the row updates at once")
 end)
 
+test.test("Edit on a Kit check row opens the current Mission Profile in the editor", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    world.window:Show()
+
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    chooseRowMenu(world, "Edit")
+
+    test.assertEqual("profiles", world.window.model.page)
+    test.assertTrue(world.window.model:IsExpanded())
+    test.assertEqual(trip, world.profiles.chosen)
+    test.assertEqual("Trip", world.profiles.picker.label.text)
+end)
+
+test.test("Edit on the Custom profile opens the item's list in My lists", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    world.window:Show()
+
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    chooseRowMenu(world, "Edit")
+
+    test.assertEqual("lists", world.window.model.page)
+    test.assertEqual(healer, world.lists.editing)
+end)
+
+test.test("Edit on the Custom profile opens the Base loadout tab that holds the row", function()
+    local world = newWorld({ carry(300, 1) })
+    table.insert(world.database.universalList, carry(100, 2))
+    world.window:Show()
+    local base = world.window.views.base
+
+    click(kitRow(world, "Morning Glory Dew"), "RightButton")
+    chooseRowMenu(world, "Edit")
+    test.assertEqual("base", world.window.model.page)
+    test.assertEqual("universal", base.tab, "a Universal row opens the Universal tab")
+
+    world.window:ToggleView()
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    chooseRowMenu(world, "Edit")
+    test.assertEqual("base", world.window.model.page)
+    test.assertEqual("character", base.tab, "a character-list row opens the character tab")
+end)
+
 test.test("right-clicking a Leave behind row on a shared list changes this character's disposition only", function()
     local world = newWorld()
     local id = otherCharacter(world, "Molten Core", "cat3", { { itemID = 300, mode = "limit", count = 0 } })
@@ -2294,7 +2690,7 @@ test.test("right-clicking a Leave behind row on a shared list changes this chara
     world.window:Show()
 
     click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
-    test.assertEqual("Set Disposition ›,Ignore on this character", rowMenuLabels(world))
+    test.assertEqual("Set Disposition ›,Edit,Set storage amount,Ignore on this character", rowMenuLabels(world))
     chooseRowMenu(world, "Set Disposition ›")
     test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft,Destroy", rowMenuLabels(world))
     chooseRowMenu(world, "Mail to ›")
@@ -2410,14 +2806,13 @@ test.test("long lists scroll inside bounded heights, keeping Custom last and the
         and pickedAt + KitCheck.MENU_ROW <= menu.scroll.offset + menu.scroll.viewHeight, "Trip 25 in view")
     world.kitCheck:CloseProfileMenu()
 
-    -- The Mission profiles column, and the New profile box in view.
+    -- The Mission profiles picker's dropdown.
     world.window:ShowPage("profiles")
-    local column = world.profiles.profileScroll
-    test.assertEqual(MissionProfiles.PROFILE_MAX_HEIGHT, column.viewHeight)
-    test.assertTrue(column.contentHeight > column.viewHeight)
-    world.profiles:StartNew()
-    test.assertEqual(column.contentHeight - column.viewHeight, column.offset, "scrolled to the box being typed in")
-    world.profiles:CancelNew()
+    click(world.profiles.picker)
+    local column = world.profiles.profileMenu.scroll
+    test.assertEqual(MissionProfiles.MENU_MAX_ROWS * MissionProfiles.MENU_ROW, column.viewHeight)
+    test.assertEqual(31 * MissionProfiles.MENU_ROW, column.contentHeight, "30 profiles and New profile")
+    world.profiles:CloseProfileMenu()
 
     -- The New list category menu.
     for index = 1, 20 do
@@ -2446,26 +2841,6 @@ test.test("an open Ignoring block scrolls past its cap; only the viewport counts
     test.assertEqual(KitCheck.IGNORED_MAX * KitCheck.IGNORED_ROW, scroll.viewHeight)
     test.assertEqual(20 * KitCheck.IGNORED_ROW, scroll.contentHeight)
     test.assertEqual(KitCheck.IGNORED_LINE + KitCheck.IGNORED_MAX * KitCheck.IGNORED_ROW + 4, world.kitCheck.ignoredHeight)
-end)
-
-test.test("an unrelated refresh keeps the profile column's scroll; choosing a profile reveals it (#79)", function()
-    local world = newWorld()
-    local ids = {}
-    local index
-    for index = 1, 30 do
-        ids[index] = world.state:CreateProfile(string.format("Trip %02d", index))
-    end
-    world.window:Show()
-    world.window:ShowPage("profiles")
-    world.profiles:Choose(ids[1])
-    local column = world.profiles.profileScroll
-    column.offset = 200
-    world.state:SetCounts({ [100] = 1 })
-    test.assertEqual(200, column.offset, "a bag update doesn't jump back to the chosen profile")
-    world.profiles:Choose(ids[30])
-    local top = 29 * (addon.MissionProfiles.PROFILE_ROW + 2)
-    test.assertTrue(column.offset <= top and top + addon.MissionProfiles.PROFILE_ROW <= column.offset + column.viewHeight,
-        "Trip 30 scrolled into view")
 end)
 
 -- Craft (self) on the Kit check (#111): Morning Glory Dew (100) is cooked
@@ -2498,7 +2873,7 @@ test.test("a derived row offers Set Source Location and Ignore on recipes", func
     local world = craftWorld()
 
     click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
-    test.assertEqual("Set Source Location ›,Ignore on this character", rowMenuLabels(world))
+    test.assertEqual("Set Source Location ›,Set storage amount,Ignore on this character", rowMenuLabels(world))
     chooseRowMenu(world, "Set Source Location ›")
     chooseRowMenu(world, "Vendor")
     test.assertEqual("vendor", world.database.characters.aria.sources[300].kind)
@@ -2603,4 +2978,220 @@ test.test("icons take room off the name's right end, so a long name truncates be
     addon.KitCheck.PlaceIcon(row, warning, {}, "Short", 0)
     addon.KitCheck.PlaceIcon(row, info, {}, "Short", 0)
     test.assertEqual(-96, nameRight(), "no icon: nothing reserved")
+end)
+
+test.test("the Kit check's Lists dropdown is the shared ListsMenu widget", function()
+    local world = newWorld()
+    world.window:Show()
+    click(world.kitCheck.listsChip)
+
+    test.assertTrue(world.kitCheck.listsMenu:IsShown())
+    test.assertEqual(world.kitCheck.listsMenu.menu, world.kitCheck.menu)
+    click(world.kitCheck.listsChip)
+    test.assertFalse(world.kitCheck.listsMenu:IsShown(), "the chip toggles it closed")
+end)
+
+local function openStorage(world)
+    world.window:Show()
+    world.window:ShowPage("storage")
+end
+
+local function storageRows(world)
+    local rows = {}
+    local index
+    for index = 1, #world.storage.rows do
+        if world.storage.rows[index]:IsShown() then
+            table.insert(rows, world.storage.rows[index])
+        end
+    end
+    return rows
+end
+
+test.test("the Manage Storage page adds by typing, refuses duplicates, and removes", function()
+    local world = newWorld()
+    openStorage(world)
+    test.assertContains(texts(world, world.storage.page), "Nothing yet.")
+
+    world.storage.addBox:SetText("100")
+    world.storage.addBox.scripts.OnEnterPressed(world.storage.addBox)
+    test.assertEqual(1, world.database.characters.aria.storage[100])
+    test.assertEqual("", world.storage.addBox:GetText())
+    local rows = storageRows(world)
+    test.assertEqual(1, #rows)
+    test.assertEqual("Morning Glory Dew", rows[1].name.text)
+    test.assertEqual("Bank not seen", rows[1].bank.text)
+    test.assertEqual(nil, string.find(texts(world, world.storage.page), "Nothing yet.", 1, true))
+
+    world.storage.addBox:SetText("100")
+    world.storage.addBox.scripts.OnEnterPressed(world.storage.addBox)
+    test.assertContains(texts(world, world.storage.page), "Already on the storage list.")
+    test.assertEqual(1, #storageRows(world))
+
+    click(rows[1].removeButton)
+    test.assertEqual(nil, world.database.characters.aria.storage[100])
+    test.assertEqual(0, #storageRows(world))
+end)
+
+test.test("the Manage Storage page takes drops from the bags and edits the keep amount", function()
+    local world = newWorld()
+    openStorage(world)
+    world.cursor.item = 200
+    world.storage.addHolder.scripts.OnReceiveDrag(world.storage.addHolder)
+    test.assertEqual(1, world.database.characters.aria.storage[200])
+    test.assertEqual(nil, world.cursor.item, "the item goes back to the bag")
+
+    world.cursor.item = 300
+    world.storage.scroll.scripts.OnReceiveDrag(world.storage.scroll)
+    test.assertEqual(1, world.database.characters.aria.storage[300])
+
+    world.database.characters.aria.bank = { seenAt = 10, counts = { [200] = 15 } }
+    world.state:Changed()
+    local row
+    local index
+    for index = 1, #storageRows(world) do
+        if storageRows(world)[index].itemID == 200 then
+            row = storageRows(world)[index]
+        end
+    end
+    test.assertEqual("In bank: 15", row.bank.text)
+    row.keepBox:SetFocus()
+    row.keepBox:SetText("20")
+    row.keepBox.scripts.OnEditFocusLost(row.keepBox)
+    test.assertEqual(20, world.database.characters.aria.storage[200])
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    test.assertEqual(21, world.database.characters.aria.storage[200])
+end)
+
+test.test("the wheel on a focused keep box saves the typed amount, steps it, and leaving the box keeps the step", function()
+    local world = newWorld()
+    openStorage(world)
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 5)
+    local row = storageRows(world)[1]
+    row.keepBox:SetFocus()
+    row.keepBox:SetText("20")
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    test.assertEqual(21, world.database.characters.aria.storage[200], "20 typed, then one step up")
+    test.assertEqual("21", row.keepBox:GetText(), "the focused box shows the step")
+    row.keepBox:ClearFocus()
+    test.assertEqual(21, world.database.characters.aria.storage[200], "leaving the box doesn't undo the step")
+end)
+
+test.test("Set storage amount on a Kit check row opens Manage Storage on that item, ready to type", function()
+    local world = newWorld()
+    makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    local index
+    for index = 1, 30 do
+        world.state:AddStorage(1000 + index)
+    end
+    world.window:Show()
+
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    chooseRowMenu(world, "Set storage amount")
+
+    test.assertEqual("storage", world.window.model.page)
+    test.assertEqual(1, world.database.characters.aria.storage[200], "added when it wasn't stored yet")
+    local row
+    for index = 1, #world.storage.rows do
+        if world.storage.rows[index]:IsShown() and world.storage.rows[index].itemID == 200 then
+            row = world.storage.rows[index]
+        end
+    end
+    test.assertTrue(row ~= nil)
+    test.assertTrue(row.keepBox:HasFocus(), "the amount box has focus")
+
+    -- Already stored: nothing is added twice, and the box is focused again.
+    world.window.model:ShowCompact()
+    world.window:Show()
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    chooseRowMenu(world, "Set storage amount")
+    test.assertEqual(1, world.database.characters.aria.storage[200])
+    test.assertEqual("storage", world.window.model.page)
+end)
+
+test.test("the Kit check's For Storage section lists storage shortfalls even when the Kit is squared away, and asks to open the bank when it was never seen", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 10)
+    world.window:Show()
+    test.assertContains(texts(world), "FOR STORAGE")
+    test.assertContains(texts(world), "Open your bank once so EDC can count it.")
+
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 4 } }
+    world.state:Changed()
+    local shown = texts(world)
+    test.assertContains(shown, "FOR STORAGE · 1")
+    test.assertContains(shown, "Major Healing Potion")
+    test.assertContains(shown, "/ 10")
+    test.assertFalse(string.find(shown, "STILL NEED", 1, true) ~= nil, "the need section stays about what is carried")
+
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 10 } }
+    world.state:Changed()
+    test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil, "nothing short: no section")
+end)
+
+test.test("bank overage appears in For Storage as a Take only when the disposition sends it elsewhere", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 10)
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 25 } }
+    world.window:Show()
+    world.state:Changed()
+    test.assertFalse(string.find(texts(world), "over storage", 1, true) ~= nil, "Bank disposition: stays in the bank")
+    world.state:SetAction(200, "vendor")
+    test.assertContains(texts(world), "Take 15 from bank · over storage")
+end)
+
+test.test("the Kit check's Leave behind row shows what is stashed beside what goes on, and a stash alone still shows", function()
+    local world = newWorld()
+    makeList(world, "Healer", "cat1", { carry(200, 5) }, true)
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 20)
+    world.state:SetAction(200, "vendor")
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 15 } }
+    world.state:SetCounts({ [200] = 40 })
+    world.window:Show()
+    local shown = texts(world)
+    test.assertContains(shown, "LEAVE BEHIND · 1")
+    test.assertContains(kitRow(world, "Major Healing Potion").count.text, "Stash 5 · Sell 30")
+
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 0 } }
+    world.state:SetCounts({ [200] = 25 })
+    shown = texts(world)
+    test.assertContains(shown, "LEAVE BEHIND · 1", "the bank wants all of the surplus: the row stays")
+    test.assertContains(kitRow(world, "Major Healing Potion").count.text, "Stash 20")
+    test.assertFalse(string.find(kitRow(world, "Major Healing Potion").count.text, "Sell", 1, true) ~= nil)
+    test.assertFalse(string.find(shown, "SQUARED AWAY", 1, true) ~= nil)
+end)
+
+test.test("a stored item on no carry list can have its disposition set from its Leave behind row", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 10)
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 10 } }
+    world.state:SetCounts({ [200] = 5 })
+    world.window:Show()
+    test.assertContains(texts(world), "LEAVE BEHIND · 1")
+
+    click(kitRow(world, "Major Healing Potion"), "RightButton")
+    test.assertContains(rowMenuLabels(world), "Set Disposition ›")
+    chooseRowMenu(world, "Set Disposition ›")
+    chooseRowMenu(world, "Vendor")
+    test.assertEqual("vendor", world.database.characters.aria.actions[200].kind)
+end)
+
+test.test("a keep amount typed while the rows re-sort saves to the item whose box was focused", function()
+    local world = newWorld()
+    openStorage(world)
+    world.state:AddStorage(200)
+    world.state:AddStorage(100)
+    local row = storageRows(world)[1]
+    test.assertEqual(200, row.itemID, "Major Healing Potion sorts first")
+    row.keepBox:SetFocus()
+    row.keepBox:SetText("7")
+    world.state:AddStorage(300)
+    test.assertEqual(300, storageRows(world)[1].itemID, "Elixir of the Mongoose now sorts first")
+    row.keepBox:ClearFocus()
+    test.assertEqual(7, world.database.characters.aria.storage[200])
+    test.assertEqual(1, world.database.characters.aria.storage[300], "the item now in that row is untouched")
 end)

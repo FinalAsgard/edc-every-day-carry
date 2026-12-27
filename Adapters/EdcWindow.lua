@@ -1067,6 +1067,60 @@ function Window:EditList(id)
     return self:Show()
 end
 
+-- Opens the window on the Mission Profiles editor, viewing profile `id`.
+function Window:EditProfile(id)
+    local view = self.views.profiles
+    if view == nil or self:Build() == nil then
+        return false
+    end
+    self.model:ShowPage("profiles")
+    view:Choose(id)
+    return self:Show()
+end
+
+-- Opens the window on Manage Storage with `itemID` on the list, scrolled
+-- into view, its keep box focused.
+function Window:EditStorage(itemID)
+    local view = self.views.storage
+    if view == nil or self:Build() == nil then
+        return false
+    end
+    self:ShowPage("storage")
+    self:Show()
+    return view:Reveal(itemID)
+end
+
+-- The Kit check's row menu Edit: the profile in its editor, or, with no
+-- profile (Custom), the list that decided the row in My lists (Universal and
+-- the character's own list live on the Base loadout page).
+function Window:EditFromKit(profileId, listId)
+    if profileId ~= nil then
+        return self:EditProfile(profileId)
+    end
+    local lists = self.views.lists
+    if lists ~= nil and listId ~= nil and listId ~= addon.Ignores.UNIVERSAL and listId ~= addon.Ignores.CHARACTER
+        and lists.state:ListEditor(listId) ~= nil then
+        return self:EditList(listId)
+    end
+    if not self:OpenPage("base") then
+        return false
+    end
+    -- The Base loadout tab that holds the row.
+    local base = self.views.base
+    if base ~= nil and (listId == addon.Ignores.UNIVERSAL or listId == addon.Ignores.CHARACTER) then
+        base:SelectTab(listId)
+    end
+    return true
+end
+
+-- Opens the window on a side-panel page (the base loadout, say).
+function Window:OpenPage(id)
+    if self:Build() == nil or not self.model:ShowPage(id) then
+        return false
+    end
+    return self:Show()
+end
+
 -- Opens the window on its Settings page.
 function Window:OpenSettings()
     self.model:ShowPage("settings")

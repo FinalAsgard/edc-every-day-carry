@@ -1,12 +1,13 @@
 local test = require("tests.test_helper")
 local FakeFrames = require("tests.fake_frames")
+local Support = require("tests.requests_support")
 
 local addon = test.newAddon(
-    "Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/Persistence.lua",
+    "Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/StorageList.lua", "Core/SupplyRequests.lua", "Core/Persistence.lua",
     "Core/SettingsModel.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
     "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
     "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/SupplyPlan.lua", "Core/SupplyGroups.lua",
-    "Adapters/Theme.lua", "Adapters/ItemInfo.lua", "Adapters/ItemTooltip.lua", "Adapters/KitCheck.lua"
+    "Adapters/Theme.lua", "Adapters/ItemInfo.lua", "Adapters/ItemTooltip.lua", "Adapters/ListsMenu.lua", "Adapters/KitCheck.lua"
 )
 local SupplyPlan = addon.SupplyPlan
 local DAY = 86400
@@ -44,16 +45,35 @@ local function alt(key, name, list, bags, bank, seenAt)
     return { key = key, name = name, record = record }
 end
 
-local function requirementsFor(_, record)
-    return addon.Requirement.Build({ { name = record.displayName, entries = record.characterList } })
+-- The requests the alts saved for "me": each alt that has been seen logs in
+-- and saves what it needs from the others (an alt never seen has asked
+-- nothing).
+local function requestsOf(characters)
+    local database = addon.Persistence.NewDatabase()
+    database.characters.me = addon.Persistence.NewCharacter("Me")
+    local index
+    for index = 1, #characters do
+        database.characters[characters[index].key] = characters[index].record
+    end
+    for index = 1, #characters do
+        local record = characters[index].record
+        if characters[index].key ~= "me" and type(record.bags) == "table" and record.bags.seenAt ~= nil then
+            Support.LogIn(addon, database, characters[index].key)
+        end
+    end
+    local library = addon.Library.Create(database)
+    local saved = library:Characters()
+    for index = 1, #saved do
+        saved[index].record = library:Character(saved[index].key)
+    end
+    return addon.SupplyRequests.AddressedTo(saved, "me")
 end
 
 local function build(characters, own)
     own = own or {}
     return SupplyPlan.Build({
         currentKey = "me",
-        characters = characters,
-        requirementsFor = requirementsFor,
+        requests = requestsOf(characters),
         ownNeed = function(itemID)
             return own.need and own.need[itemID] or 0
         end,
@@ -67,7 +87,7 @@ local function build(characters, own)
     })
 end
 
-test.test("an alt's need is their shortfall less their own bank; spare less your own kit decides Craft", function()
+test.test("a request is the alt's shortfall less its own bank; spare less your own kit decides Craft", function()
     local rows = build({
         alt("druid", "Druid", { carry(1, 10, "craft", "me") }, { [1] = 2 }, { [1] = 4 }, 10 * DAY - 60),
         alt("paladin", "Paladin", { carry(1, 3, "craft", "me") }, {}, nil, 8 * DAY),
@@ -80,13 +100,13 @@ test.test("an alt's need is their shortfall less their own bank; spare less your
     test.assertEqual(5, row.have)
     test.assertEqual(3, row.spare, "3 bank + 2 bags − 2 your own kit needs")
     test.assertEqual(4, row.craft)
-    test.assertEqual("Root Tea: alts need 7 · you have 5 (3 bank, 2 bags) · Craft 4", SupplyPlan.Line(row))
-    test.assertEqual("Druid 4", SupplyPlan.AltText(row.alts[1], 10 * DAY))
+    test.assertEqual("Root Tea: asked for 7 · you have 5 (3 bank, 2 bags) · Craft 4", SupplyPlan.Line(row))
+    test.assertEqual("Druid asked for 4", SupplyPlan.AltText(row.alts[1], 10 * DAY))
     test.assertTrue(row.alts[2].stale, "seen two days ago")
-    test.assertEqual("Paladin 3 (Seen 2 days ago)", SupplyPlan.AltText(row.alts[2], 10 * DAY))
+    test.assertEqual("Paladin asked for 3 (Asked 2 days ago)", SupplyPlan.AltText(row.alts[2], 10 * DAY))
 end)
 
-test.test("alts never seen count zero, and so does the character playing", function()
+test.test("an alt that has asked nothing adds nothing, and neither does the character playing", function()
     local rows = build({
         alt("druid", "Druid", { carry(1, 10, "craft", "me") }, nil, nil, nil),
         alt("me", "Me", { carry(1, 10, "craft", "me") }, {}, nil, 10 * DAY),
@@ -98,7 +118,7 @@ test.test("with enough spare there's nothing to craft, and the line leaves Craft
     local rows = build({ alt("druid", "Druid", { carry(1, 4, "craft", "me") }, {}, nil, 10 * DAY) },
         { bank = { [1] = 20 } })
     test.assertEqual(0, rows[1].craft)
-    test.assertEqual("Root Tea: alts need 4 · you have 20 (20 bank, 0 bags)", SupplyPlan.Line(rows[1]))
+    test.assertEqual("Root Tea: asked for 4 · you have 20 (20 bank, 0 bags)", SupplyPlan.Line(rows[1]))
 end)
 
 -- A database with the crafter (aria, playing) and a druid alt.
@@ -117,17 +137,20 @@ local function supplyWorld(druidBags)
         characterKey = "aria", characterName = "Aria", nameOf = function(itemID)
             return itemID == 1 and "Root Tea" or ("Item " .. itemID)
         end })
+    if druidBags ~= nil then
+        Support.LogIn(addon, database, "druid")
+    end
     return state, database
 end
 
-test.test("CarryState:Supply reads the alts' saved lists and bags", function()
+test.test("CarryState:Supply reads the requests the alts saved", function()
     local state = supplyWorld({ [1] = 2 })
     state:SetCounts({ [1] = 1 })
     local rows = state:Supply(200)
     test.assertEqual(1, #rows)
     test.assertEqual(4, rows[1].need)
     test.assertEqual(2, rows[1].craft, "1 bank + 1 bags spare")
-    test.assertEqual(0, #(supplyWorld(nil):Supply(200)), "a druid never seen")
+    test.assertEqual(0, #(supplyWorld(nil):Supply(200)), "a druid that has asked nothing")
 end)
 
 local function kitCheck(state)
@@ -147,7 +170,7 @@ local function kitCheck(state)
     return view
 end
 
-test.test("the Kit | Supply switch shows only with a plan, with a gray count badge", function()
+test.test("the Kit | Supply switch is always shown, with a gray count badge", function()
     local state = supplyWorld({})
     local view = kitCheck(state)
     test.assertTrue(view.supplySwitch:IsShown())
@@ -167,8 +190,11 @@ test.test("the Kit | Supply switch shows only with a plan, with a gray count bad
     test.assertEqual("for Druid · Open the profession window that crafts this item", view.supplyRows[2].detail.text)
 
     local other = kitCheck((supplyWorld(nil)))
-    test.assertFalse(other.supplySwitch:IsShown(), "no plan: the Kit check is unchanged")
+    test.assertTrue(other.supplySwitch:IsShown(), "the Supply tab is always shown")
     test.assertEqual("kit", other.tab)
+    local tab = other.supplySwitch.buttons.supply
+    tab.scripts.OnClick(tab, "LeftButton")
+    test.assertEqual(addon.KitCheck.SUPPLY_EMPTY_TEXT, other.supplyHeadings[1].text, "and says so when empty")
 end)
 
 test.test("send amounts come from the bags, keep your own kit's need, and go to alts by name", function()
@@ -195,8 +221,7 @@ end)
 test.test("worn gear isn't bag stock: it covers your own need, and only the bags are mailed", function()
     local rows = SupplyPlan.Build({
         currentKey = "me",
-        characters = { alt("druid", "Druid", { carry(1, 1, "craft", "me") }, {}, nil, 10 * DAY) },
-        requirementsFor = requirementsFor,
+        requests = requestsOf({ alt("druid", "Druid", { carry(1, 1, "craft", "me") }, {}, nil, 10 * DAY) }),
         ownNeed = function()
             return 1
         end,
@@ -223,6 +248,7 @@ test.test("the Kit | Supply switch has its own row, and a long Supply list scrol
         table.insert(list, carry(index, 1, "craft", "aria"))
     end
     routed(database.characters.druid)
+    Support.LogIn(addon, database, "druid")
     local view = kitCheck(state)
     test.assertEqual(addon.KitCheck.SUPPLY_SWITCH_ROW, view.switchHeight)
     test.assertEqual(addon.KitCheck.CHIPS_HEIGHT + addon.KitCheck.SUPPLY_SWITCH_ROW, view:HeaderHeight())
@@ -244,7 +270,7 @@ test.test("From alts need what they lack from this character, with no Craft coun
     test.assertEqual("from", rows[1].kind)
     test.assertEqual("from", rows[1].alts[1].kind)
     test.assertEqual(0, rows[1].craft)
-    test.assertEqual("Root Tea: alts need 15 · you have 40 (36 bank, 4 bags)", SupplyPlan.Line(rows[1]))
+    test.assertEqual("Root Tea: asked for 15 · you have 40 (36 bank, 4 bags)", SupplyPlan.Line(rows[1]))
 end)
 
 test.test("From and Craft alts share a row; only the Craft part can be crafted", function()
@@ -631,7 +657,7 @@ test.test("Supply groups: a plan nothing else shows lands in Waiting, and the ba
     local groups = addon.SupplyGroups.Build(rows)
     test.assertEqual(1, #groups)
     test.assertEqual("Waiting", groups[1].label)
-    test.assertEqual("Root Tea: alts need 6 · you have 0 (0 bank, 0 bags)", groups[1].rows[1].line)
+    test.assertEqual("Root Tea: asked for 6 · you have 0 (0 bank, 0 bags)", groups[1].rows[1].line)
     test.assertEqual(1, addon.SupplyGroups.Count(groups))
     -- An item in both Bank and Mailbox counts once.
     local both = build({ alt("druid", "Druid", { carry(1, 10, "from", "me") }, {}, nil, 10 * DAY) },
@@ -649,6 +675,7 @@ test.test("the Supply tab shows Waiting rows with their old text instead of an e
     database.characters.druid.characterList = { carry(1, 6, "from", "aria") }
     routed(database.characters.druid)
     database.characters.druid.bags = { seenAt = 100, counts = {} }
+    Support.LogIn(addon, database, "druid")
     local library = addon.Library.Create(database)
     local state = addon.CarryState.Create({ base = database.characters.aria.characterList, library = library,
         characterKey = "aria", characterName = "Aria", nameOf = function(itemID)
@@ -661,7 +688,7 @@ test.test("the Supply tab shows Waiting rows with their old text instead of an e
     supply.scripts.OnClick(supply, "LeftButton")
     test.assertEqual("Waiting", view.supplyGroups[1].label)
     test.assertTrue(view.supplyRows[1]:IsShown())
-    test.assertTrue(view.supplyRows[1].detail.text:find("alts need 6", 1, true) ~= nil, view.supplyRows[1].detail.text)
+    test.assertTrue(view.supplyRows[1].detail.text:find("asked for 6", 1, true) ~= nil, view.supplyRows[1].detail.text)
 end)
 
 test.test("Supply rows keep a stale alt's age and dim it, on Bank, Mailbox and Craft rows", function()
@@ -685,7 +712,7 @@ test.test("Supply rows keep a stale alt's age and dim it, on Bank, Mailbox and C
         test.assertEqual(8 * DAY, druid.seenAt)
     end
     local text = addon.KitCheck.SupplyDetail(kinds.craft.rows[1], nil, 10 * DAY)
-    test.assertTrue(text:find("Druid (Seen 2 days ago)", 1, true) ~= nil, text)
+    test.assertTrue(text:find("Druid (Asked 2 days ago)", 1, true) ~= nil, text)
     test.assertTrue(text:find(addon.Theme.ColorCode("faint"), 1, true) ~= nil, "dimmed")
     local fresh = addon.KitCheck.SupplyDetail(kinds.bank.rows[1], nil, 10 * DAY)
     test.assertTrue(fresh:find("Paladin", 1, true) ~= nil and fresh:find("Paladin (", 1, true) == nil, fresh)
@@ -770,6 +797,7 @@ test.test("Supply cards grow to fit a wrapped detail, and the next card starts b
     local state, database = supplyWorld({})
     table.insert(database.characters.druid.characterList, carry(2, 1, "craft", "aria"))
     routed(database.characters.druid)
+    Support.LogIn(addon, database, "druid")
     local view = kitCheck(state)
     local supply = view.supplySwitch.buttons.supply
     supply.scripts.OnClick(supply, "LeftButton")
@@ -788,4 +816,281 @@ test.test("Supply cards grow to fit a wrapped detail, and the next card starts b
     local firstTop = -first.points[1][5]
     test.assertEqual(firstTop + tall + addon.KitCheck.ROW_GAP, top, "the next card starts below the tall one")
     test.assertEqual(addon.KitCheck.ROW_HEIGHT, view.supplyRows[3].height, "a one-line card keeps the usual height")
+end)
+
+test.test("the keep amount for the bank is held back from what Supply offers", function()
+    local alts = { alt("druid", "Druid", { carry(1, 10, "craft", "me") }, {}, nil, 10 * DAY) }
+    local function rowWith(keep)
+        return SupplyPlan.Build({
+            currentKey = "me",
+            requests = requestsOf(alts),
+            ownNeed = function()
+                return 2
+            end,
+            ownStorage = function()
+                return keep
+            end,
+            ownStock = function()
+                return 10, 5, 0
+            end,
+            now = 10 * DAY,
+        })[1]
+    end
+    test.assertEqual(2, rowWith(0).reserve)
+    test.assertEqual(0, rowWith(0).keep)
+    local held = rowWith(6)
+    test.assertEqual(2, held.reserve, "the bags hold back only the own need; the keep amount stays in the bank")
+    test.assertEqual(7, held.spare, "3 spare in the bags + 4 the bank holds over keep")
+    test.assertEqual(3, SupplyPlan.Sends({ held })[1].items[1].count, "bags 5 less the own need 2")
+end)
+
+test.test("Supply never withdraws the kept bank stock: spare bags supply the alts", function()
+    local alts = { alt("druid", "Druid", { carry(1, 30, "from", "me") }, {}, nil, 10 * DAY) }
+    local function rowFor(bank, bags)
+        return SupplyPlan.Build({
+            currentKey = "me",
+            requests = requestsOf(alts),
+            ownNeed = function()
+                return 0
+            end,
+            ownStorage = function()
+                return 20
+            end,
+            ownStock = function()
+                return bank, bags, 0
+            end,
+            now = 10 * DAY,
+        })[1]
+    end
+    local row = rowFor(20, 30)
+    test.assertEqual(30, row.spare)
+    test.assertEqual(0, #SupplyPlan.Withdrawals({ row }), "the kept 20 stay in the bank")
+    test.assertEqual(30, SupplyPlan.Sends({ row })[1].items[1].count, "the bags supply the 30")
+    test.assertEqual(30, SupplyPlan.BagsHeld({ row })[1], "the kept bank stock gives the sends nothing")
+    row = rowFor(25, 10)
+    test.assertEqual(5, SupplyPlan.Withdrawals({ row })[1].count, "only the 5 over keep come out")
+end)
+
+test.test("Craft for storage counts crafts, like the Kit's own button, and leaves the reagents the Kit carries", function()
+    local state, database = supplyWorld(nil)
+    table.insert(database.characters.aria.characterList, carry(5, 3))
+    state:AddStorage(1)
+    state:SetStorageKeep(1, 10)
+    test.assertTrue(state:SetSource(1, "craft", "aria", "Aria"))
+    local asked
+    local crafter = {
+        OfferForItems = function(_, itemID, items, reserved)
+            asked = { itemID = itemID, items = items, reserved = reserved }
+            return { text = "Craft 2", count = 2 }, 2
+        end,
+        Craft = function() end,
+    }
+    local environment = FakeFrames.install({
+        C_Item = {
+            GetItemInfo = function(itemID)
+                return "Thing " .. itemID, nil, 1, 1, 1, "", "", 20, "", "icon"
+            end,
+            RequestLoadItemDataByID = function() end,
+        },
+    })
+    local view = addon.KitCheck.Create({ environment = environment, state = state, crafter = crafter,
+        itemInfo = addon.ItemInfo.Create(environment) })
+    view:Build(environment.CreateFrame("Frame"))
+    local spec = view:StorageCraftSpec()
+    test.assertEqual("Craft 2 Thing 1 for storage", spec.label, "the label counts crafts")
+    test.assertEqual(9, asked.items, "keep 10 less the 1 banked")
+    test.assertTrue(asked.reserved ~= nil, "the Kit's reagents are reserved")
+    test.assertEqual(3, asked.reserved[5], "the Kit carries 3 of item 5")
+end)
+
+test.test("Craft for storage leaves out what is already in the mail to the bank", function()
+    local state, database = supplyWorld(nil)
+    database.characters.thrall = addon.Persistence.NewCharacter("Thrall")
+    state:AddStorage(1)
+    state:SetStorageKeep(1, 10)
+    test.assertTrue(state:SetSource(1, "craft", "aria", "Aria"))
+    database.characters.aria.incoming = { { itemID = 1, count = 6, from = "thrall", sentAt = 1 } }
+    local asked
+    local crafter = {
+        OfferForItems = function(_, itemID, items)
+            asked = items
+            return { text = "Craft 3", count = 3 }, 3
+        end,
+        Craft = function() end,
+    }
+    local environment = FakeFrames.install({
+        C_Item = {
+            GetItemInfo = function(itemID)
+                return "Thing " .. itemID, nil, 1, 1, 1, "", "", 20, "", "icon"
+            end,
+            RequestLoadItemDataByID = function() end,
+        },
+    })
+    local view = addon.KitCheck.Create({ environment = environment, state = state, crafter = crafter,
+        itemInfo = addon.ItemInfo.Create(environment) })
+    view:Build(environment.CreateFrame("Frame"))
+    test.assertTrue(view:StorageCraftSpec() ~= nil)
+    test.assertEqual(3, asked, "keep 10 less the 1 banked less the 6 in the mail")
+    database.characters.aria.incoming[1].count = 9
+    asked = nil
+    test.assertEqual(nil, view:StorageCraftSpec(), "all in the mail: no craft offered")
+    test.assertEqual(nil, asked)
+end)
+
+local function supplyRowFor(state, itemID)
+    local _, row
+    for _, row in ipairs(state:Supply(200)) do
+        if row.itemID == itemID then
+            return row
+        end
+    end
+    return nil
+end
+
+test.test("an alt's storage shortfall sourced From this character is supplied, once its bank is seen", function()
+    local state, database = supplyWorld({})
+    local druid = database.characters.druid
+    druid.storage = { [7] = 10 }
+    addon.CharacterRoutes.SetSource(druid, 7, "from", "aria")
+    Support.LogIn(addon, database, "druid")
+    state:SetCounts({ [7] = 20 })
+    test.assertEqual(nil, supplyRowFor(state, 7), "the druid's bank never seen: no storage request")
+
+    druid.bank = { seenAt = 100, counts = { [7] = 4 } }
+    Support.LogIn(addon, database, "druid")
+    local found = supplyRowFor(state, 7)
+    test.assertTrue(found ~= nil, "a supplier row for the druid's storage")
+    test.assertEqual(6, found.need, "keep 10 less the 4 banked")
+    test.assertEqual("from", found.kind)
+end)
+
+test.test("an alt's keep amount adds to its list need for the same item", function()
+    local state, database = supplyWorld({ [1] = 2 })
+    local druid = database.characters.druid
+    druid.storage = { [1] = 5 }
+    druid.bank = { seenAt = 100, counts = { [1] = 1 } }
+    Support.LogIn(addon, database, "druid")
+    state:SetCounts({ [1] = 1 })
+    test.assertEqual(8, state:Supply(200)[1].need, "carry 6 + keep 5, less 2 bags and 1 bank")
+end)
+
+test.test("Supply reads requests only: another character's saved lists, bags and bank change nothing", function()
+    local state, database = supplyWorld({ [1] = 2 })
+    state:SetCounts({ [1] = 1 })
+    local before = state:Supply(200)
+    test.assertEqual(4, before[1].need)
+    local druid = database.characters.druid
+    druid.characterList = { carry(1, 60, "craft", "aria") }
+    routed(druid)
+    druid.bags = { seenAt = 100, counts = { [1] = 50 } }
+    druid.bank = { seenAt = 100, counts = { [1] = 50 } }
+    test.assertEqual(4, state:Supply(200)[1].need, "only what the druid asked for counts")
+    druid.requests = {}
+    test.assertEqual(0, #state:Supply(200), "no request, no Supply row")
+end)
+
+test.test("a request for a character's bank says so, on the row and in the alt text", function()
+    local rows = SupplyPlan.Build({
+        currentKey = "me",
+        requests = { { key = "druid", name = "Druid", items = {
+            [1] = { count = 12, kind = "from", storage = 5, at = 10 * DAY - 60 },
+            [2] = { count = 4, kind = "from", storage = 4, at = 10 * DAY - 60 } } } },
+        ownNeed = function()
+            return 0
+        end,
+        ownStock = function()
+            return 0, 0, 0
+        end,
+        now = 10 * DAY,
+    })
+    test.assertEqual("Druid asked for 12 (5 for their bank)", SupplyPlan.AltText(rows[1].alts[1], 10 * DAY))
+    test.assertEqual("Druid asked for 4 for their bank", SupplyPlan.AltText(rows[2].alts[1], 10 * DAY))
+    local groups = addon.SupplyGroups.Build(rows)
+    local detail = addon.KitCheck.SupplyDetail(groups[1].rows[1], nil, 10 * DAY)
+    test.assertTrue(detail:find("Druid (for their bank)", 1, true) ~= nil, detail)
+end)
+
+test.test("the Kit check says what is in the mail, under its own group when it covers the whole need", function()
+    local state, database = supplyWorld(nil)
+    table.insert(database.characters.aria.characterList, carry(1, 20))
+    state:SetSource(1, "from", "druid", "Druid")
+    state:SetCounts({ [1] = 5 })
+    local text = addon.KitCheck.MailText({ count = 20, from = { "Alfred", "Bram" } })
+    test.assertEqual("20 in the mail from Alfred, Bram · check your mail", text)
+
+    local function rowTexts(count)
+        database.characters.aria.incoming = { { itemID = 1, count = count, from = "druid", sentAt = 100 } }
+        state:SetCounts({ [1] = 5 })
+        local view = kitCheck(state)
+        local shown = table.concat(FakeFrames.visibleTexts(view.environment, view.page), "\n")
+        return shown, view
+    end
+    test.assertEqual("20 in mail", addon.KitCheck.MailPill({ count = 20, from = { "Alfred", "Bram" } }))
+    local shown, view = rowTexts(15)
+    test.assertTrue(shown:find("In the mail", 1, true) ~= nil, shown)
+    test.assertTrue(shown:find("15 in mail", 1, true) ~= nil, shown)
+    test.assertTrue(shown:find("check your mail", 1, true) == nil, "the full line waits for the tooltip")
+    local pill = view.rows[1].bank
+    test.assertTrue(pill.width <= addon.KitCheck.HINT_MAX_WIDTH, "the pill never runs into the count column")
+    local tooltip = {}
+    view.environment.GameTooltip = { SetOwner = function() end, Show = function() end,
+        SetText = function(_, text)
+            tooltip.text = text
+        end }
+    pill.scripts.OnEnter(pill)
+    test.assertEqual("15 in the mail from Druid · check your mail", tooltip.text)
+    shown = rowTexts(4)
+    test.assertTrue(shown:find("In the mail", 1, true) == nil, "part covered: it stays under its source")
+    test.assertTrue(shown:find("4 in mail", 1, true) ~= nil, shown)
+    test.assertTrue(shown:find("From Druid", 1, true) ~= nil, shown)
+end)
+
+test.test("a remainder row after the bank part sits under In the mail when the mail covers it", function()
+    local state, database = supplyWorld(nil)
+    table.insert(database.characters.aria.characterList, carry(1, 20))
+    state:SetSource(1, "from", "druid", "Druid")
+    database.characters.aria.incoming = { { itemID = 1, count = 9, from = "druid", sentAt = 100 } }
+    state:SetCounts({ [1] = 5 })
+    local environment = FakeFrames.install({
+        C_Item = {
+            GetItemInfo = function(itemID)
+                return "Thing " .. itemID, nil, 1, 1, 1, "", "", 20, "", "icon"
+            end,
+            RequestLoadItemDataByID = function() end,
+        },
+    })
+    local view = addon.KitCheck.Create({ environment = environment, state = state,
+        itemInfo = addon.ItemInfo.Create(environment), now = function()
+            return 200
+        end,
+        bankHint = function(_, shortfall)
+            return "(6 in bank)", nil, shortfall <= 6, 6
+        end })
+    view:Build(environment.CreateFrame("Frame"))
+    local shown = table.concat(FakeFrames.visibleTexts(view.environment, view.page), "\n")
+    test.assertTrue(shown:find("In the mail", 1, true) ~= nil, "5 carried + 6 banked + 9 mailed cover 20: " .. shown)
+    test.assertTrue(shown:find("9 in mail", 1, true) ~= nil, shown)
+end)
+
+test.test("a For Storage row shows what is in the mail for the bank as a pill", function()
+    local state, database = supplyWorld(nil)
+    local record = database.characters.aria
+    record.bank = { seenAt = 1, counts = { [1] = 2 } }
+    state:AddStorage(1)
+    state:SetStorageKeep(1, 10)
+    state:SetSource(1, "from", "druid", "Druid")
+    state:SetCounts({})
+    record.incoming = { { itemID = 1, count = 6, from = "druid", sentAt = 100 } }
+    state:Changed()
+    local view = kitCheck(state)
+    local shown = table.concat(FakeFrames.visibleTexts(view.environment, view.page), "\n")
+    test.assertTrue(shown:find("6 in mail", 1, true) ~= nil, shown)
+    local pill = view.rows[1].bank
+    local tooltip = {}
+    view.environment.GameTooltip = { SetOwner = function() end, Show = function() end,
+        SetText = function(_, text)
+            tooltip.text = text
+        end }
+    pill.scripts.OnEnter(pill)
+    test.assertEqual("6 in the mail from Druid · check your mail", tooltip.text)
 end)

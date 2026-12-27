@@ -24,9 +24,9 @@ local _, addon = ...
 --          stacks go first, whole while they don't cover what's left; the
 --          rest is split off the next one (12 from 20 and 5: 12 off the 20).
 local ErrandPlan = {
-    LABELS = { stash = "Stash", take = "Take", sell = "Sell", buy = "Buy", attach = "Attach for" },
-    BUSY = { stash = "Stashing…", take = "Taking…", sell = "Selling…", buy = "Buying…", attach = "Attaching…" },
-    FULL = { stash = "Bank full", take = "Bags full", sell = "Bags full", buy = "Bags full", attach = "Letter full" },
+    LABELS = { stash = "Stash", take = "Take", sell = "Sell", buy = "Buy", buyStorage = "Buy", attach = "Attach for" },
+    BUSY = { stash = "Stashing…", take = "Taking…", sell = "Selling…", buy = "Buying…", buyStorage = "Buying…", attach = "Attaching…" },
+    FULL = { stash = "Bank full", take = "Bags full", sell = "Bags full", buy = "Bags full", buyStorage = "Bags full", attach = "Letter full" },
     -- Attachments per letter when the client doesn't say.
     ATTACHMENTS = 12,
 }

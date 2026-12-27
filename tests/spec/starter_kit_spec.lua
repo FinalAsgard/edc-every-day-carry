@@ -1,6 +1,6 @@
 local test = require("tests.test_helper")
 
-local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/Persistence.lua", "Core/Requirement.lua",
+local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua", "Core/StorageList.lua", "Core/SupplyRequests.lua", "Core/Persistence.lua", "Core/Requirement.lua",
     "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/StarterKit.lua", "Data/StarterKit_Forever.lua",
     "Data/StarterKit_Retail.lua")
 local StarterKit, Profiles, Ignores = addon.StarterKit, addon.Profiles, addon.Ignores

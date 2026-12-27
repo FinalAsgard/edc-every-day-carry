@@ -15,12 +15,14 @@ local addon = test.newAddon(
     "Core/SupplyPlan.lua",
     "Core/SupplyGroups.lua",
     "Core/BankSnapshot.lua",
+    "Core/StorageList.lua", "Core/SupplyRequests.lua",
     "Core/CharacterSnapshot.lua",
     "Core/PlaceJobs.lua",
     "Core/ErrandPlan.lua",
     "Adapters/Theme.lua",
     "Adapters/ItemInfo.lua",
     "Adapters/ItemTooltip.lua",
+    "Adapters/ListsMenu.lua",
     "Adapters/KitCheck.lua",
     "Adapters/ErrandRunner.lua",
     "Adapters/Errands.lua"
@@ -1202,4 +1204,58 @@ test.test("a letter already addressed to the full name is that character's", fun
     test.assertEqual("Attach for Thrall*", labels(errands), "not \"for someone else\"")
     api.recipient = "Thrall"
     test.assertContains(labels(errands), "someone else", "just the first name could be another Thrall")
+end)
+
+test.test("at a merchant a storage shortfall has its own Buy for storage button, apart from the red Buy", function()
+    local world = errandWorld({ vendorRow(2, 6, "vendor") })
+    local record = world.state:Character()
+    addon.CharacterRoutes.SetSource(record, 3, "vendor")
+    record.storage = { [3] = 10 }
+    record.bank = { seenAt = 1, counts = { [3] = 4 } }
+    world.api.goods[2] = { index = 1, price = 100, bundle = 1, maxStack = 20 }
+    world.api.goods[3] = { index = 2, price = 100, bundle = 1, maxStack = 20 }
+    world.api.money = 100000
+    world.places:Set("merchant")
+    test.assertEqual("Buy 6 · 6s*,Buy 6 for storage · 6s", buttonLabels(world))
+    world.errands:Start("buyStorage")
+    world.api:RunTimers()
+    test.assertEqual("done", world.runner:State().status)
+    test.assertEqual(6, world.api:CountItem(3))
+    test.assertEqual(0, world.api:CountItem(2), "the need buy is untouched")
+end)
+
+test.test("Buy for storage waits for settled counts, like any shortfall", function()
+    local world = errandWorld({ vendorRow(2, 6, "vendor") })
+    local record = world.state:Character()
+    addon.CharacterRoutes.SetSource(record, 3, "vendor")
+    record.storage = { [3] = 10 }
+    record.bank = { seenAt = 1, counts = { [3] = 4 } }
+    world.api.goods[2] = { index = 1, price = 100, bundle = 1, maxStack = 20 }
+    world.api.goods[3] = { index = 2, price = 100, bundle = 1, maxStack = 20 }
+    world.api.money = 100000
+    world.api.sides.bags["0:1"] = { itemID = 3, count = 6 }
+    world.places:Set("merchant")
+    test.assertEqual("Buy 6 · 6s*", buttonLabels(world), "the saved counts lag the bags: no storage buy yet")
+    world.state:SetCounts({ [3] = 6 })
+    test.assertEqual("Buy 6 · 6s*", buttonLabels(world), "settled: the bags hold the 6 the bank lacks")
+end)
+
+test.test("the bank's overage take leaves what the Supply withdrawal takes, so the keep amount stays", function()
+    local world = errandWorld({ carry(1, 1) })
+    world.api.sides.bags["0:1"] = { itemID = 1, count = 1 }
+    world.api.sides.bank["-1:1"] = { itemID = 9, count = 25 }
+    local record = world.state:Character()
+    record.storage = { [9] = 10 }
+    record.bank = { seenAt = 1, counts = { [9] = 25 } }
+    addon.CharacterRoutes.SetAction(record, 9, "vendor")
+    local row = supplyRow(9, 5, 25, 0)
+    row.keep = 10
+    world.state.Supply = function()
+        return { row }
+    end
+    world.state:SetCounts({ [1] = 1 })
+    world.places:Set("bank")
+    world.errands:Start("take")
+    world.api:RunTimers()
+    test.assertEqual(15, world.api:CountItem(9), "15 over keep: 5 for the alt and 10 to sell, not 20")
 end)

@@ -9,7 +9,7 @@ local MANIFEST_FILES = {
     "Core/Profiles.lua",
     "Core/Ignores.lua",
     "Core/RowRoutes.lua", "Core/CharacterRoutes.lua", "Core/RecipeBook.lua", "Core/DerivedNeeds.lua", "Core/RouteMenus.lua",
-    "Core/Persistence.lua",
+    "Core/StorageList.lua", "Core/SupplyRequests.lua", "Core/Persistence.lua",
     "Core/Lifecycle.lua",
     "Core/LibraryCheck.lua",
     "Core/SettingsModel.lua",
@@ -19,6 +19,7 @@ local MANIFEST_FILES = {
     "Core/Requirement.lua",
     "Core/ListEditing.lua",
     "Core/DropResolution.lua",
+    "Core/ProfileEditorModel.lua",
     "Core/EditableList.lua",
     "Core/CarrySummary.lua",
     "Core/Library.lua",
@@ -46,10 +47,12 @@ local MANIFEST_FILES = {
     "Adapters/BagScanner.lua",
     "Adapters/ItemInfo.lua",
     "Adapters/ItemTooltip.lua",
+    "Adapters/ListsMenu.lua",
     "Adapters/KitCheck.lua",
     "Adapters/BaseEditor.lua",
     "Adapters/MyLists.lua",
     "Adapters/MissionProfiles.lua",
+    "Adapters/StorageEditor.lua",
     "Adapters/NewListDialog.lua",
     "Adapters/LibraryBrowser.lua",
     "Adapters/CategorySettings.lua",
@@ -60,6 +63,7 @@ local MANIFEST_FILES = {
     "Adapters/PlaceWatcher.lua",
     "Adapters/ErrandRunner.lua",
     "Adapters/Errands.lua",
+    "Adapters/MailWatcher.lua",
     "Adapters/BagOverlay.lua",
     "Adapters/TooltipHook.lua",
     "Adapters/BankWatcher.lua",
@@ -176,6 +180,19 @@ local function newWorld(toc, addonName, projectId)
     return world
 end
 
+-- Gives the world bags: bag 0 holds world.bagItems ({ itemID, count } per slot).
+local function installBags(world)
+    world.environment.C_Container = {
+        GetContainerNumSlots = function(bag)
+            return bag == 0 and #(world.bagItems or {}) or 0
+        end,
+        GetContainerItemInfo = function(bag, slot)
+            local item = bag == 0 and (world.bagItems or {})[slot] or nil
+            return item and { itemID = item[1], stackCount = item[2] } or nil
+        end,
+    }
+end
+
 -- The frames listening for events.
 local function eventFrames(world)
     local frames = {}
@@ -242,6 +259,8 @@ local function registerBootstrapTest(variant)
 
     test.test(variant.displayName .. " records the character at login on " .. variant.client, function()
         local world = newWorld(variant.toc, variant.addonName, 1)
+        installBags(world)
+        world.bagItems = { { 2589, 20 } }
         local otherName = variant.savedVariables == "EveryDayCarryDB" and "EveryDayCarryDevDB" or "EveryDayCarryDB"
         local other = { sentinel = "other build" }
         world.environment[otherName] = other
@@ -283,8 +302,11 @@ local function registerBootstrapTest(variant)
         fire(world, "PLAYER_ENTERING_WORLD")
         test.assertEqual(1000, character.lastSeen, "already started this session")
 
+        -- At logout the container API reads empty; the snapshot stays.
+        world.bagItems = {}
         fire(world, "PLAYER_LOGOUT")
-        test.assertEqual(2000, character.bags.seenAt, "logging out saves the bags again")
+        test.assertEqual(1000, character.bags.seenAt, "logging out doesn't rescan the bags")
+        test.assertEqual(20, character.bags.counts[2589], "logging out doesn't wipe the recorded bags")
     end)
 end
 

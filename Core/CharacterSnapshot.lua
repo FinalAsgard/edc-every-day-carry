@@ -2,10 +2,10 @@ local _, addon = ...
 
 -- Each character's bags as last seen: { seenAt = seconds, counts = {
 -- [itemID] = n } }, saved in characters[key].bags beside the bank snapshot.
--- Recorded on bag changes and at logout, so other characters can see what
--- this one has ("Thrall · 2 in bank, 10 on hand"). Bags are only ever shown;
--- they never count as available to anyone else. A character with no
--- snapshot counts zero. Pure.
+-- Recorded on bag changes, so other characters can see what
+-- this one has ("Thrall · 2 in bank, 10 on hand"). For display only: no
+-- need or Supply math reads another character's copy (requests do that, see
+-- SupplyRequests). A character with no snapshot shows zero. Pure.
 local BankSnapshot = addon.BankSnapshot
 
 local CharacterSnapshot = {}
@@ -45,7 +45,7 @@ function CharacterSnapshot.AgeText(bags, now)
 end
 
 -- What another character has of an item, from their saved record (bank and
--- bags): bank count and bag count, each 0 when never seen.
+-- bags), to show beside it: bank count and bag count, each 0 when never seen.
 function CharacterSnapshot.Stock(record, itemID)
     if type(record) ~= "table" then
         return 0, 0

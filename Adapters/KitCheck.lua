@@ -24,14 +24,16 @@ local KitCheck = {
     SQUARED_HEIGHT = 230,
     LISTS_CHIP_WIDTH = 84,
     PROFILE_WIDTH = 210,
-    MENU_WIDTH = 260,
-    MENU_ROW = 32,
-    MENU_HEADING = 24,
+    MENU_WIDTH = addon.ListsMenu.MENU_WIDTH,
+    MENU_ROW = addon.ListsMenu.MENU_ROW,
+    MENU_HEADING = addon.ListsMenu.MENU_HEADING,
     PLACE_HEADING = "DON'T OPEN HERE BY ITSELF",
     FOOTER_HEIGHT = 48,
     IGNORED_LINE = 26,
     IGNORED_ROW = 28,
     IGNORE = "Ignore on this character",
+    EDIT = "Edit",
+    SET_STORAGE = "Set storage amount",
     -- Long lists scroll past these heights (#79).
     PROFILE_MENU_MAX = 10,
     IGNORED_MAX = 6,
@@ -57,14 +59,8 @@ addon.KitCheck = KitCheck
 local View = {}
 View.__index = View
 
-local function drawCheckbox(box, on)
-    box.fill:SetVertexColor(Theme.Color(on and "soft" or "input"))
-    if on then
-        box.check:Show()
-    else
-        box.check:Hide()
-    end
-end
+local ListsMenu = addon.ListsMenu
+local drawCheckbox = ListsMenu.DrawCheckbox
 
 -- options: environment, state (CarryState), itemInfo (ItemInfo),
 -- onNewList (function: open the New list dialog), exclusions (Exclusions
@@ -76,6 +72,12 @@ function KitCheck.Create(options)
         state = options.state,
         itemInfo = options.itemInfo,
         onNewList = options.onNewList or function() end,
+        -- onEdit(profileId, listId): the row menu's Edit. On Custom it gets
+        -- (nil, listId) and opens that list; otherwise (profileId, listId)
+        -- and opens the profile in its editor.
+        onEdit = options.onEdit,
+        -- onSetStorage(itemID): the row menu's Set storage amount.
+        onSetStorage = options.onSetStorage,
         exclusions = options.exclusions,
         zone = options.zone,
         -- bankHint(itemID, shortfall) -> "(8 in bank)" or nil, and the age
@@ -335,72 +337,26 @@ function View:RefreshChips()
     end
 end
 
--- The Lists dropdown: under the chip, closed by clicking elsewhere or
--- Escape. Checking a list on or off keeps it open.
+-- The Lists dropdown is the shared ListsMenu widget, built on first open;
+-- self.menu and self.menuCatcher point at its frames once it exists.
 function View:BuildListsMenu()
-    local environment = self.environment
-    local catcher = self:CreateFrame("Button", environment.UIParent)
-    catcher:SetAllPoints(environment.UIParent)
-    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
-    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    catcher:SetScript("OnClick", function()
-        self:CloseListsMenu()
-    end)
-    catcher:Hide()
-    local menu = self:CreateFrame("Frame", catcher)
-    menu:SetWidth(KitCheck.MENU_WIDTH)
-    menu:SetFrameStrata("FULLSCREEN_DIALOG")
-    menu:EnableMouse(true)
-    menu:EnableKeyboard(true)
-    menu:SetScript("OnKeyDown", function(_, key)
-        if key == "ESCAPE" then
-            self:CloseListsMenu()
-        end
-    end)
-    Theme.Fill(menu, "menu")
-    Theme.Border(menu, "iconEdge")
-    menu.headings, menu.items = {}, {}
-    menu.separator = Theme.Texture(menu, "ARTWORK", nil, "border")
-    menu.separator:SetHeight(1)
-    menu.newList = self:MenuButton(menu)
-    menu.newList.label:SetText("New list…")
-    menu.newList.box:Hide()
-    menu.newList.plus = Theme.Texture(menu.newList, "ARTWORK", Theme.TEXTURES.plus, "soft")
-    menu.newList.plus:SetSize(14, 14)
-    menu.newList.plus:SetPoint("LEFT", menu.newList, "LEFT", 8, 0)
-    menu.newList:SetScript("OnClick", function()
-        self:CloseListsMenu()
-        self.onNewList()
-    end)
-    self.menu, self.menuCatcher = menu, catcher
+    self.listsMenu = ListsMenu.Create({
+        environment = self.environment,
+        groups = function()
+            return self.state:Groups()
+        end,
+        onToggle = function(listId, active)
+            self.state:SetChecked(addon.Profiles.CUSTOM_ID, listId, active)
+        end,
+        onNewList = self.onNewList,
+    })
+    self.listsMenu:Build()
+    self.menu, self.menuCatcher = self.listsMenu.menu, self.listsMenu.catcher
 end
 
 -- A dropdown row: a checkbox, the name and the item count.
 function View:MenuButton(menu)
-    local item = self:CreateFrame("Button", menu)
-    item:SetHeight(KitCheck.MENU_ROW)
-    item.fill = Theme.Fill(item, "selected")
-    item.fill:Hide()
-    item:SetScript("OnEnter", function()
-        item.fill:Show()
-    end)
-    item:SetScript("OnLeave", function()
-        item.fill:Hide()
-    end)
-    local box = self:CreateFrame("Frame", item)
-    box:SetSize(16, 16)
-    box:SetPoint("LEFT", item, "LEFT", 8, 0)
-    box.fill = Theme.Fill(box, "input")
-    box.edges = Theme.Border(box, "highlight")
-    box.check = Theme.Texture(box, "ARTWORK", Theme.TEXTURES.check, "background")
-    box.check:SetSize(12, 12)
-    box.check:SetPoint("CENTER", box, "CENTER", 0, 0)
-    item.box = box
-    item.label = Theme.Text(item, "", "regular", 12, "text")
-    item.label:SetPoint("LEFT", item, "LEFT", 34, 0)
-    item.items = Theme.Text(item, "", "regular", 11, "label")
-    item.items:SetPoint("RIGHT", item, "RIGHT", -8, 0)
-    return item
+    return ListsMenu.MenuButton(self.environment, menu)
 end
 
 -- ⋯ at the end of the chips row: "Don't open here by itself", for this
@@ -527,109 +483,20 @@ function View:ClosePlaceMenu()
 end
 
 
--- A category heading with a checkbox: every list under it, on or off in
--- Custom. Mixed (some on) turns them all on.
--- A category or subcategory heading in the Lists dropdown: just its name.
-function View:GroupHeading(menu)
-    local heading = self:CreateFrame("Frame", menu)
-    heading:SetHeight(KitCheck.MENU_HEADING)
-    heading.label = Theme.Text(heading, "", "semibold", 11, "label")
-    heading.label:SetPoint("LEFT", heading, "LEFT", 8, 0)
-    return heading
-end
-
--- Lays the dropdown out: a heading per category, a row per list.
 function View:FillListsMenu()
-    local menu = self.menu
-    local groups = self.state:Groups()
-    local y = 6
-    local headingIndex, itemIndex = 1, 1
-    local groupIndex
-    for groupIndex = 1, #groups do
-        local group = groups[groupIndex]
-        local heading = menu.headings[headingIndex]
-        if heading == nil then
-            heading = self:GroupHeading(menu)
-            menu.headings[headingIndex] = heading
-        end
-        heading.label:SetText(string.upper(group.name))
-        heading:ClearAllPoints()
-        -- A subcategory's heading sits a step in, under its category's.
-        heading:SetPoint("TOPLEFT", menu, "TOPLEFT", 6 + 12 * (group.depth or 0), -y)
-        heading:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
-        heading:Show()
-        headingIndex = headingIndex + 1
-        y = y + KitCheck.MENU_HEADING
-        local index
-        for index = 1, #group.lists do
-            local entry = group.lists[index]
-            local item = menu.items[itemIndex]
-            if item == nil then
-                item = self:MenuButton(menu)
-                item:SetScript("OnClick", function()
-                    if item.listId ~= nil then
-                        self.state:SetChecked(addon.Profiles.CUSTOM_ID, item.listId, not item.active)
-                    end
-                end)
-                menu.items[itemIndex] = item
-            end
-            item.listId, item.active = entry.id, entry.active
-            item.label:SetText(entry.list.name)
-            local count = #entry.list.items
-            item.items:SetText(count .. (count == 1 and " item" or " items"))
-            drawCheckbox(item.box, entry.active)
-            item:ClearAllPoints()
-            -- A step in from its heading: under a subcategory, two.
-            item:SetPoint("TOPLEFT", menu, "TOPLEFT", 6 + 12 * ((group.depth or 0) + 1), -y)
-            item:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
-            item:Show()
-            y = y + KitCheck.MENU_ROW
-            itemIndex = itemIndex + 1
-        end
-    end
-    local index
-    for index = headingIndex, #menu.headings do
-        menu.headings[index]:Hide()
-    end
-    for index = itemIndex, #menu.items do
-        menu.items[index].listId = nil
-        menu.items[index]:Hide()
-    end
-    if #groups > 0 then
-        menu.separator:ClearAllPoints()
-        menu.separator:SetPoint("TOPLEFT", menu, "TOPLEFT", 8, -y - 6)
-        menu.separator:SetPoint("RIGHT", menu, "RIGHT", -8, 0)
-        menu.separator:Show()
-        y = y + 12
-    else
-        menu.separator:Hide()
-    end
-    menu.newList:ClearAllPoints()
-    menu.newList:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -y)
-    menu.newList:SetPoint("RIGHT", menu, "RIGHT", -6, 0)
-    menu.newList.label:ClearAllPoints()
-    menu.newList.label:SetPoint("LEFT", menu.newList.plus, "RIGHT", 10, 0)
-    y = y + KitCheck.MENU_ROW + 6
-    menu:SetHeight(y)
+    self.listsMenu:Fill()
 end
 
 function View:ToggleListsMenu()
-    if self.menu ~= nil and self.menuCatcher:IsShown() then
-        self:CloseListsMenu()
-        return
-    end
-    if self.menu == nil then
+    if self.listsMenu == nil then
         self:BuildListsMenu()
     end
-    self:FillListsMenu()
-    self.menu:ClearAllPoints()
-    self.menu:SetPoint("TOPLEFT", self.listsChip, "BOTTOMLEFT", 0, -4)
-    self.menuCatcher:Show()
+    self.listsMenu:Toggle(self.listsChip)
 end
 
 function View:CloseListsMenu()
-    if self.menuCatcher ~= nil then
-        self.menuCatcher:Hide()
+    if self.listsMenu ~= nil then
+        self.listsMenu:Close()
     end
 end
 
@@ -677,6 +544,7 @@ function View:BuildNeed(page)
     need.scroll, need.list = scroll, list
     need.needHeading = Theme.Text(list, "", "semibold", 12, "label")
     need.leaveHeading = Theme.Text(list, "", "semibold", 12, "label")
+    need.storageHeading = Theme.Text(list, "", "semibold", 12, "label")
     need.groupHeadings = {}
     self.need = need
 end
@@ -764,19 +632,14 @@ function View:BuildSupplyGroups(rows)
             return self.state:SupplyReagents(itemID, count)
         end
     end
-    return addon.SupplyGroups.Build(rows, reserved, credited, reagentsFor)
+    local storageNeeds = self.state.StorageNeeds ~= nil and self.state:StorageNeeds() or nil
+    return addon.SupplyGroups.Build(rows, reserved, credited, reagentsFor, storageNeeds)
 end
 
 -- groups: what the Supply tab shows; the badge counts its items.
 function View:RefreshSupplySwitch(groups)
     local switch = self.supplySwitch
     local count = addon.SupplyGroups.Count(groups)
-    if count == 0 then
-        switch:Hide()
-        self.tab = "kit"
-        self.switchHeight = 0
-        return
-    end
     switch:Show()
     self.switchHeight = KitCheck.SUPPLY_SWITCH_ROW
     switch.badge.count:SetText(tostring(count))
@@ -851,16 +714,20 @@ end
 -- "for Druid, Paladin", then " · 8 Raw Fish, 8 Mild Spices" for a craft.
 function KitCheck.SupplyDetail(entry, nameOf, now)
     local text = entry.forWhom ~= "" and ("for " .. entry.forWhom) or ""
-    -- An alt whose bags were last seen long ago keeps its age and is dimmed.
+    -- A request made long ago keeps its age and is dimmed; a part for the
+    -- alt's bank says so.
     if #(entry.whom or {}) > 0 and now ~= nil then
         local names = {}
         local whomIndex
         for whomIndex = 1, #entry.whom do
             local alt = entry.whom[whomIndex]
             local name = alt.name
+            if (alt.storage or 0) > 0 then
+                name = name .. " (for their bank)"
+            end
             if alt.stale and alt.seenAt ~= nil then
-                name = Theme.ColorCode("faint") .. name .. " ("
-                    .. addon.CharacterSnapshot.AgeText({ seenAt = alt.seenAt }, now) .. ")|r"
+                name = Theme.ColorCode("faint") .. name .. " (Asked "
+                    .. addon.BankSnapshot.Ago(alt.seenAt, now) .. ")|r"
             end
             table.insert(names, name)
         end
@@ -908,6 +775,23 @@ function View:RefreshSupply(groups)
     self.supplyGroups = groups
     local now = self.now ~= nil and self.now() or nil
     local y, rowIndex, headingIndex = 0, 1, 1
+    -- A line of its own when there is nothing to show, or the bank has never
+    -- been counted.
+    local message
+    if self.state.StorageUnseen ~= nil and self.state:StorageUnseen() then
+        message = KitCheck.OPEN_BANK_TEXT
+    elseif #groups == 0 then
+        message = KitCheck.SUPPLY_EMPTY_TEXT
+    end
+    if message ~= nil then
+        local heading = self:SupplyHeading(headingIndex)
+        heading:SetText(message)
+        heading:ClearAllPoints()
+        heading:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -y)
+        heading:Show()
+        headingIndex = headingIndex + 1
+        y = y + KitCheck.GROUP_HEADING
+    end
     local groupNumber
     for groupNumber = 1, #groups do
         local group = groups[groupNumber]
@@ -1122,6 +1006,60 @@ function View:CraftSpec()
     return nil
 end
 
+-- The "Craft N <item> for storage" button, or nil: the first storage
+-- shortfall sourced Craft (self) whose recipe is known and craftable now.
+-- Not a primary (red) button: it can be skipped. Returns { job, label,
+-- primary, section, onClick, itemID, count, wanted }.
+function View:StorageCraftSpec()
+    if self.crafter == nil or self.state.StorageNeeds == nil then
+        return nil
+    end
+    local needs = self.state:StorageNeeds()
+    -- The craft leaves in the bags what the Kit carries, its own crafts'
+    -- reagents included.
+    local reserved
+    local index
+    for index = 1, #needs do
+        local need = needs[index]
+        -- What is already in the mail to the bank is not crafted again.
+        local uncovered = need.need - (need.inMail ~= nil and need.inMail.count or 0)
+        if uncovered > 0 and self.state:Routes(need.itemID).source == "craft" then
+            if reserved == nil then
+                reserved = {}
+                local itemID, requirement
+                for itemID, requirement in pairs(self.state:Requirements()) do
+                    if (requirement.min or 0) > 0 then
+                        reserved[itemID] = requirement.min
+                    end
+                end
+            end
+            local offer, wanted = self.crafter:OfferForItems(need.itemID, uncovered, reserved)
+            if offer ~= nil then
+                local itemID = need.itemID
+                local name = self.itemInfo:Get(itemID) or need.name or tostring(itemID)
+                return {
+                    job = "craftStorage",
+                    label = "Craft " .. offer.count .. " " .. name .. " for storage",
+                    primary = false,
+                    section = "storage",
+                    itemID = itemID,
+                    count = offer.count,
+                    wanted = wanted,
+                    onClick = function()
+                        local current = self:StorageCraftSpec()
+                        if current == nil or current.itemID ~= itemID then
+                            self:Refresh()
+                            return
+                        end
+                        self.crafter:Craft(itemID, current.wanted, math.min(offer.count, current.count))
+                    end,
+                }
+            end
+        end
+    end
+    return nil
+end
+
 -- A Craft button click: plans again from the current state and crafts only
 -- when the same item is still next, never more than the button showed
 -- (`shown`) nor than the new plan wants and the reagents allow.
@@ -1142,6 +1080,11 @@ function View:RefreshErrands()
     local craft = self:CraftSpec()
     if craft ~= nil then
         table.insert(buttons, craft)
+    end
+    -- The storage buttons come last, apart from the need buttons.
+    local storageCraft = self:StorageCraftSpec()
+    if storageCraft ~= nil then
+        table.insert(buttons, storageCraft)
     end
     local x, line = 0, 0
     local index
@@ -1259,6 +1202,11 @@ function View:Row(index)
     bank:SetPoint("LEFT", row.source, "RIGHT", 6, 0)
     bank.text = Theme.Text(bank, "", "regular", 11, "muted")
     bank.text:SetPoint("LEFT", bank, "LEFT", 0, 0)
+    bank.text:SetPoint("RIGHT", bank, "RIGHT", 0, 0)
+    bank.text:SetJustifyH("LEFT")
+    if bank.text.SetWordWrap ~= nil then
+        bank.text:SetWordWrap(false)
+    end
     bank:SetScript("OnEnter", function()
         local tooltip = self.environment.GameTooltip
         if type(tooltip) == "table" and bank.age ~= nil then
@@ -1309,7 +1257,9 @@ end
 function View:IconButton(row, path)
     local button = self:CreateFrame("Button", row)
     button:SetSize(14, 14)
-    button:SetPoint("LEFT", row.name, "LEFT", 0, 0)
+    if row.name ~= nil then
+        button:SetPoint("LEFT", row.name, "LEFT", 0, 0)
+    end
     button.texture = button:CreateTexture(nil, "OVERLAY")
     button.texture:SetAllPoints(button)
     button.texture:SetTexture(path)
@@ -1380,6 +1330,8 @@ function View.ReserveName(row, reserve)
 end
 
 KitCheck.PlaceIcon = View.PlaceIcon
+-- The same icon button, for pages that put one beside a heading.
+KitCheck.IconButton = View.IconButton
 
 -- "12 / 20": the count carried in the short color, the need muted.
 function KitCheck.CountText(have, need)
@@ -1392,6 +1344,62 @@ end
 function KitCheck.LeaveText(extra, mode, max)
     return Theme.ColorCode("over") .. tostring(extra) .. "|r" .. Theme.ColorCode("label") .. " ("
         .. (mode == "limit" and "limit " or "carry ") .. tostring(max) .. ")|r"
+end
+
+-- The Leave behind rows with what tops up the bank (summary.storing) on
+-- them as `stash`. An item the bank wants all of still has a row, with
+-- extra 0. By name, then item ID.
+function KitCheck.LeaveRows(summary)
+    local rows, byItem = {}, {}
+    local function copy(item)
+        local row = {}
+        local key, value
+        for key, value in pairs(item) do
+            row[key] = value
+        end
+        return row
+    end
+    local index
+    for index = 1, #summary.leaveBehind do
+        local row = copy(summary.leaveBehind[index])
+        row.stash = 0
+        byItem[row.itemID] = row
+        table.insert(rows, row)
+    end
+    for index = 1, #(summary.storing or {}) do
+        local item = summary.storing[index]
+        local row = byItem[item.itemID]
+        if row == nil then
+            row = copy(item)
+            row.extra, row.stash = 0, 0
+            byItem[row.itemID] = row
+            table.insert(rows, row)
+        end
+        row.stash = row.stash + item.extra
+    end
+    table.sort(rows, function(a, b)
+        local nameA, nameB = string.lower(a.name or ""), string.lower(b.name or "")
+        if nameA ~= nameB then
+            return nameA < nameB
+        end
+        return a.itemID < b.itemID
+    end)
+    return rows
+end
+
+-- A Leave behind row's count when part of it tops up the bank: "Stash 5 ·
+-- Sell 25", or "Stash 30" when it all goes to the bank (a Bank disposition
+-- stashes the rest too).
+function KitCheck.StashText(stash, extra, routes)
+    local text
+    if (extra or 0) <= 0 then
+        text = "Stash " .. tostring(stash)
+    elseif routes.action == nil or routes.action == "bank" then
+        text = "Stash " .. tostring(stash + extra)
+    else
+        text = "Stash " .. tostring(stash) .. " · " .. addon.RowRoutes.ActionLabel(routes) .. " " .. tostring(extra)
+    end
+    return Theme.ColorCode("over") .. text .. "|r"
 end
 
 -- Stock alert icon, present on WoW Forever and Retail.
@@ -1415,6 +1423,8 @@ end
 KitCheck.SECTION_HEADING = 20
 KitCheck.SECTION_GAP = 14
 KitCheck.GROUP_HEADING = 18
+KitCheck.OPEN_BANK_TEXT = "Open your bank once so EDC can count it."
+KitCheck.SUPPLY_EMPTY_TEXT = "Nothing to supply right now."
 KitCheck.MAX_HEIGHT = 8 * (KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP)
 
 -- The line under a row's name: the list that set it, and for a derived
@@ -1501,6 +1511,37 @@ function View:InfoLines(section, item, covered)
     return lines
 end
 
+-- "20 in the mail from Alfred · check your mail" for an item with letters on
+-- their way (item.inMail = { count, from = { names } }): the pill's tooltip.
+function KitCheck.MailText(inMail)
+    return inMail.count .. " in the mail from " .. table.concat(inMail.from, ", ") .. " · check your mail"
+end
+
+-- The short pill beside the source: "20 in mail" (MailText on hover).
+function KitCheck.MailPill(inMail)
+    return inMail.count .. " in mail"
+end
+
+-- The widest a row's hint pill grows, so it never reaches the count and
+-- route column; longer text is cut short.
+KitCheck.HINT_MAX_WIDTH = 120
+
+-- Shows `hint` in a row's pill after its source (hovering shows `tip`), or
+-- hides the pill when hint is nil.
+function View.ShowHint(row, hint, tip)
+    if hint == nil then
+        row.bank.age = nil
+        row.bank:Hide()
+        return
+    end
+    row.bank.text:SetText(hint)
+    row.bank.age = tip
+    local measured = row.bank.text:GetStringWidth()
+    local width = tonumber(measured) or (#hint * 6)
+    row.bank:SetWidth(math.min(KitCheck.HINT_MAX_WIDTH, math.max(20, width)))
+    row.bank:Show()
+end
+
 -- A place group's heading inside a section ("Vendor · 3"), from the pool.
 function View:PlaceHeading(index)
     local headings = self.need.groupHeadings
@@ -1550,12 +1591,26 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
                 entry = { item = item, remainder = true, countHave = have + banked, countNeed = item.need }
             end
         end
+        -- What is in the mail: the hint says so; a row it covers whole sits
+        -- under "In the mail" (it is not carried yet, so the Kit stays short).
+        if entry.hint == nil and item.inMail ~= nil then
+            entry.hint, entry.age = KitCheck.MailPill(item.inMail), KitCheck.MailText(item.inMail)
+            -- A remainder row counts the bank part as in the bags already.
+            entry.mailed = (entry.countHave or item.have or 0) + item.inMail.count >= (item.need or 0)
+        end
         table.insert(prepared, entry)
     end
     local groups = RowRoutes.Groups(prepared, function(entry)
         local routes = self.state:Routes(entry.item.itemID)
         if section == "need" then
+            if entry.mailed and not entry.covered then
+                return RowRoutes.MAIL_GROUP, RowRoutes.MAIL_LABEL, RowRoutes.MAIL_RANK
+            end
             return RowRoutes.NeedGroup(routes, entry.covered)
+        end
+        if (entry.item.extra or 0) <= 0 then
+            -- All of it tops up the bank.
+            return RowRoutes.LeaveGroup({ action = "bank" })
         end
         return RowRoutes.LeaveGroup(routes)
     end)
@@ -1575,6 +1630,9 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             local row = self:Row(rowIndex)
             local name, icon = self.itemInfo:Get(item.itemID)
             row.itemID = item.itemID
+            -- A stored item on no carry list: its menu still sets the
+            -- disposition, as on the For Storage rows.
+            row.storage = item.storageOnly == true or nil
             row.sourceId = item.sourceId
             row.icon:SetTexture(icon)
             row.name:SetText(name)
@@ -1593,7 +1651,7 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             -- Own bank first: when it covers the shortfall, the bank hint says
             -- so and the source steps aside.
             local route, forgotten = self:RouteLabel(row.section, item, covered)
-            if route == group.label then
+            if route == group.label or (section == "leave" and (item.extra or 0) <= 0) then
                 route = nil
             end
             row.routeForgotten = forgotten
@@ -1618,16 +1676,7 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
                 row.route:Hide()
                 row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
             end
-            if hint ~= nil then
-                row.bank.text:SetText(hint)
-                row.bank.age = age
-                local width = row.bank.text:GetStringWidth()
-                row.bank:SetWidth(math.max(20, tonumber(width) or (#hint * 6)))
-                row.bank:Show()
-            else
-                row.bank.age = nil
-                row.bank:Hide()
-            end
+            View.ShowHint(row, hint, age)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
             row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
@@ -1637,6 +1686,79 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
         end
     end
     return y, rowIndex, groupIndex
+end
+
+-- The For Storage section from y: one row per storage shortfall (what the
+-- bank is short of, sourced like a need) and per overage to take out of the
+-- bank (what a disposition sends elsewhere), or the open-the-bank line when
+-- the bank has never been seen. Returns the next y and row index.
+function View:StorageSection(rows, unseen, y, rowIndex)
+    local list = self.need.list
+    local heading = self.need.storageHeading
+    if #rows == 0 and not unseen then
+        heading:Hide()
+        return y, rowIndex
+    end
+    if y > 0 then
+        y = y + KitCheck.SECTION_GAP
+    end
+    heading:SetText("FOR STORAGE" .. (#rows > 0 and (" · " .. #rows) or ""))
+    heading:ClearAllPoints()
+    heading:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+    heading:Show()
+    y = y + KitCheck.SECTION_HEADING
+    if #rows == 0 then
+        local label = self:PlaceHeading(self.storageLabel)
+        label:SetText(KitCheck.OPEN_BANK_TEXT)
+        label:ClearAllPoints()
+        label:SetPoint("TOPLEFT", list, "TOPLEFT", 2, -y)
+        label:Show()
+        self.storageLabel = self.storageLabel + 1
+        return y + KitCheck.GROUP_HEADING, rowIndex
+    end
+    local index
+    for index = 1, #rows do
+        local entry = rows[index]
+        local row = self:Row(rowIndex)
+        local name, icon = self.itemInfo:Get(entry.itemID)
+        row.itemID = entry.itemID
+        row.sourceId, row.entry, row.derived = nil, nil, nil
+        row.storage = true
+        row.section = entry.kind == "need" and "need" or "leave"
+        row.icon:SetTexture(icon)
+        row.name:SetText(name)
+        row.source:SetText("")
+        row.tooltipLines, row.sourceAge, row.listName, row.group = nil, nil, nil, nil
+        View.PlaceIcon(row, row.warning, {}, name, 0)
+        View.PlaceIcon(row, row.info, {}, name, 0)
+        -- What is in the mail on its way to the bank: a pill, as on a need row.
+        if entry.kind == "need" and entry.inMail ~= nil then
+            View.ShowHint(row, KitCheck.MailPill(entry.inMail), KitCheck.MailText(entry.inMail))
+        else
+            View.ShowHint(row, nil)
+        end
+        local route
+        if entry.kind == "need" then
+            row.count:SetText(KitCheck.CountText(entry.bank + entry.spare, entry.keep))
+            route = entry.line
+        else
+            row.count:SetText("+" .. entry.extra)
+            route = "Take " .. entry.extra .. " from bank · over storage"
+        end
+        row.routeForgotten = false
+        row.route:SetText(route)
+        row.route:SetTextColor(Theme.Color("label"))
+        row.route:Show()
+        row.count:ClearAllPoints()
+        row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+        row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
+        row:Show()
+        y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
+        rowIndex = rowIndex + 1
+    end
+    return y, rowIndex
 end
 
 function View:Refresh()
@@ -1652,12 +1774,17 @@ function View:Refresh()
     self:RefreshSupplySwitch(supplyGroups)
     self:RefreshErrands()
     local need = self.need
+    -- For Storage shows whenever there is a shortfall (or the bank is
+    -- unseen), whether or not the Kit is short.
+    local storageRows = self.state.ForStorage ~= nil and self.state:ForStorage() or {}
+    local storageUnseen = self.state.StorageUnseen ~= nil and self.state:StorageUnseen() or false
+    self.squaredAway = summary.allSet and #storageRows == 0 and not storageUnseen
     if self.tab == "supply" then
         need:Hide()
         self.squared:Hide()
         self.supply:Show()
         self.contentHeight = self:RefreshSupply(supplyGroups)
-    elseif summary.allSet then
+    elseif self.squaredAway then
         self.supply:Hide()
         need:Hide()
         self.squared:Show()
@@ -1677,9 +1804,16 @@ function View:Refresh()
             function(item)
                 return KitCheck.CountText(item.have, item.need)
             end, 0, 1, 1)
-        y, rowIndex, groupIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", summary.leaveBehind, function(item)
-            return KitCheck.LeaveText(item.extra, item.mode, item.max)
-        end, y, rowIndex, groupIndex)
+        y, rowIndex, groupIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", KitCheck.LeaveRows(summary),
+            function(item)
+                if (item.stash or 0) > 0 then
+                    return KitCheck.StashText(item.stash, item.extra, self.state:Routes(item.itemID))
+                end
+                return KitCheck.LeaveText(item.extra, item.mode, item.max)
+            end, y, rowIndex, groupIndex)
+        self.storageLabel = groupIndex
+        y, rowIndex = self:StorageSection(storageRows, storageUnseen, y, rowIndex)
+        groupIndex = self.storageLabel
         local index
         for index = groupIndex, #need.groupHeadings do
             need.groupHeadings[index]:Hide()
@@ -1687,6 +1821,7 @@ function View:Refresh()
         for index = rowIndex, #self.rows do
             self.rows[index].itemID = nil
             self.rows[index].sourceId = nil
+            self.rows[index].storage = nil
             self.rows[index].entry = nil
             self.rows[index].derived = nil
             self.rows[index].warning.lines = nil
@@ -1763,7 +1898,7 @@ end
 
 -- The header and the items (or Squared away), above the ignored line.
 function View:ItemsHeight()
-    if self.summary == nil or (self.summary.allSet and self.tab ~= "supply") then
+    if self.summary == nil or (self.squaredAway and self.tab ~= "supply") then
         return self:HeaderHeight() + KitCheck.SQUARED_HEIGHT
     end
     return self:HeaderHeight() + 12 + self.contentHeight + 6
@@ -1777,7 +1912,7 @@ function View:RowMenuActions(row)
     local actions = {}
     local listId, itemID = row.sourceId, row.itemID
     local editor = self.state:EditorFor(listId)
-    if (editor ~= nil and row.entry ~= nil) or (row.derived ~= nil and self.state:Character() ~= nil) then
+    if (editor ~= nil and row.entry ~= nil) or ((row.derived ~= nil or row.storage == true) and self.state:Character() ~= nil) then
         local _, _, characters = self.state:RouteCharacters()
         if row.section == "need" then
             table.insert(actions, { addon.RowRoutes.SOURCE_MENU .. " ›", nil, submenu = function()
@@ -1794,6 +1929,23 @@ function View:RowMenuActions(row)
                     end)
             end })
         end
+    end
+    if self.onEdit ~= nil and listId ~= nil and row.derived == nil then
+        local profile = self.state:SelectedProfile()
+        if profile ~= nil and profile.id ~= addon.Profiles.CUSTOM_ID then
+            table.insert(actions, { KitCheck.EDIT, function()
+                self.onEdit(profile.id, listId)
+            end })
+        elseif profile ~= nil then
+            table.insert(actions, { KitCheck.EDIT, function()
+                self.onEdit(nil, listId)
+            end })
+        end
+    end
+    if self.onSetStorage ~= nil and itemID ~= nil then
+        table.insert(actions, { KitCheck.SET_STORAGE, function()
+            self.onSetStorage(itemID)
+        end })
     end
     -- A derived reagent is ignored on `recipes`: that removes it from every
     -- derived need on this character (a list's own Carry stays).

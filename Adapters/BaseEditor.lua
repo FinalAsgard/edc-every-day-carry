@@ -90,6 +90,7 @@ function BaseEditor.Create(options)
         banner = options.banner,
         bannerLink = options.bannerLink,
         moreActions = options.moreActions,
+        onSetStorage = options.onSetStorage,
         subtitleMenu = options.subtitleMenu,
         listId = options.listId,
         rows = {},
@@ -980,6 +981,11 @@ function View:MenuActions(row)
     table.insert(actions, { addon.RowRoutes.DISPOSITION_MENU .. " ›", nil, submenu = function()
         return self:ActionActions(itemID)
     end })
+    if self.onSetStorage ~= nil then
+        table.insert(actions, { addon.KitCheck.SET_STORAGE, function()
+            self.onSetStorage(itemID)
+        end })
+    end
     -- Any of the character's lists can skip an item for this character.
     local listId = self:ListId()
     if listId ~= nil and self.state:CanIgnore(listId) then

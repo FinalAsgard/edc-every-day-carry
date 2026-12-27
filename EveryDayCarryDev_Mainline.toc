@@ -22,6 +22,8 @@ Core/CharacterRoutes.lua
 Core/RecipeBook.lua
 Core/DerivedNeeds.lua
 Core/RouteMenus.lua
+Core/StorageList.lua
+Core/SupplyRequests.lua
 Core/Persistence.lua
 Core/Lifecycle.lua
 Core/LibraryCheck.lua
@@ -32,6 +34,7 @@ Core/WindowModel.lua
 Core/Requirement.lua
 Core/ListEditing.lua
 Core/DropResolution.lua
+Core/ProfileEditorModel.lua
 Core/EditableList.lua
 Core/CarrySummary.lua
 Core/Library.lua
@@ -59,10 +62,12 @@ Adapters/Theme.lua
 Adapters/BagScanner.lua
 Adapters/ItemInfo.lua
 Adapters/ItemTooltip.lua
+Adapters/ListsMenu.lua
 Adapters/KitCheck.lua
 Adapters/BaseEditor.lua
 Adapters/MyLists.lua
 Adapters/MissionProfiles.lua
+Adapters/StorageEditor.lua
 Adapters/NewListDialog.lua
 Adapters/LibraryBrowser.lua
 Adapters/CategorySettings.lua
@@ -73,6 +78,7 @@ Adapters/LauncherButton.lua
 Adapters/PlaceWatcher.lua
 Adapters/ErrandRunner.lua
 Adapters/Errands.lua
+Adapters/MailWatcher.lua
 Adapters/BagOverlay.lua
 Adapters/TooltipHook.lua
 Adapters/BankWatcher.lua

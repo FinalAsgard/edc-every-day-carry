@@ -81,8 +81,22 @@ Some days need more than the Base loadout: a dungeon as a healer, a raid, an her
 A **Mission profile** is a saved set of your lists for one kind of trip. Each character has its own.
 
 - **Pick one** from the **Mission:** dropdown at the top of the Kit check. Its checked lists count on top of your Base loadout, right away.
-- **Set them up** on the Mission profiles page: **New profile**, a pencil to rename and a trash can to delete each one. Click a profile to see its plan: every list you use, by category, each with a checkbox (unchecked ones are grayed). A category's checkbox switches every list under it.
-- **Custom** is always last in the Kit check's dropdown: with it picked, a **Lists** chip appears, and you tick lists one by one.
+- **Edit them** on the Mission profiles page, which is a profile editor. A dropdown at the top picks the profile you're viewing, with **New profile...** at its end (rename and delete stay beside it). A new profile starts blank, and once it's named the **Lists** dropdown opens by itself so you can tick lists. It's the same dropdown the Kit check shows for Custom: lists by category with a checkbox each, and **New list...**, whose new list is ticked in the profile for you.
+- **Two sections** show everything the profile asks for: **On Hand** (the Carry entries of every ticked list) and **Leave Behind** (the Limit entries). Entries are grouped under a heading per list, with the Universal and character lists first. A list with entries of both kinds shows in both sections; a list with none of a kind still shows its heading, empty, so you have somewhere to drop. Each item has the same controls as the My lists editor (count, Carry/Limit, allow extras, source, disposition, remove).
+- **Drag from your bags** onto a list's heading or beside it to add the item: under On Hand it becomes a Carry entry, under Leave Behind a Limit entry. Duplicates are handled as in the My lists editor.
+- **Shared lists**: a small line under a heading names the other characters that use the list and your other profiles that include it ("Shared with Alfred, Stormblessed · Also in Raid, Gathering"). Edits change the list for all of them, and removing an item removes it for everyone.
+- On the Kit check, right-click a row and choose **Edit** to open the current profile here. On Custom it opens the item's list in My lists instead.
+- **Custom** stays off this page. It's always last in the Kit check's dropdown: with it picked, a **Lists** chip appears, and you tick lists one by one.
+
+### Manage Storage
+
+The **Manage Storage** tab is a list, per character, of items to keep in that character's own bank, each with a "keep N" amount. Add items by typing or by dragging from your bags; each row shows the icon, name, keep amount, the bank count as last seen, and a remove button. Right-click a Kit check row and choose **Set storage amount** to open the tab with that item added, scrolled into view and its amount box focused.
+
+- **Open your bank once** so EDC can count it. Until then there are no storage effects, and the Kit check and Supply say "Open your bank once so EDC can count it."
+- **Bank first.** Surplus (what Leave behind lists) first tops the bank up to the keep amount, using the bank as last seen; only the rest goes to the item's disposition. Keep 20, bank has 15, you carry 30 extra: stash 5, then mail, sell or whatever the other 25. The Kit check, the Stash, Attach and Sell buttons, the glow and promised mail all see the split. An item on your storage list but on no carry list is stashed up to the keep amount too, and its excess goes by disposition.
+- **Supply holds it back.** The keep amount is reserved like your own need, so Supply never offers it to alts.
+- **Bank colors.** With the bank open, a stored item's stacks are yellow while the bank holds fewer than the keep amount and red on the stacks over it (counted across all your bank tabs and bags). With the Bank disposition the overage simply stays in the bank. With any other disposition (Mail, Vendor, AH, Destroy...) EDC plans to take it out (a **Take**) and send it on.
+- **Shortfalls are needs.** When the bank plus your spare bag stock is below the keep amount, the gap is a storage need, sourced like any other (Craft, Vendor, From, AH, Gather). Supply always lists them under **For my bank**, and the Supply tab is always shown. The Kit check has a third section, **For Storage**, listing every storage shortfall and any overage to take out, whether or not your Kit is short. Its errand buttons are separate from the red need buttons so you can skip them in a hurry: **Buy N for storage** at a merchant and **Craft N <item> for storage** with the profession open.
 
 ### The starter kit
 
@@ -126,9 +140,9 @@ On a character that crafts something another character needs, the Kit check gets
 - **Bank**: what to withdraw for your alts, with who it's for.
 - **Mailbox**: what to send, "Mail to <name>", from your bags. **Attach for <alt>** fills a letter with exactly what they need, never what your own kit needs.
 - **Craft**: what to make, with the reagents it takes.
-- An alt's need comes from their last saved lists, profile, ignores and bags, less their own bank; ages over a day are dimmed. A character not seen since this feature counts zero.
+- Supply works from **requests**. Each character works out what it needs from your other characters (Craft on or From them, its bank's storage needs too) from its own live bags and saves it when it logs in or its needs change, so Supply lists only what you were asked for: "Stormblessed asked for 20 Linen Cloth", "Craft 5 Heavy Linen Bandage for Stormblessed", with "for their bank" on a storage part. A request over a day old is dimmed with its age. **Log in each character once** after updating so it can send its requests.
 - **The right place glows**: with the bank open, the slots holding items you owe alts pulse, and the launcher button glows at the bank and at a mailbox with something to send. The Kit check opens on Kit when Kit has work, and on Supply only when Supply is the only work.
-- Mail in transit isn't tracked: an alt's need updates once they've taken the items from the mailbox and EDC has seen their bags (on any bag change or logout), and clears when what they hold covers it.
+- **In the mail.** When you send a letter carrying what an alt asked for, EDC notes those items as in the mail to them (up to what they asked for) and Supply stops asking for them. Their Kit check shows "20 in mail" instead of short (hover it for who sent it), including on For Storage rows, and no Buy or Craft for that part. It clears when they take the items from the mailbox, or when their bags cover the need, and after 30 days (how long WoW keeps a letter) in any case. `/edc probe mail` reports whether the mail calls EDC needs exist on your client.
 
 ### The Craft button
 
