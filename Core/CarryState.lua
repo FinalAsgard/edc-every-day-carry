@@ -1171,6 +1171,11 @@ function State:Jobs(bankCount)
                 if plan.covered and plan.borrow > 0 then
                     table.insert(jobs.borrows, { itemID = row.itemID, count = plan.borrow })
                 end
+                -- Stash or Take, never both: bag stock beyond the crafts
+                -- tops up the bank.
+                if plan.covered and plan.stash > 0 then
+                    table.insert(jobs.leaveBehind, { itemID = row.itemID, extra = plan.stash, action = "bank" })
+                end
             end
         end
     end

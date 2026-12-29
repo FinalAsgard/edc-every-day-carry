@@ -744,9 +744,15 @@ test.test("Craft into: CraftPlan is not covered with no storage amount or a shor
     world.state:AddStorage(RAW)
     world.state:SetStorageKeep(RAW, 4)
     bank(world, { [RAW] = 0 })
-    test.assertEqual(false, world.state:CraftPlan(RAW, 5).plan.covered, "bank holds none of its storage amount")
+    local low = world.state:CraftPlan(RAW, 5).plan
+    test.assertEqual(1, low.count, "pool 5 is over storage 4 by 1: one craft")
+    test.assertEqual(3, low.stash, "the other 3 top up the bank")
+    test.assertEqual(0, low.borrow)
     bank(world, { [RAW] = 4 })
     test.assertEqual(true, world.state:CraftPlan(RAW, 5).plan.covered)
+    world.state:SetStorageKeep(RAW, 1)
+    bank(world, { [RAW] = 50 })
+    test.assertEqual(false, world.state:CraftPlan(RAW, 5).plan.covered, "the Take is more than the bank holds of its storage amount")
     test.assertEqual(nil, world.state:CraftPlan(COOKED, 5), "no recipe saved for this item")
 end)
 
@@ -755,11 +761,46 @@ test.test("Craft into: an uncovered craft keeps the surplus in the bags, no Take
     world.state:SetAction(RAW, "craft", nil, nil, 1)
     world.state:SetCounts({ [COOKED] = 5, [RAW] = 5 })
     world.state:AddStorage(RAW)
-    world.state:SetStorageKeep(RAW, 4)
-    bank(world, { [RAW] = 0 })
+    world.state:SetStorageKeep(RAW, 1)
+    bank(world, { [RAW] = 50 })
     local jobs = world.state:Jobs(bankCount(world))
     test.assertEqual(0, #jobs.borrows)
     test.assertEqual(5, jobs.leaveBehind[1].extra, "the surplus stays in the bags")
     test.assertEqual(false, jobs.leaveBehind[1].craft.covered)
     test.assertEqual(0, #world.state:Summary().storing)
+end)
+
+test.test("Craft into pool rule: Take or Stash the net, never both, in the plan", function()
+    local world = newWorld()
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 40)
+    -- COOKED takes 2 RAW per craft here; surplus 5, bank 40: pool 45, over 5, N 3, used 6: Take 1
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 5 })
+    bank(world, { [RAW] = 40 })
+    local jobs = world.state:Jobs(bankCount(world))
+    test.assertEqual(1, #jobs.borrows)
+    test.assertEqual(1, jobs.borrows[1].count)
+    local stashed = 0
+    for _, row in ipairs(jobs.leaveBehind) do
+        if row.itemID == RAW and row.action == "bank" then
+            stashed = stashed + row.extra
+        end
+    end
+    test.assertEqual(0, stashed, "a Take means no Stash")
+    -- bank 38: pool 43, over 3, N 2, used 4: Stash 1
+    bank(world, { [RAW] = 38 })
+    jobs = world.state:Jobs(bankCount(world))
+    test.assertEqual(0, #jobs.borrows)
+    stashed = 0
+    for _, row in ipairs(jobs.leaveBehind) do
+        if row.itemID == RAW and row.action == "bank" then
+            stashed = stashed + row.extra
+        end
+    end
+    test.assertEqual(1, stashed)
+    -- bank 30: pool 35 under storage: no craft, Stash all 5
+    bank(world, { [RAW] = 30 })
+    test.assertEqual(0, world.state:CraftPlan(RAW, 5).plan.count)
+    test.assertEqual(5, world.state:CraftPlan(RAW, 5).plan.stash)
 end)

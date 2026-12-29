@@ -1134,8 +1134,9 @@ function View:CraftSpec()
         local routes = self.state:Routes(row.itemID)
         if routes.action == "craft" and not routes.undecided and self.state.CraftOffer ~= nil then
             local planned = self.state:CraftPlan(row.itemID, row.extra)
-            local craft = planned ~= nil and planned.plan.covered and planned.offer or nil
-            if craft ~= nil and craft.count > 0 then
+            local craft = planned ~= nil and planned.plan.covered and planned.plan.count > 0 and planned.offer or nil
+            if craft ~= nil then
+                craft = { itemID = craft.itemID, count = planned.plan.count }
                 if leaveReserved == nil then
                     leaveReserved = {}
                     local itemID, requirement
@@ -1637,9 +1638,17 @@ function View:LeaveLabel(item, routes)
             return addon.RowRoutes.CRAFT_UNCOVERED
         end
         local offer = planned ~= nil and planned.offer or nil
-        if offer ~= nil and offer.count > 0 then
+        if planned ~= nil and planned.plan.count == 0 and planned.plan.stash > 0 then
+            -- Under the storage amount: nothing to craft, it all tops up the bank.
+            return addon.RowRoutes.ActionLabel({ action = "bank" })
+        end
+        if offer ~= nil and planned.plan.count > 0 then
             local name = self.state.nameOf ~= nil and self.state.nameOf(offer.itemID) or nil
-            return addon.RowRoutes.CraftLabel(offer.count, name or ("item " .. tostring(offer.itemID)))
+            local label = addon.RowRoutes.CraftLabel(planned.plan.count, name or ("item " .. tostring(offer.itemID)))
+            if planned.plan.stash > 0 then
+                label = label .. " · Stash " .. tostring(planned.plan.stash)
+            end
+            return label
         end
     end
     return addon.RowRoutes.ActionLabel(routes)

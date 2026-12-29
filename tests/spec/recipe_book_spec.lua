@@ -177,12 +177,34 @@ test.test("Borrow rounds up and lends only from the bank's storage amount", func
     test.assertEqual(true, RecipeBook.Borrow(10, 5, nil, nil).covered, "nothing to borrow needs no bank")
 end)
 
-test.test("Borrow is not covered when the bank can't lend it", function()
-    test.assertEqual(false, RecipeBook.Borrow(12, 5, 40, 2).covered, "bank holds 2, 3 needed")
-    test.assertEqual(false, RecipeBook.Borrow(12, 5, nil, 40).covered, "no storage amount")
-    test.assertEqual(false, RecipeBook.Borrow(12, 5, 40, nil).covered, "bank never seen")
-    test.assertEqual(true, RecipeBook.Borrow(12, 5, 3, 50).covered, "lends up to the storage amount only")
-    test.assertEqual(false, RecipeBook.Borrow(12, 5, 2, 50).covered)
+test.test("Borrow plans on the pool: Take or Stash, never both (perCraft 5, storage 40)", function()
+    local a = RecipeBook.Borrow(12, 5, 40, 40)
+    test.assertEqual(3, a.count, "pool 52, over 12")
+    test.assertEqual(3, a.borrow, "Take 3, bank ends 37")
+    test.assertEqual(0, a.stash)
+    local b = RecipeBook.Borrow(12, 5, 40, 37)
+    test.assertEqual(2, b.count, "pool 49, over 9")
+    test.assertEqual(2, b.stash, "Stash 2, bank ends 39")
+    test.assertEqual(0, b.borrow)
+    local c = RecipeBook.Borrow(3, 5, 40, 36)
+    test.assertEqual(0, c.count, "pool 39, over -1: no craft")
+    test.assertEqual(3, c.stash)
+    test.assertEqual(true, c.covered)
+    local bank, surplus
+    for bank = 0, 60, 3 do
+        for surplus = 1, 30 do
+            local plan = RecipeBook.Borrow(surplus, 5, 40, bank)
+            test.assertEqual(true, plan.borrow == 0 or plan.stash == 0, "never both")
+        end
+    end
+end)
+
+test.test("Borrow is not covered when the bank can't lend the Take", function()
+    test.assertEqual(false, RecipeBook.Borrow(12, 5, 2, 50).covered, "Take 48 from a bank holding 2 of its storage amount")
+    test.assertEqual(false, RecipeBook.Borrow(12, 5, nil, 40).covered, "no storage amount, a borrow needed")
+    test.assertEqual(false, RecipeBook.Borrow(12, 5, 40, nil).covered, "bank never seen, a borrow needed")
+    test.assertEqual(true, RecipeBook.Borrow(10, 5, nil, nil).covered, "exact multiple needs nothing")
+    test.assertEqual(2, RecipeBook.Borrow(10, 5, 40, nil).count)
     test.assertEqual(0, RecipeBook.Borrow(0, 5, 40, 40).count)
 end)
 

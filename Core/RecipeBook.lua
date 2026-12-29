@@ -287,23 +287,35 @@ function RecipeBook.CraftCount(surplus, perCraft)
     return math.ceil(surplus / perCraft)
 end
 
--- The craft for `surplus` of a reagent, borrowing the shortfall from the
--- bank's storage amount: N = ceil(surplus / perCraft), borrow = N x perCraft
--- - surplus. Only what the bank holds of its storage amount (`keep`) can be
--- lent: never what the character must carry. Returns { count, borrow,
--- covered }; covered is false when the bank can't lend the borrow (no
--- storage amount, bank unseen or short), and then nothing is crafted.
+-- The craft for `surplus` bag reagents at `perCraft` each, planned on the
+-- pool (the bank as last seen + the bag surplus) against the item's storage
+-- amount `keep`. over = pool - keep; with over <= 0 nothing is crafted and
+-- the surplus tops up the bank (stash). Otherwise N = ceil(over / perCraft)
+-- and the bank ends at pool - N x perCraft: the bags' surplus beyond
+-- N x perCraft is stashed, a shortfall is taken (borrow), never both.
+-- Without a storage amount or a seen bank: N = ceil(surplus / perCraft),
+-- covered only when that needs no borrow.
+-- Returns { count (N), borrow (the Take), stash, covered }; covered is
+-- false when the Take is more than the bank holds of its storage amount,
+-- and then nothing is crafted.
 function RecipeBook.Borrow(surplus, perCraft, keep, bank)
-    local count = RecipeBook.CraftCount(surplus, perCraft)
-    if count <= 0 then
-        return { count = 0, borrow = 0, covered = false }
+    if type(surplus) ~= "number" or type(perCraft) ~= "number" or surplus <= 0 or perCraft <= 0 then
+        return { count = 0, borrow = 0, stash = 0, covered = false }
     end
-    local borrow = count * perCraft - surplus
-    local lendable = 0
-    if type(keep) == "number" and type(bank) == "number" then
-        lendable = math.max(0, math.min(keep, bank))
+    if type(keep) ~= "number" or type(bank) ~= "number" then
+        local count = RecipeBook.CraftCount(surplus, perCraft)
+        local borrow = count * perCraft - surplus
+        return { count = count, borrow = borrow, stash = 0, covered = borrow == 0 }
     end
-    return { count = count, borrow = borrow, covered = borrow <= lendable }
+    local over = bank + surplus - keep
+    if over <= 0 then
+        return { count = 0, borrow = 0, stash = surplus, covered = true }
+    end
+    local count = math.ceil(over / perCraft)
+    local diff = surplus - count * perCraft
+    local take = math.max(0, -diff)
+    local lendable = math.max(0, math.min(keep, bank))
+    return { count = count, borrow = take, stash = math.max(0, diff), covered = take <= lendable }
 end
 
 -- A repaired copy of a saved cache: only well-formed professions and recipe
