@@ -1505,6 +1505,28 @@ function View:LeaveLabel(item, routes)
     return addon.RowRoutes.ActionLabel(routes)
 end
 
+-- The tools a craft is missing and the places it stands at (CraftTools),
+-- for the craft row: a Craft source need's own row, or a Craft into Leave
+-- behind row (the crafted item's). Nil for any other row.
+function View:CraftNote(section, item)
+    local notes = self.summary ~= nil and self.summary.craftNotes or nil
+    if notes == nil then
+        return nil
+    end
+    local routes = self.state:Routes(item.itemID)
+    if section == "leave" then
+        if routes.action == "craft" and not routes.undecided and self.state.CraftOffer ~= nil then
+            local offer = self.state:CraftOffer(item.itemID, item.extra)
+            return offer ~= nil and notes[offer.itemID] or nil
+        end
+        return nil
+    end
+    if routes.source == "craft" and item.craft ~= nil then
+        return notes[item.itemID]
+    end
+    return nil
+end
+
 -- The quiet label under a row's count: the source on Still need ("Vendor",
 -- "Craft", "Thrall · 2 in bank, 10 on hand"), unless this character's own
 -- bank covers it; the action on Leave behind ("Bank", "Mail to Thrall").
@@ -1708,7 +1730,17 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.routeForgotten = forgotten
             row.sourceAge = nil
             row.tooltipLines = View.TooltipLines(item, self.state.nameOf)
-            local offset = View.PlaceIcon(row, row.warning, covered and {} or View.WarningLines(item, section == "leave" and self.state:Routes(item.itemID) or nil, section == "leave" and route == addon.RowRoutes.CRAFT_UNCOVERED), name, 0)
+            local note = not covered and self:CraftNote(section, item) or nil
+            local placeText = addon.CraftTools ~= nil and addon.CraftTools.PlaceText(note) or nil
+            if placeText ~= nil and route ~= addon.RowRoutes.CRAFT_UNCOVERED then
+                route = route ~= nil and (route .. " · " .. placeText) or placeText
+            end
+            local warnings = covered and {} or View.WarningLines(item, section == "leave" and self.state:Routes(item.itemID) or nil, section == "leave" and route == addon.RowRoutes.CRAFT_UNCOVERED)
+            local missingText = addon.CraftTools ~= nil and addon.CraftTools.MissingText(note) or nil
+            if missingText ~= nil then
+                table.insert(warnings, 1, missingText)
+            end
+            local offset = View.PlaceIcon(row, row.warning, warnings, name, 0)
             View.PlaceIcon(row, row.info, self:InfoLines(row.section, item, covered), name, offset)
             if not covered and section == "need" then
                 local routes = self.state:Routes(item.itemID)

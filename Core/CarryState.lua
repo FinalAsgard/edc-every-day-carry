@@ -219,7 +219,8 @@ function State:CraftOffer(itemID, extra)
     for index = 1, #recipes do
         if recipes[index].recipeID == recipeID then
             return { recipeID = recipeID, itemID = recipes[index].itemID, perCraft = recipes[index].perCraft,
-                count = addon.RecipeBook.CraftCount(extra, recipes[index].perCraft) }
+                count = addon.RecipeBook.CraftCount(extra, recipes[index].perCraft),
+                tools = recipes[index].tools, places = recipes[index].places }
         end
     end
     return nil
@@ -371,9 +372,59 @@ function State:AnnotateMail(summary)
     end
 end
 
+-- The crafts planned right now, for what they need besides reagents
+-- (CraftTools.Plan): { { itemID (crafted), recipe } ... }. A Craft source need
+-- with crafts to make, a Craft into row whose borrow the bank covers, and a
+-- storage shortfall sourced Craft (self).
+function State:PlannedCrafts(summary, crafts)
+    local planned = {}
+    local ids = {}
+    local itemID
+    for itemID in pairs(crafts or {}) do
+        table.insert(ids, itemID)
+    end
+    table.sort(ids)
+    local index
+    for index = 1, #ids do
+        local craft = crafts[ids[index]]
+        if craft.status == "known" and (craft.crafts or 0) > 0 then
+            local status, recipe = self:RecipeStatus(ids[index])
+            if status == "known" then
+                table.insert(planned, { itemID = ids[index], recipe = recipe })
+            end
+        end
+    end
+    for index = 1, #summary.leaveBehind do
+        local row = summary.leaveBehind[index]
+        local routes = self:Routes(row.itemID)
+        if routes.action == "craft" and not routes.undecided then
+            local into = self:CraftPlan(row.itemID, row.extra)
+            if into ~= nil and into.plan.covered and into.plan.count > 0 then
+                table.insert(planned, { itemID = into.offer.itemID,
+                    recipe = { tools = into.offer.tools, places = into.offer.places } })
+            end
+        end
+    end
+    local needs = self:StorageNeeds()
+    for index = 1, #needs do
+        local need = needs[index]
+        local uncovered = need.need - (need.inMail ~= nil and need.inMail.count or 0)
+        if uncovered > 0 and self:Routes(need.itemID).source == "craft" then
+            local status, recipe = self:RecipeStatus(need.itemID)
+            if status == "known" then
+                table.insert(planned, { itemID = need.itemID, recipe = recipe })
+            end
+        end
+    end
+    return planned
+end
+
 -- own (optional): OwnRequirements already worked out, to measure by this
 -- character's own needs alone (no alts' crafts): what its requests' storage
 -- part is worked out from, so a supplier's demand is never passed on.
+-- A tool a planned craft needs is held like a need of 1 (CraftTools): the
+-- plan is worked out from a first summary, which is then rebuilt with the
+-- holds. `craftNotes` (crafted item -> missing tools and places) rides along.
 function State:Summary(own)
     local applied, names, crafts
     if own ~= nil then
@@ -384,6 +435,30 @@ function State:Summary(own)
         applied = addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf)
         crafts = derivation.crafts
     end
+    local summary = self:BuildSummary(applied, names, crafts)
+    if own ~= nil or addon.CraftTools == nil or self.planningTools then
+        return summary
+    end
+    local plan
+    self.planningTools = true
+    local ok, result = pcall(function()
+        return addon.CraftTools.Plan(self:PlannedCrafts(summary, crafts), function(itemID)
+            return self:OwnStock(itemID)
+        end)
+    end)
+    self.planningTools = nil
+    if not ok then
+        error(result, 0)
+    end
+    plan = result
+    if next(plan.holds) ~= nil then
+        summary = self:BuildSummary(addon.CraftTools.Hold(applied, plan.holds, self.nameOf), names, crafts)
+    end
+    summary.craftNotes = plan.notes
+    return summary
+end
+
+function State:BuildSummary(applied, names, crafts)
     local summary = CarrySummary.Build({
         requirements = applied,
         carried = self.counts,

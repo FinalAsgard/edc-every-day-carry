@@ -231,7 +231,7 @@ end
 
 -- The recipes in `cache` that use `itemID` as a reagent: { { itemID (what
 -- it makes), recipeID, perCraft (how many of itemID one craft takes),
--- minYield, profession (name) } ... }, by crafted item ID. When a recipe
+-- minYield, profession (name), tools, places } ... }, by crafted item ID. When a recipe
 -- lists the item in more than one slot, the counts add up.
 function RecipeBook.ByReagent(cache, itemID)
     local found = {}
@@ -263,7 +263,8 @@ function RecipeBook.ByReagent(cache, itemID)
             local current = found[crafted]
             if perCraft > 0 and (current == nil or better(recipe, current)) then
                 found[crafted] = { itemID = crafted, recipeID = recipe.recipeID, perCraft = perCraft,
-                    minYield = recipe.minYield, profession = profession.name }
+                    minYield = recipe.minYield, profession = profession.name, tools = recipe.tools,
+                    places = recipe.places }
             end
         end
     end

@@ -38,6 +38,7 @@ local MANIFEST_FILES = {
     "Core/SupplyPlan.lua",
     "Core/SupplyGroups.lua",
     "Core/CraftPlan.lua",
+    "Core/CraftTools.lua",
     "Core/QuoteDeck.lua",
     "Core/QuoteTiming.lua",
     "Data/Quotes.lua",
