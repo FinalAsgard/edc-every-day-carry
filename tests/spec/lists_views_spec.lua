@@ -3113,6 +3113,7 @@ test.test("the Kit check's For Storage section lists storage shortfalls even whe
     local world = newWorld()
     world.state:AddStorage(200)
     world.state:SetStorageKeep(200, 10)
+    world.state:SetSource(200, "vendor")
     world.window:Show()
     test.assertContains(texts(world), "FOR STORAGE")
     test.assertContains(texts(world), "Open your bank once so EDC can count it.")
@@ -3128,6 +3129,76 @@ test.test("the Kit check's For Storage section lists storage shortfalls even whe
     world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 10 } }
     world.state:Changed()
     test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil, "nothing short: no section")
+end)
+
+test.test("the Kit tab's For Storage keeps only town actions; the rest wait on the Storage tab", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 10)
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 4 } }
+    world.window:Show()
+    world.state:Changed()
+    test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil, "no source: not a town action")
+    world.state:SetSource(200, "gather")
+    test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil, "Gather: not a town action")
+    world.state:SetSource(200, "ah")
+    test.assertContains(texts(world), "FOR STORAGE · 1")
+end)
+
+test.test("the Storage tab lists every stored item with bank count, state and source", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 10)
+    world.state:AddStorage(100)
+    world.state:SetStorageKeep(100, 5)
+    world.state:AddStorage(300)
+    world.state:SetStorageKeep(300, 2)
+    world.state:SetSource(100, "vendor")
+    world.window:Show()
+    world.kitCheck:SelectTab("storage")
+    test.assertContains(texts(world), "Open your bank once so EDC can count it.")
+
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 4, [100] = 5, [300] = 6 } }
+    world.state:Changed()
+    local rows = world.kitCheck.storageTabModel
+    test.assertEqual(3, #rows)
+    local byItem = {}
+    for _, row in ipairs(rows) do
+        byItem[row.itemID] = row
+    end
+    test.assertEqual("short", byItem[200].state)
+    test.assertEqual("full", byItem[100].state)
+    test.assertEqual("over", byItem[300].state)
+    test.assertTrue(byItem[200].noSource, "short with no source")
+    test.assertFalse(byItem[100].noSource)
+    test.assertEqual("Source: Vendor", byItem[100].line)
+    test.assertEqual("No source set", byItem[200].line)
+
+    local shown
+    for _, row in ipairs(world.kitCheck.storageTabRows) do
+        if row.itemID == 200 then
+            shown = row
+        end
+    end
+    test.assertTrue(shown.warning:IsShown(), "the no-source warning shows")
+    test.assertEqual("No source set. Choose where this comes from.", shown.warning.lines[1])
+    test.assertContains(shown.count.text, "4")
+    test.assertContains(shown.count.text, "10")
+    for _, row in ipairs(world.kitCheck.storageTabRows) do
+        if row.itemID == 100 then
+            test.assertFalse(row.warning:IsShown())
+        end
+    end
+
+    click(shown, "RightButton")
+    local labels = rowMenuLabels(world)
+    test.assertContains(labels, "Set Source Location ›")
+    test.assertContains(labels, "Set Disposition ›")
+    test.assertContains(labels, "Set storage amount")
+    chooseRowMenu(world, "Set Source Location ›")
+    chooseRowMenu(world, "Vendor")
+    test.assertEqual("vendor", world.database.characters.aria.sources[200].kind)
+    test.assertFalse(world.kitCheck.storageTabModel[1].noSource)
 end)
 
 test.test("bank overage appears in For Storage as a Take only when the disposition sends it elsewhere", function()

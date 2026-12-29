@@ -39,6 +39,9 @@ local KitCheck = {
     IGNORED_MAX = 6,
     -- Kit | Supply: the switch on a character who crafts for others.
     SUPPLY_TAB_WIDTH = 78,
+    -- The Storage tab's lines.
+    STORAGE_TAB_EMPTY = "Nothing on your storage list yet. Manage Storage adds items.",
+    NO_SOURCE_TIP = "No source set. Choose where this comes from.",
     -- The switch's own row under the header.
     SUPPLY_SWITCH_ROW = 38,
     -- The errand strip's usable width: buttons wrap onto more rows past it.
@@ -95,6 +98,7 @@ function KitCheck.Create(options)
         now = options.now,
         tab = "kit",
         supplyRows = {},
+        storageTabRows = {},
         errandButtons = {},
         errandHeight = 0,
         rows = {},
@@ -559,6 +563,7 @@ function View:Build(parent)
     self:BuildSquaredAway(page)
     self:BuildNeed(page)
     self:BuildSupply(page)
+    self:BuildStorageTab(page)
     self:BuildIgnored(page)
     self:BuildNote(page)
     if self.onMovingOut ~= nil then
@@ -568,20 +573,22 @@ function View:Build(parent)
     return page
 end
 
--- Kit | Supply: a segmented switch at the right of the header, styled
+KitCheck.TAB_LABELS = { kit = "Kit", storage = "Storage", supply = "Supply" }
+
+-- Kit | Storage | Supply: a segmented switch at the right of the header, styled
 -- like the Base loadout's, with a gray count badge on Supply (never red:
 -- alt needs aren't this character's problem). Shown only when the Supply
 -- plan isn't empty.
 function View:BuildSupplySwitch(page)
     local switch = self:CreateFrame("Frame", page)
-    switch:SetSize(KitCheck.SUPPLY_TAB_WIDTH * 2 + 4, 28)
+    switch:SetSize(KitCheck.SUPPLY_TAB_WIDTH * 3 + 4, 28)
     -- Its own row under the header, clear of the Mission picker and the
     -- Lists chip.
     switch:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 8)
     Theme.Fill(switch, "raised")
     Theme.Border(switch, "border")
     switch.buttons = {}
-    local keys = { "kit", "supply" }
+    local keys = { "kit", "storage", "supply" }
     local index
     for index = 1, #keys do
         local key = keys[index]
@@ -589,7 +596,7 @@ function View:BuildSupplySwitch(page)
         button:SetSize(KitCheck.SUPPLY_TAB_WIDTH, 24)
         button:SetPoint("LEFT", switch, "LEFT", 2 + (index - 1) * KitCheck.SUPPLY_TAB_WIDTH, 0)
         button.fill = Theme.Fill(button, "primary")
-        button.label = Theme.Text(button, key == "kit" and "Kit" or "Supply", "semibold", 12, "label")
+        button.label = Theme.Text(button, KitCheck.TAB_LABELS[key], "semibold", 12, "label")
         button.label:SetPoint("LEFT", button, "LEFT", 10, 0)
         button.key = key
         button:SetScript("OnClick", function()
@@ -834,6 +841,139 @@ function View:RefreshSupply(groups)
     -- Only the viewport counts toward the window's height.
     local view = Theme.FitScroll(self.supply.scroll, y, KitCheck.MAX_HEIGHT)
     self.supply:SetHeight(math.max(1, view))
+    return view
+end
+
+-- The Storage tab: every stored item with its amount, the bank count as
+-- last seen, its state and its source. Like the Supply list, it scrolls
+-- past MAX_HEIGHT.
+function View:BuildStorageTab(page)
+    local tab = self:CreateFrame("Frame", page)
+    tab:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 12)
+    tab:SetPoint("RIGHT", page, "RIGHT", -16, 0)
+    tab:SetHeight(1)
+    tab.scroll = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, tab, 348, KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP)
+    tab.scroll:SetPoint("TOPLEFT", tab, "TOPLEFT", 0, 0)
+    tab.scroll:SetPoint("RIGHT", tab, "RIGHT", 0, 0)
+    tab:Hide()
+    self.storageTab = tab
+end
+
+function View:StorageTabHeading()
+    if self.storageTabHeading == nil then
+        self.storageTabHeading = Theme.Text(self.storageTab.scroll.content, "", "semibold", 11, "muted")
+    end
+    return self.storageTabHeading
+end
+
+-- One Storage tab row: icon tile, name with the no-source warning, the
+-- source line, and the bank / amount count (colored by state).
+function View:StorageTabRow(index)
+    local row = self.storageTabRows[index]
+    if row ~= nil then
+        return row
+    end
+    row = self:CreateFrame("Button", self.storageTab.scroll.content)
+    row:SetHeight(KitCheck.ROW_HEIGHT)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    row:SetScript("OnClick", function(_, mouseButton)
+        if mouseButton == "RightButton" then
+            self:OpenRowMenu(row)
+        end
+    end)
+    Theme.Fill(row, "surface")
+    Theme.Border(row, "divider")
+    row.storageTab = true
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(30, 30)
+    row.icon:SetPoint("LEFT", row, "LEFT", 8, 0)
+    row.name = Theme.Text(row, "", "semibold", 12, "text")
+    row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -1)
+    row.name:SetPoint("RIGHT", row, "RIGHT", -96, 0)
+    row.name:SetJustifyH("LEFT")
+    if row.name.SetWordWrap ~= nil then
+        row.name:SetWordWrap(false)
+    end
+    row.source = Theme.Text(row, "", "regular", 11, "label")
+    row.source:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
+    row.count = Theme.Text(row, "", "regular", 13, "label")
+    row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+    row.warning = self:IconButton(row, KitCheck.WARNING_ICON)
+    row:SetScript("OnEnter", function()
+        addon.ItemTooltip.Show(self.environment, row, row.itemID)
+    end)
+    row:SetScript("OnLeave", function()
+        addon.ItemTooltip.Hide(self.environment)
+    end)
+    self.storageTabRows[index] = row
+    return row
+end
+
+-- "8 / 10" in the state's color: short (gold), full (muted), over (red).
+function KitCheck.StorageCountText(row)
+    if row.bank == nil then
+        return Theme.ColorCode("label") .. "? / " .. tostring(row.keep) .. "|r"
+    end
+    local color = row.state == "short" and "gold" or (row.state == "over" and "over" or "label")
+    return Theme.ColorCode(color) .. tostring(row.bank) .. "|r" .. Theme.ColorCode("label") .. " / "
+        .. tostring(row.keep) .. "|r"
+end
+
+-- Draws the Storage tab; returns its height.
+function View:RefreshStorageTab()
+    local top = self:HeaderHeight() + 12
+    local tab = self.storageTab
+    tab:ClearAllPoints()
+    tab:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -top)
+    tab:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
+    local content = tab.scroll.content
+    local rows = self.state.StorageTab ~= nil and self.state:StorageTab() or {}
+    self.storageTabModel = rows
+    local y = 0
+    local message
+    if #rows == 0 then
+        message = KitCheck.STORAGE_TAB_EMPTY
+    elseif self.state.StorageUnseen ~= nil and self.state:StorageUnseen() then
+        message = KitCheck.OPEN_BANK_TEXT
+    end
+    local heading = self:StorageTabHeading()
+    if message ~= nil then
+        heading:SetText(message)
+        heading:ClearAllPoints()
+        heading:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -y)
+        heading:Show()
+        y = y + KitCheck.GROUP_HEADING
+    else
+        heading:Hide()
+    end
+    local index
+    for index = 1, #rows do
+        local entry = rows[index]
+        local row = self:StorageTabRow(index)
+        local name, icon = self.itemInfo:Get(entry.itemID)
+        row.icon:SetTexture(icon)
+        row.name:SetText(name or entry.name)
+        row.source:SetText(entry.line or "")
+        row.count:SetText(KitCheck.StorageCountText(entry))
+        row.itemID = entry.itemID
+        View.PlaceIcon(row, row.warning, entry.noSource and { KitCheck.NO_SOURCE_TIP } or {}, name or entry.name, 0)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+        row:Show()
+        y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
+    end
+    for index = #rows + 1, #self.storageTabRows do
+        local row = self.storageTabRows[index]
+        row.itemID = nil
+        row.warning.lines = nil
+        row.warning:Hide()
+        row:Hide()
+    end
+    local view = Theme.FitScroll(tab.scroll, y, KitCheck.MAX_HEIGHT)
+    tab:SetHeight(math.max(1, view))
     return view
 end
 
@@ -1866,10 +2006,18 @@ function View:Refresh()
     if self.tab == "supply" then
         need:Hide()
         self.squared:Hide()
+        self.storageTab:Hide()
         self.supply:Show()
         self.contentHeight = self:RefreshSupply(supplyGroups)
+    elseif self.tab == "storage" then
+        need:Hide()
+        self.squared:Hide()
+        self.supply:Hide()
+        self.storageTab:Show()
+        self.contentHeight = self:RefreshStorageTab()
     elseif self.squaredAway then
         self.supply:Hide()
+        self.storageTab:Hide()
         need:Hide()
         self.squared:Show()
         if #summary.activeLists > 0 then
@@ -1882,6 +2030,7 @@ function View:Refresh()
         self.contentHeight = 0
     else
         self.supply:Hide()
+        self.storageTab:Hide()
         self.squared:Hide()
         need:Show()
         local y, rowIndex, groupIndex = self:Section(need.needHeading, "STILL NEED", summary.stillNeed,
@@ -1983,7 +2132,7 @@ end
 
 -- The header and the items (or Squared away), above the ignored line.
 function View:ItemsHeight()
-    if self.summary == nil or (self.squaredAway and self.tab ~= "supply") then
+    if self.summary == nil or (self.squaredAway and self.tab ~= "supply" and self.tab ~= "storage") then
         return self:HeaderHeight() + KitCheck.SQUARED_HEIGHT
     end
     return self:HeaderHeight() + 12 + self.contentHeight + 6
@@ -1996,6 +2145,31 @@ end
 function View:RowMenuActions(row)
     local actions = {}
     local listId, itemID = row.sourceId, row.itemID
+    -- The Storage tab: the source and disposition menus, and the amount;
+    -- full editing stays in Manage Storage.
+    if row.storageTab == true then
+        if self.state:Character() ~= nil then
+            local _, _, characters = self.state:RouteCharacters()
+            table.insert(actions, { addon.RowRoutes.SOURCE_MENU .. " ›", nil, submenu = function()
+                return addon.RouteMenus.Source(self.state:SourceChoice(itemID), characters,
+                    function(kind, key, name)
+                        self.state:SetSource(itemID, kind, key, name)
+                    end)
+            end })
+            table.insert(actions, { addon.RowRoutes.DISPOSITION_MENU .. " ›", nil, submenu = function()
+                return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters,
+                    function(kind, key, name, recipeID)
+                        self.state:SetAction(itemID, kind, key, name, recipeID)
+                    end, self.state:CraftMenuRecipes(itemID))
+            end })
+        end
+        if self.onSetStorage ~= nil and itemID ~= nil then
+            table.insert(actions, { KitCheck.SET_STORAGE, function()
+                self.onSetStorage(itemID)
+            end })
+        end
+        return actions
+    end
     local editor = self.state:EditorFor(listId)
     if (editor ~= nil and row.entry ~= nil) or ((row.derived ~= nil or row.storage == true) and self.state:Character() ~= nil) then
         local _, _, characters = self.state:RouteCharacters()

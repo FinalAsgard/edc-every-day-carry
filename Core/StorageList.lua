@@ -301,3 +301,51 @@ function StorageList.Needs(summary, storage, bankCount, nameOf, gross)
     end)
     return needs
 end
+
+-- Whether a storage shortfall has something to do in town (the Kit tab's
+-- For Storage keeps only these): a Vendor, AH or known-recipe Craft (self)
+-- source, or stock already in the mail. Gather, From, Craft on and no
+-- source leave the Kit tab. need: { inMail }; source: the item's resolved
+-- source kind; recipeKnown: whether this character knows the recipe.
+function StorageList.TownAction(need, source, recipeKnown)
+    if need.inMail ~= nil then
+        return true
+    end
+    if source == "vendor" or source == "ah" then
+        return true
+    end
+    return source == "craft" and recipeKnown == true
+end
+
+-- The state of a stored item against its bank count as last seen: "short"
+-- (bank under the keep amount), "full" (exactly it) or "over" (more), or
+-- nil when the bank has not been seen.
+function StorageList.Status(keep, bank)
+    if bank == nil then
+        return nil
+    end
+    if bank < keep then
+        return "short"
+    elseif bank > keep then
+        return "over"
+    end
+    return "full"
+end
+
+-- The Storage tab's rows: one per entry (Entries), in its order, as
+-- { itemID, name, keep, bank (nil: unseen), state, source (kind or nil),
+-- noSource (short with no source) }.
+function StorageList.Rows(entries, bankCount, sourceOf, nameOf)
+    local rows = {}
+    local index
+    for index = 1, #entries do
+        local entry = entries[index]
+        local bank = bankCount(entry.itemID)
+        local state = StorageList.Status(entry.keep, bank)
+        local source = sourceOf(entry.itemID)
+        table.insert(rows, { itemID = entry.itemID, name = nameOf ~= nil and nameOf(entry.itemID) or "",
+            keep = entry.keep, bank = bank, state = state, source = source,
+            noSource = state == "short" and source == nil })
+    end
+    return rows
+end

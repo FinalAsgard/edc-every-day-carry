@@ -1240,8 +1240,14 @@ function State:ForStorage()
     local index
     for index = 1, #needs do
         local need = needs[index]
-        table.insert(rows, { kind = "need", itemID = need.itemID, name = need.name, need = need.need,
-            keep = need.keep, bank = need.bank, spare = need.spare, line = need.line, inMail = need.inMail })
+        -- Only what can be done in town: Gather, From, Craft on and no
+        -- source live on the Storage tab (and in the requests).
+        local source = self:Routes(need.itemID).source
+        local known = source == "craft" and self:RecipeStatus(need.itemID) == "known"
+        if addon.StorageList.TownAction(need, source, known) then
+            table.insert(rows, { kind = "need", itemID = need.itemID, name = need.name, need = need.need,
+                keep = need.keep, bank = need.bank, spare = need.spare, line = need.line, inMail = need.inMail })
+        end
     end
     local overage = self:Summary().overage or {}
     for index = 1, #overage do
@@ -1254,6 +1260,22 @@ function State:ForStorage()
         end
         return a.kind < b.kind
     end)
+    return rows
+end
+
+-- The Storage tab's rows: every stored item with its keep amount, the bank
+-- count as last seen, its state (StorageList.Rows) and its source line
+-- ("Source: Vendor", or "No source set"), by name.
+function State:StorageTab()
+    local rows = addon.StorageList.Rows(self:StorageEntries(), function(itemID)
+        return self:BankCount(itemID)
+    end, function(itemID)
+        return self:Routes(itemID).source
+    end, self.nameOf)
+    local index
+    for index = 1, #rows do
+        rows[index].line = addon.RowRoutes.Tag(self:Routes(rows[index].itemID)) or "No source set"
+    end
     return rows
 end
 

@@ -249,3 +249,31 @@ test.test("split: surplus earmarked for a craft is not stashed", function()
     test.assertEqual(0, #summary.storing, "nothing stashed to the keep amount")
     test.assertEqual(10, summary.leaveBehind[1].extra, "all of it stays for the craft")
 end)
+
+test.test("TownAction keeps vendor, AH, known Craft (self) and mailed shortfalls only", function()
+    local StorageList = addon.StorageList
+    test.assertTrue(StorageList.TownAction({}, "vendor", false))
+    test.assertTrue(StorageList.TownAction({}, "ah", false))
+    test.assertTrue(StorageList.TownAction({}, "craft", true))
+    test.assertFalse(StorageList.TownAction({}, "craft", false))
+    test.assertFalse(StorageList.TownAction({}, "gather", false))
+    test.assertFalse(StorageList.TownAction({}, "from", false))
+    test.assertFalse(StorageList.TownAction({}, "craftedOn", false))
+    test.assertFalse(StorageList.TownAction({}, nil, false))
+    test.assertTrue(StorageList.TownAction({ inMail = { count = 1 } }, nil, false), "stock in the mail")
+end)
+
+test.test("Status and Rows give the Storage tab's states", function()
+    local StorageList = addon.StorageList
+    test.assertEqual("short", StorageList.Status(10, 4))
+    test.assertEqual("full", StorageList.Status(10, 10))
+    test.assertEqual("over", StorageList.Status(10, 12))
+    test.assertEqual(nil, StorageList.Status(10, nil))
+    local rows = StorageList.Rows({ { itemID = 1, keep = 10 }, { itemID = 2, keep = 3 } },
+        function(itemID) return itemID == 1 and 4 or nil end,
+        function() return nil end, function(itemID) return "Item " .. itemID end)
+    test.assertEqual("short", rows[1].state)
+    test.assertTrue(rows[1].noSource)
+    test.assertEqual(nil, rows[2].state, "bank unseen")
+    test.assertFalse(rows[2].noSource)
+end)
