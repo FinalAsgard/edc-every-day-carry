@@ -432,6 +432,12 @@ function State:Summary(own)
             return math.max(0, math.min(bagStock(itemID), above))
         end,
         nameOf = self.nameOf,
+        -- Surplus set aside for a craft stays in the bags: the Stash errand
+        -- leaves it alone.
+        earmarked = function(itemID)
+            local routes = self:Routes(itemID)
+            return routes.action == "craft" and not routes.undecided and self:CraftOffer(itemID, 1) ~= nil
+        end,
     })
     summary.allSet = summary.allSet and #overage == 0
     return summary
@@ -1039,6 +1045,23 @@ function State:Jobs(bankCount)
             action = routes.undecided and "undecided" or routes.action,
             recipient = routes.action == "mail" and routes.actionCharacter or nil,
             recipientName = routes.action == "mail" and routes.actionName or nil })
+    end
+    -- A Craft with a recipe rounds up by borrowing from the bank's storage
+    -- amount; the Take errand withdraws the borrow.
+    jobs.borrows = {}
+    for index = 1, #jobs.leaveBehind do
+        local row = jobs.leaveBehind[index]
+        if row.action == "craft" then
+            local offer = self:CraftOffer(row.itemID, row.extra)
+            if offer ~= nil then
+                local plan = addon.RecipeBook.Borrow(row.extra, offer.perCraft, self:Storage()[row.itemID],
+                    bankCount ~= nil and bankCount(row.itemID) or nil)
+                row.craft = plan
+                if plan.covered and plan.borrow > 0 then
+                    table.insert(jobs.borrows, { itemID = row.itemID, count = plan.borrow })
+                end
+            end
+        end
     end
     -- What tops up the bank is stashed, whatever the item's disposition.
     for index = 1, #(summary.storing or {}) do

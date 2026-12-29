@@ -188,6 +188,14 @@ function Controller:Plan(first)
         return merchant
     end
     local withdrawals
+    -- A Craft's borrow from the bank's storage amount, once the saved
+    -- counts match the bags.
+    local borrows = {}
+    for index = 1, #(jobs.borrows or {}) do
+        if settled(jobs.borrows[index].itemID) then
+            table.insert(borrows, jobs.borrows[index])
+        end
+    end
     if place == "bank" and self.state.Supply ~= nil then
         -- Items the alts' Supply letters need beyond the bags, so the
         -- mailbox has them to attach.
@@ -248,6 +256,7 @@ function Controller:Plan(first)
         extras = extras,
         shortfalls = shortfalls,
         withdrawals = withdrawals,
+        borrows = borrows,
         bagSlots = bagSlots,
         bankSlots = self.api:Slots("bank"),
     })

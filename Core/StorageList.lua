@@ -112,6 +112,8 @@ end
 --                    extras allowed, or under its Limit, still reaches it.
 --                    Without it, only the Leave behind surplus does.
 --   nameOf(itemID)
+--   earmarked(itemID) whether the item's surplus is set aside for a craft:
+--                    none of it is stashed
 -- Stored items on no carry list have no maximum: their bag stock tops up
 -- the bank, and anything above that is Leave behind with the item's
 -- disposition. Mutates and returns the summary.
@@ -146,6 +148,9 @@ function StorageList.Split(summary, storage, bankCount, options)
             spare = row ~= nil and row.extra or 0
         end
         local held = math.min(spare, StorageList.Wanted(storage[itemID], bankCount(itemID)))
+        if options ~= nil and options.earmarked ~= nil and options.earmarked(itemID) then
+            held = 0
+        end
         if held > 0 then
             local stored = {}
             if row ~= nil then
@@ -171,6 +176,9 @@ function StorageList.Split(summary, storage, bankCount, options)
             itemID = untracked[index]
             local have = options.have(itemID)
             local held = math.min(have, StorageList.Wanted(storage[itemID], bankCount(itemID)))
+            if options.earmarked ~= nil and options.earmarked(itemID) then
+                held = 0
+            end
             local name = nameOf(itemID)
             if held > 0 then
                 table.insert(storing, { itemID = itemID, have = have, max = 0, extra = held, mode = "limit",

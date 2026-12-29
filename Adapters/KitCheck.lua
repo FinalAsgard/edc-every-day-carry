@@ -986,6 +986,31 @@ function View:CraftSpec()
             return spec(item.itemID, offer, wanted, item.name)
         end
     end
+    -- A Craft disposition's Leave behind row: the craft the surplus rounds
+    -- up to, capped by what the client says is craftable.
+    local leaveReserved
+    for index = 1, #(self.summary.leaveBehind or {}) do
+        local row = self.summary.leaveBehind[index]
+        local routes = self.state:Routes(row.itemID)
+        if routes.action == "craft" and not routes.undecided and self.state.CraftOffer ~= nil then
+            local craft = self.state:CraftOffer(row.itemID, row.extra)
+            if craft ~= nil and craft.count > 0 then
+                if leaveReserved == nil then
+                    leaveReserved = {}
+                    local itemID, requirement
+                    for itemID, requirement in pairs(self.state:Requirements()) do
+                        if (requirement.min or 0) > 0 then
+                            leaveReserved[itemID] = requirement.min
+                        end
+                    end
+                end
+                local offer = self.crafter:Offer(craft.itemID, craft.count, leaveReserved)
+                if offer ~= nil then
+                    return spec(craft.itemID, offer, craft.count, row.name)
+                end
+            end
+        end
+    end
     local groups = self:BuildSupplyGroups(plan)
     local groupNumber
     for groupNumber = 1, #groups do

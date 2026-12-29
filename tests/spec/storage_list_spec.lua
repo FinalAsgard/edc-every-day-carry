@@ -234,3 +234,18 @@ test.test("storage needs count what the Kit itself takes from the bank, as overa
     test.assertEqual(6, needs[1].need, "the Kit takes 6 of the 20 banked")
     test.assertEqual(14, needs[1].bank, "the bank as it will stand")
 end)
+
+test.test("split: surplus earmarked for a craft is not stashed", function()
+    local summary = StorageList.Split(summaryOf({ 100, 10 }), { [100] = 20 }, function()
+        return 14
+    end, {
+        tracked = function()
+            return true
+        end,
+        earmarked = function(itemID)
+            return itemID == 100
+        end,
+    })
+    test.assertEqual(0, #summary.storing, "nothing stashed to the keep amount")
+    test.assertEqual(10, summary.leaveBehind[1].extra, "all of it stays for the craft")
+end)

@@ -255,6 +255,25 @@ function RecipeBook.CraftCount(surplus, perCraft)
     return math.ceil(surplus / perCraft)
 end
 
+-- The craft for `surplus` of a reagent, borrowing the shortfall from the
+-- bank's storage amount: N = ceil(surplus / perCraft), borrow = N x perCraft
+-- - surplus. Only what the bank holds of its storage amount (`keep`) can be
+-- lent: never what the character must carry. Returns { count, borrow,
+-- covered }; covered is false when the bank can't lend the borrow (no
+-- storage amount, bank unseen or short), and then nothing is crafted.
+function RecipeBook.Borrow(surplus, perCraft, keep, bank)
+    local count = RecipeBook.CraftCount(surplus, perCraft)
+    if count <= 0 then
+        return { count = 0, borrow = 0, covered = false }
+    end
+    local borrow = count * perCraft - surplus
+    local lendable = 0
+    if type(keep) == "number" and type(bank) == "number" then
+        lendable = math.max(0, math.min(keep, bank))
+    end
+    return { count = count, borrow = borrow, covered = borrow <= lendable }
+end
+
 -- A repaired copy of a saved cache: only well-formed professions and recipe
 -- entries (positive yields, positive reagent counts, at least one item ID).
 function RecipeBook.Repair(cache)
