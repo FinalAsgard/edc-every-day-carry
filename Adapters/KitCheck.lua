@@ -1394,7 +1394,7 @@ function KitCheck.StashText(stash, extra, routes)
     local text
     if (extra or 0) <= 0 then
         text = "Stash " .. tostring(stash)
-    elseif routes.action == nil or routes.action == "bank" then
+    elseif not routes.undecided and (routes.action == nil or routes.action == "bank") then
         text = "Stash " .. tostring(stash + extra)
     else
         text = "Stash " .. tostring(stash) .. " · " .. addon.RowRoutes.ActionLabel(routes) .. " " .. tostring(extra)
@@ -1409,7 +1409,10 @@ KitCheck.INFO_ICON = "Interface\\FriendsFrame\\InformationIcon"
 
 -- The warning icon's tooltip on an unscanned Craft (self) row: what to do,
 -- then the professions not read yet. Empty when there's no warning.
-function View.WarningLines(item)
+function View.WarningLines(item, routes)
+    if routes ~= nil and routes.undecided and (item.extra or 0) > 0 then
+        return { addon.RowRoutes.UNDECIDED_TIP }
+    end
     if item.craft == nil or item.craft.status ~= "unscanned" then
         return {}
     end
@@ -1657,7 +1660,7 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.routeForgotten = forgotten
             row.sourceAge = nil
             row.tooltipLines = View.TooltipLines(item, self.state.nameOf)
-            local offset = View.PlaceIcon(row, row.warning, covered and {} or View.WarningLines(item), name, 0)
+            local offset = View.PlaceIcon(row, row.warning, covered and {} or View.WarningLines(item, section == "leave" and self.state:Routes(item.itemID) or nil), name, 0)
             View.PlaceIcon(row, row.info, self:InfoLines(row.section, item, covered), name, offset)
             if not covered and section == "need" then
                 local routes = self.state:Routes(item.itemID)

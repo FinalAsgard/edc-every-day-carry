@@ -359,7 +359,8 @@ function State:Summary(own)
     local sent = {}
     local at
     for at = 1, #overage do
-        if self:Routes(overage[at].itemID).action ~= "bank" then
+        local routes = self:Routes(overage[at].itemID)
+        if routes.action ~= "bank" and not routes.undecided then
             table.insert(sent, overage[at])
         end
     end
@@ -906,9 +907,18 @@ end
 
 -- What this character's source and disposition for itemID mean here
 -- (CharacterRoutes.Resolve).
+-- A stored item with no disposition set, once its bank has been seen, is
+-- `undecided`: the bank only takes up to its storage amount, so the rest
+-- is not Bank by default (Stash leaves it in the bags for the player to
+-- place).
 function State:Routes(itemID)
     local key, names = self:RouteCharacters()
-    return addon.CharacterRoutes.Resolve(self:Character(), itemID, key, names)
+    local routes = addon.CharacterRoutes.Resolve(self:Character(), itemID, key, names)
+    if not routes.actionSet and addon.BankSnapshot ~= nil and self:Storage()[itemID] ~= nil
+        and self:BankCount(itemID) ~= nil then
+        routes.undecided = true
+    end
+    return routes
 end
 
 -- This character's stored choice for itemID ({ kind, character,
@@ -970,7 +980,8 @@ function State:Jobs(bankCount)
     for index = 1, #summary.leaveBehind do
         local item = summary.leaveBehind[index]
         local routes = self:Routes(item.itemID)
-        table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra, action = routes.action,
+        table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra,
+            action = routes.undecided and "undecided" or routes.action,
             recipient = routes.action == "mail" and routes.actionCharacter or nil,
             recipientName = routes.action == "mail" and routes.actionName or nil })
     end
@@ -1318,7 +1329,8 @@ end
 -- on no carry list pulses where its excess goes).
 function State:PulseItems(place)
     local function actionOf(itemID)
-        return self:Routes(itemID).action
+        local routes = self:Routes(itemID)
+        return not routes.undecided and routes.action or nil
     end
     local requirements = self:Requirements()
     local items = addon.PlaceJobs.PulseItems(place, requirements, actionOf)

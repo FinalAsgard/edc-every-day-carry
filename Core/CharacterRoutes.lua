@@ -83,6 +83,14 @@ function CharacterRoutes.Action(record, itemID)
     return action.kind
 end
 
+-- Whether the character has chosen a disposition for itemID (even Bank),
+-- as opposed to leaving it unset.
+function CharacterRoutes.ActionSet(record, itemID)
+    local actions = tableOf(record, "actions")
+    local action = actions ~= nil and actions[itemID] or nil
+    return type(action) == "table" and addon.RowRoutes.IsAction(action.kind)
+end
+
 -- Sets the character's source for itemID: kind nil clears it. Craft needs a
 -- character key (the record's own key for Craft (self)), and From needs the
 -- key of another character; both take the name to show if that character
@@ -168,6 +176,7 @@ end
 --   sourceCharacter   that character's key (craft, craftedOn and from)
 --   sourceName        their name
 --   sourceForgotten   true when the source names a forgotten character
+--   actionSet         true when the character chose a disposition (even Bank)
 --   action            the kind that applies: Mail to this character, or to
 --                     a forgotten one, acts as "bank"
 --   actionCharacter   the recipient's key (Mail)
@@ -175,6 +184,7 @@ end
 --   actionForgotten   true when the disposition names a forgotten character
 function CharacterRoutes.Resolve(record, itemID, currentKey, names)
     local routes = {}
+    routes.actionSet = CharacterRoutes.ActionSet(record, itemID)
     local source, sourceKey, sourceKept = CharacterRoutes.Source(record, itemID)
     if source == "craft" or source == "from" then
         local name, forgotten = characterLabel(sourceKey, sourceKept, names)

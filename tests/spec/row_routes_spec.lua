@@ -170,3 +170,12 @@ test.test("From rows: tag, label and group sit after Crafted on and before Gathe
     test.assertEqual("Crafted on Zed=1,From Banker=2,Gather=1", table.concat(labels, ","))
     test.assertEqual("Bank", select(2, RowRoutes.NeedGroup(from, true)), "own bank still comes first")
 end)
+
+test.test("an undecided stored item's surplus groups under No disposition", function()
+    local routes = { action = "bank", undecided = true }
+    local key, label = addon.RowRoutes.LeaveGroup(routes)
+    test.assertEqual("undecided", key)
+    test.assertEqual("No disposition", label)
+    test.assertEqual("No disposition", addon.RowRoutes.ActionLabel(routes))
+    test.assertEqual("bank", (addon.RowRoutes.LeaveGroup({ action = "bank" })), "an unstored item still banks")
+end)

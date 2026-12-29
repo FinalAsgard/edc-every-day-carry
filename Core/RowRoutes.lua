@@ -27,6 +27,9 @@ local RowRoutes = {
     SOURCE_MENU = "Set Source Location",
     DISPOSITION_MENU = "Set Disposition",
     DEFAULT_ACTION = "bank",
+    -- A stored item's surplus the bank can't take, with no disposition set.
+    UNDECIDED_LABEL = "No disposition",
+    UNDECIDED_TIP = "The bank already has its storage amount. Choose what happens to the rest.",
 }
 addon.RowRoutes = RowRoutes
 
@@ -146,6 +149,9 @@ function RowRoutes.NeedGroup(routes, covered)
 end
 
 function RowRoutes.LeaveGroup(routes)
+    if routes.undecided then
+        return "undecided", RowRoutes.UNDECIDED_LABEL, 0.5
+    end
     if routes.action == "mail" then
         return "mail:" .. tostring(routes.actionCharacter), "Mail to " .. tostring(routes.actionName), 2
     end
@@ -202,6 +208,9 @@ end
 -- What a Leave behind row says to do with the extra, from Resolve's
 -- result: "Bank", "Mail to Thrall", "Sell", "AH", "Craft" or "Destroy".
 function RowRoutes.ActionLabel(routes)
+    if routes.undecided then
+        return RowRoutes.UNDECIDED_LABEL
+    end
     if routes.action == "mail" then
         return "Mail to " .. tostring(routes.actionName)
     end

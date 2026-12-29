@@ -312,6 +312,16 @@ test.test("two characters sharing a list dispose of and source the same item dif
     test.assertEqual("craft", thrallJobs.stillNeed[1].source, "Craft (self) on Thrall")
 end)
 
+local function stashOfAll(jobs, itemID)
+    local total = 0
+    for _, job in ipairs(jobs.leaveBehind) do
+        if job.itemID == itemID and job.action == "bank" then
+            total = total + job.extra
+        end
+    end
+    return total
+end
+
 test.test("keep in bank first: surplus tops up the bank, mail and sell see only the rest, the stash gets the top-up", function()
     local database, aria = sharedWorld()
     aria:SetAction(2589, "vendor")
@@ -357,6 +367,43 @@ test.test("a stored item on no list is stashed up to keep and its excess gets th
     end
     test.assertEqual(3, stash, "5 kept - 2 banked")
     test.assertEqual(6, sell, "9 carried - 3 stashed")
+end)
+
+test.test("a stored item with no disposition stashes only up to keep; the rest is undecided, not Bank", function()
+    local database, aria = sharedWorld()
+    aria:SetCounts({ [7777] = 9 })
+    aria:AddStorage(7777)
+    aria:SetStorageKeep(7777, 5)
+    database.characters.aria.bank = { seenAt = 1, counts = { [7777] = 2 } }
+    test.assertTrue(aria:Routes(7777).undecided)
+    local stash, left = 0, nil
+    for _, job in ipairs(aria:Jobs().leaveBehind) do
+        if job.itemID == 7777 and job.action == "bank" then
+            stash = job.extra
+        elseif job.itemID == 7777 then
+            left = job
+        end
+    end
+    test.assertEqual(3, stash, "5 kept - 2 banked")
+    test.assertEqual(6, left.extra, "9 carried - 3 stashed stays in the bags")
+    test.assertEqual("undecided", left.action)
+    test.assertEqual(3, aria:Summary().storing[1].extra)
+    local group = addon.RowRoutes.LeaveGroup(aria:Routes(7777))
+    test.assertEqual("undecided", group)
+end)
+
+test.test("explicit Bank on a stored item stashes the rest too; an unstored item still banks", function()
+    local database, aria = sharedWorld()
+    aria:SetCounts({ [7777] = 9 })
+    aria:AddStorage(7777)
+    aria:SetStorageKeep(7777, 5)
+    aria:SetAction(7777, "bank")
+    database.characters.aria.bank = { seenAt = 1, counts = { [7777] = 2 } }
+    test.assertFalse(aria:Routes(7777).undecided == true)
+    test.assertEqual(9, stashOfAll(aria:Jobs(), 7777))
+    aria:SetAction(7777, nil)
+    aria:RemoveStorage(7777)
+    test.assertFalse(aria:Routes(7777).undecided == true, "no storage amount: Bank as before")
 end)
 
 test.test("bank overage is taken out as an errand and the Kit check says so", function()
