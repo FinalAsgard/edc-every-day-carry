@@ -550,6 +550,28 @@ function State:BuildSummary(applied, names, crafts)
             return routes.action == "craft" and not routes.undecided and self:CraftOffer(itemID, 1) ~= nil
         end,
     })
+    -- A planned Craft into counts the bank in its pool (RecipeBook.Borrow):
+    -- its Take already brings the bank under its storage amount, so the
+    -- overage is not taken out a second time.
+    local planned = {}
+    for at = 1, #summary.leaveBehind do
+        local row = summary.leaveBehind[at]
+        local routes = self:Routes(row.itemID)
+        if routes.action == "craft" and not routes.undecided then
+            local into = self:CraftPlan(row.itemID, row.extra)
+            if into ~= nil and into.plan.covered and into.plan.count > 0 then
+                planned[row.itemID] = true
+            end
+        end
+    end
+    sent = {}
+    for at = 1, #overage do
+        if not planned[overage[at].itemID] then
+            table.insert(sent, overage[at])
+        end
+    end
+    overage = sent
+    summary.overage = overage
     summary.allSet = summary.allSet and #overage == 0
     return summary
 end

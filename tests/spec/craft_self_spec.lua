@@ -804,3 +804,24 @@ test.test("Craft into pool rule: Take or Stash the net, never both, in the plan"
     test.assertEqual(0, world.state:CraftPlan(RAW, 5).plan.count)
     test.assertEqual(5, world.state:CraftPlan(RAW, 5).plan.stash)
 end)
+
+test.test("Craft into pool rule: the bank's overage is in the pool, so it is not taken a second time", function()
+    local world = newWorld()
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 40)
+    -- 2 RAW per craft; surplus 5, bank 44: pool 49, over 9, N 5, used 10: Take 5, the bank ends at 39
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 5 })
+    bank(world, { [RAW] = 44 })
+    local jobs = world.state:Jobs(bankCount(world))
+    test.assertEqual(1, #jobs.borrows)
+    test.assertEqual(5, jobs.borrows[1].count)
+    local taken = 0
+    for _, row in ipairs(jobs.stillNeed) do
+        if row.itemID == RAW and row.overage then
+            taken = taken + row.shortfall
+        end
+    end
+    test.assertEqual(0, taken, "the pool's Take already brings the bank under its storage amount")
+    test.assertEqual(0, #(world.state:Summary().overage or {}))
+end)

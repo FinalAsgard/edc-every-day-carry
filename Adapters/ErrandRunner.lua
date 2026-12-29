@@ -223,6 +223,8 @@ function Runner:SendPiece(move)
     else
         bag, slot = self.api:EmptySlot(side)
         if bag == nil then
+            -- Count the pieces that already went (a two-step fill).
+            self.state.done = self.state.done + (move.count - self.remaining)
             self:Finish("full")
             return false
         end
@@ -377,8 +379,21 @@ function Runner:Check()
     end
     if self.sent ~= nil and self.sent < self.remaining then
         -- Topped a partial stack up: the rest goes to the next one.
+        -- The same checks as before any move: the window, combat, the
+        -- cursor, and the source stack still holding more than the rest.
         self.remaining = self.remaining - self.sent
         self.before = left
+        local reason = self:StopReason()
+        if reason == nil and (itemID ~= move.itemID or left <= self.remaining
+            or (move.floor ~= nil and self.api:CountItem(move.itemID) - self.remaining < move.floor))
+        then
+            reason = "bags changed"
+        end
+        if reason ~= nil then
+            self.state.done = self.state.done + (move.count - self.remaining)
+            self:Finish("stopped", reason)
+            return
+        end
         if self:SendPiece(move) then
             self:Wait()
         end

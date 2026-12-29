@@ -1338,3 +1338,49 @@ test.test("no partial stack, or an unknown max stack size, uses an empty slot as
     third:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 3, split = true } }, 3)
     test.assertEqual("full", third:State().status)
 end)
+
+test.test("a two-step fill with no empty slot for the rest is full, counting the piece that went", function()
+    local api = fakeApi()
+    api.maxStack = 20
+    api.sizes.bags = { [0] = 1 }
+    api.sides.bags["0:1"] = { itemID = 1, count = 18 }
+    api.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local runner = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 5, split = true } }, 5)
+    api:RunTimers()
+    test.assertEqual("full", runner:State().status)
+    test.assertEqual(2, runner:State().done, "the 2 that topped up the stack went")
+    test.assertEqual(20, api.sides.bags["0:1"].count)
+    test.assertEqual(38, api.sides.bank["-1:1"].count)
+end)
+
+test.test("between the pieces of a two-step fill the runner still stops when the window closes or the stack changed", function()
+    local api = fakeApi()
+    api.maxStack = 20
+    api.sides.bags["0:1"] = { itemID = 1, count = 18 }
+    api.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local runner, where = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 5, split = true } }, 5)
+    table.insert(api.timers, 2, function()
+        where.place = nil
+    end)
+    api:RunTimers()
+    test.assertEqual("stopped", runner:State().status)
+    test.assertEqual("closed", runner:State().reason)
+    test.assertEqual(2, runner:State().done)
+    test.assertEqual(nil, api.sides.bags["0:2"], "the rest was not split off")
+
+    local changed = fakeApi()
+    changed.maxStack = 20
+    changed.sides.bags["0:1"] = { itemID = 1, count = 18 }
+    changed.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local second = newRunner(changed, "bank")
+    second:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 5, split = true } }, 5)
+    table.insert(changed.timers, 2, function()
+        changed.sides.bank["-1:1"].count = 3
+    end)
+    changed:RunTimers()
+    test.assertEqual("stopped", second:State().status)
+    test.assertEqual("bags changed", second:State().reason)
+    test.assertEqual(2, second:State().done)
+end)
