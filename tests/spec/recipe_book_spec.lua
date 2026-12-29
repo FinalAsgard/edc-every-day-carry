@@ -139,3 +139,30 @@ test.test("Clear empties a recipe cache in place and ClearAll touches only recip
     test.assertEqual(1, characters.a.characterList[1], "other data stays")
     test.assertEqual(1, characters.b.ignores.x)
 end)
+
+test.test("ByReagent lists the recipes that use an item, with the count per craft", function()
+    local cache = {}
+    RecipeBook.Record(cache, scan("165", "Leatherworking", {
+        recipe(900, 31, 1, { { itemIDs = { 700 }, count = 5 }, { itemIDs = { 701 }, count = 1 } }),
+        recipe(901, 32, 1, { { itemIDs = { 702 }, count = 2 } }),
+        recipe(899, 33, 1, { { itemIDs = { 700, 703 }, count = 3 } }),
+    }), 1)
+    local found = RecipeBook.ByReagent(cache, 700)
+    test.assertEqual(2, #found)
+    test.assertEqual(899, found[1].itemID, "by crafted item ID")
+    test.assertEqual(3, found[1].perCraft, "a slot accepting several ranks counts")
+    test.assertEqual(900, found[2].itemID)
+    test.assertEqual(5, found[2].perCraft)
+    test.assertEqual(31, found[2].recipeID)
+    test.assertEqual("Leatherworking", found[2].profession)
+    test.assertEqual(0, #RecipeBook.ByReagent(cache, 999), "no recipe uses it")
+    test.assertEqual(0, #RecipeBook.ByReagent(nil, 700))
+end)
+
+test.test("CraftCount rounds up", function()
+    test.assertEqual(3, RecipeBook.CraftCount(12, 5))
+    test.assertEqual(2, RecipeBook.CraftCount(10, 5))
+    test.assertEqual(1, RecipeBook.CraftCount(1, 5))
+    test.assertEqual(0, RecipeBook.CraftCount(0, 5))
+    test.assertEqual(0, RecipeBook.CraftCount(5, 0))
+end)

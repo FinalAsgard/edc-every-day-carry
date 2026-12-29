@@ -267,7 +267,7 @@ test.test("v4: every route field is gone from every row afterwards", function()
         end
     end)
     test.assertEqual(12, rows, "no row was lost")
-    test.assertEqual(4, database.schemaVersion)
+    test.assertEqual(5, database.schemaVersion)
 end)
 
 test.test("v4: no source or disposition disappears for any character using the list", function()
@@ -517,4 +517,75 @@ test.test("From survives repair and rekey; a From naming the record itself is dr
     test.assertEqual(nil, record.sources[3], "From naming the record itself")
     CharacterRoutes.Rekey(record, "banker", "banker-realm")
     test.assertEqual("banker-realm", record.sources[1].character)
+end)
+
+-- Craft into a recipe -------------------------------------------------------
+
+test.test("a Craft disposition saves its recipe; other kinds and bad IDs keep none", function()
+    local record = {}
+    test.assertTrue(CharacterRoutes.SetAction(record, 100, "craft", nil, nil, 555))
+    test.assertEqual(555, CharacterRoutes.ActionRecipe(record, 100))
+    test.assertEqual(555, CharacterRoutes.Resolve(record, 100, "aria", NAMES).actionRecipe)
+    test.assertTrue(CharacterRoutes.SetAction(record, 100, "craft"))
+    test.assertEqual(nil, CharacterRoutes.ActionRecipe(record, 100), "No recipe is label-only Craft")
+    test.assertEqual("craft", CharacterRoutes.Action(record, 100))
+    test.assertTrue(CharacterRoutes.SetAction(record, 100, "vendor", nil, nil, 555))
+    test.assertEqual(nil, record.actions[100].recipe, "only Craft keeps a recipe")
+    test.assertTrue(CharacterRoutes.SetAction(record, 100, "craft", nil, nil, -3))
+    test.assertEqual(nil, record.actions[100].recipe)
+end)
+
+test.test("Repair keeps a Craft recipe and drops it from other kinds", function()
+    local record = { actions = { [1] = { kind = "craft", recipe = 7 }, [2] = { kind = "bank", recipe = 7 },
+        [3] = { kind = "craft", recipe = "x" } } }
+    CharacterRoutes.Repair(record, "aria")
+    test.assertEqual(7, record.actions[1].recipe)
+    test.assertEqual(nil, record.actions[2].recipe)
+    test.assertEqual(nil, record.actions[3].recipe)
+    test.assertEqual("craft", record.actions[3].kind)
+end)
+
+test.test("v5: existing Craft choices stay label-only and stray recipes go", function()
+    local database = { schemaVersion = 4, characters = {
+        aria = { actions = { [1] = { kind = "craft" }, [2] = { kind = "craft", recipe = 9 },
+            [3] = { kind = "bank", recipe = 9 }, [4] = { kind = "craft", recipe = "bad" } } },
+        thrall = {}, junk = "x" } }
+    test.assertTrue(Persistence.Migrate(database, Persistence.MIGRATIONS, 5))
+    test.assertEqual(5, database.schemaVersion)
+    local actions = database.characters.aria.actions
+    test.assertEqual("craft", actions[1].kind)
+    test.assertEqual(nil, actions[1].recipe)
+    test.assertEqual(9, actions[2].recipe, "a valid recipe is kept")
+    test.assertEqual(nil, actions[3].recipe)
+    test.assertEqual(nil, actions[4].recipe)
+    test.assertEqual("table", type(database.characters.thrall.actions))
+    Persistence.MIGRATIONS[5](database)
+    test.assertEqual(9, actions[2].recipe, "running it again changes nothing")
+end)
+
+test.test("Action menu: Craft opens No recipe and Craft into <recipe>, the saved one checked", function()
+    local set = {}
+    local recipes = { { recipeID = 31, label = "Heavy Armor Kit" }, { recipeID = 32, label = "Rugged Armor Kit" } }
+    local actions = addon.RouteMenus.Action({ kind = "craft", recipe = 32 }, {}, function(...)
+        set = { ... }
+    end, recipes)
+    local craft
+    local index
+    for index = 1, #actions do
+        if actions[index][1] == "Craft ›" then
+            craft = actions[index]
+        end
+    end
+    test.assertTrue(craft ~= nil and craft[3], "Craft is checked")
+    local submenu = craft.submenu()
+    test.assertEqual("No recipe", submenu[1][1])
+    test.assertEqual(false, submenu[1][3])
+    test.assertEqual("Craft into Heavy Armor Kit", submenu[2][1])
+    test.assertEqual(true, submenu[3][3])
+    submenu[2][2]()
+    test.assertEqual("craft", set[1])
+    test.assertEqual(31, set[4])
+    submenu[1][2]()
+    test.assertEqual("craft", set[1])
+    test.assertEqual(nil, set[4])
 end)

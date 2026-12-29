@@ -205,6 +205,12 @@ function RowRoutes.SourceLabel(routes)
     return nil
 end
 
+-- "Craft 3 x Heavy Armor Kit": what a Leave behind row with a Craft recipe
+-- says to do.
+function RowRoutes.CraftLabel(count, outputName)
+    return "Craft " .. tostring(count) .. " x " .. tostring(outputName)
+end
+
 -- What a Leave behind row says to do with the extra, from Resolve's
 -- result: "Bank", "Mail to Thrall", "Sell", "AH", "Craft" or "Destroy".
 function RowRoutes.ActionLabel(routes)

@@ -38,7 +38,7 @@ local _, addon = ...
 -- each character (CharacterRoutes), not to rows; rows before version 4
 -- carried them, and the version 4 migration moved them.
 local Persistence = {
-    SCHEMA_VERSION = 4,
+    SCHEMA_VERSION = 5,
     DEFAULT_CATEGORIES = { "Role", "Dungeon", "Raid", "Professions", "Other" },
     CATEGORY_ID_PREFIX = "cat",
     -- MIGRATIONS[n] upgrades data at version n - 1 to version n.
@@ -616,6 +616,33 @@ Persistence.MIGRATIONS[4] = function(database)
                 strip(record.characterList)
                 if type(record.recipes) ~= "table" then
                     record.recipes = {}
+                end
+            end
+        end
+    end
+end
+
+-- Version 5: a Craft disposition may carry a recipe ID (`recipe`), saved
+-- per character beside it. Existing Craft choices stay label-only (no
+-- recipe); a recipe on any other kind, or one that is not a whole positive
+-- number, is dropped. Safe to run again.
+Persistence.MIGRATIONS[5] = function(database)
+    if type(database.characters) ~= "table" then
+        return
+    end
+    local _, record
+    for _, record in pairs(database.characters) do
+        if type(record) == "table" then
+            if type(record.actions) ~= "table" then
+                record.actions = {}
+            end
+            local _, action
+            for _, action in pairs(record.actions) do
+                if type(action) == "table" and action.recipe ~= nil then
+                    local recipe = action.recipe
+                    if action.kind ~= "craft" or not isWholeNumber(recipe) or recipe <= 0 then
+                        action.recipe = nil
+                    end
                 end
             end
         end

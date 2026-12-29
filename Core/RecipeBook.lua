@@ -198,6 +198,63 @@ function RecipeBook.Lookup(cache, itemID, professions, available)
     return "unknown"
 end
 
+-- The recipes in `cache` that use `itemID` as a reagent: { { itemID (what
+-- it makes), recipeID, perCraft (how many of itemID one craft takes),
+-- minYield, profession (name) } ... }, by crafted item ID. When a recipe
+-- lists the item in more than one slot, the counts add up.
+function RecipeBook.ByReagent(cache, itemID)
+    local found = {}
+    local keys = {}
+    local key
+    for key in pairs(type(cache) == "table" and cache or {}) do
+        table.insert(keys, key)
+    end
+    table.sort(keys)
+    local index
+    for index = 1, #keys do
+        local profession = cache[keys[index]]
+        local recipes = type(profession) == "table" and type(profession.recipes) == "table"
+            and profession.recipes or {}
+        local crafted, recipe
+        for crafted, recipe in pairs(recipes) do
+            local perCraft = 0
+            local slot
+            for slot = 1, #(recipe.reagents or {}) do
+                local reagent = recipe.reagents[slot]
+                local choice
+                for choice = 1, #reagent.itemIDs do
+                    if reagent.itemIDs[choice] == itemID then
+                        perCraft = perCraft + reagent.count
+                        break
+                    end
+                end
+            end
+            local current = found[crafted]
+            if perCraft > 0 and (current == nil or better(recipe, current)) then
+                found[crafted] = { itemID = crafted, recipeID = recipe.recipeID, perCraft = perCraft,
+                    minYield = recipe.minYield, profession = profession.name }
+            end
+        end
+    end
+    local list = {}
+    for _, key in pairs(found) do
+        table.insert(list, key)
+    end
+    table.sort(list, function(a, b)
+        return a.itemID < b.itemID
+    end)
+    return list
+end
+
+-- How many crafts it takes to use `surplus` reagents at `perCraft` each,
+-- rounding up (the shortfall is borrowed from the bank). 0 for no surplus.
+function RecipeBook.CraftCount(surplus, perCraft)
+    if type(surplus) ~= "number" or type(perCraft) ~= "number" or surplus <= 0 or perCraft <= 0 then
+        return 0
+    end
+    return math.ceil(surplus / perCraft)
+end
+
 -- A repaired copy of a saved cache: only well-formed professions and recipe
 -- entries (positive yields, positive reagent counts, at least one item ID).
 function RecipeBook.Repair(cache)

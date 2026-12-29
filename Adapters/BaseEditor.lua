@@ -1015,9 +1015,9 @@ end
 
 function View:ActionActions(itemID)
     local _, _, characters = self.state:RouteCharacters()
-    return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters, function(kind, key, name)
-        self.state:SetAction(itemID, kind, key, name)
-    end)
+    return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters, function(kind, key, name, recipeID)
+        self.state:SetAction(itemID, kind, key, name, recipeID)
+    end, self.state:CraftMenuRecipes(itemID))
 end
 
 function View:OpenMenu(row)

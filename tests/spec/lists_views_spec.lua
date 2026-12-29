@@ -2450,7 +2450,7 @@ test.test("the editor's right-click sets an action on every row, with Mail to li
     row.scripts.OnMouseUp(row, "RightButton")
     test.assertEqual(nil, string.find(editorMenuLabels(editor), "Source", 1, true), "Limit rows have no source")
     chooseMenu(editor, "Set Disposition ›")
-    test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
+    test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft ›,Destroy", editorMenuLabels(editor))
     chooseMenu(editor, "Vendor")
     local actions = world.database.characters.aria.actions
     test.assertEqual("vendor", actions[300].kind)
@@ -2466,7 +2466,7 @@ test.test("the editor's right-click sets an action on every row, with Mail to li
 
     row.scripts.OnMouseUp(row, "RightButton")
     chooseMenu(editor, "Set Disposition ›")
-    test.assertEqual("Bank,Mail to ›✓,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
+    test.assertEqual("Bank,Mail to ›✓,Vendor,AH,Craft ›,Destroy", editorMenuLabels(editor))
     chooseMenu(editor, "Bank")
     test.assertEqual("bank", actions[300].kind, "Bank can be picked outright")
     test.assertFalse(row.routes:IsShown(), "and looks like no action")
@@ -2692,7 +2692,7 @@ test.test("right-clicking a Leave behind row on a shared list changes this chara
     click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
     test.assertEqual("Set Disposition ›,Edit,Set storage amount,Ignore on this character", rowMenuLabels(world))
     chooseRowMenu(world, "Set Disposition ›")
-    test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft,Destroy", rowMenuLabels(world))
+    test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft ›,Destroy", rowMenuLabels(world))
     chooseRowMenu(world, "Mail to ›")
     test.assertEqual("Bank (me),Brin Hollowmere", rowMenuLabels(world))
     chooseRowMenu(world, "Brin Hollowmere")

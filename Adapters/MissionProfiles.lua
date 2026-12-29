@@ -1026,9 +1026,9 @@ function View:RowActions(row)
     end
     table.insert(actions, { addon.RowRoutes.DISPOSITION_MENU .. " ›", nil, submenu = function()
         local _, _, characters = self.state:RouteCharacters()
-        return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters, function(kind, key, name)
-            self.state:SetAction(itemID, kind, key, name)
-        end)
+        return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters, function(kind, key, name, recipeID)
+            self.state:SetAction(itemID, kind, key, name, recipeID)
+        end, self.state:CraftMenuRecipes(itemID))
     end })
     if self.onSetStorage ~= nil then
         table.insert(actions, { addon.KitCheck.SET_STORAGE, function()

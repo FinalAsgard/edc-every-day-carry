@@ -16,8 +16,9 @@ local _, addon = ...
 --   record.actions  itemID -> { kind, character, characterName }
 --                   kind: "bank" | "mail" | "vendor" | "ah" | "craft" |
 --                   "destroy". character and characterName go with Mail
---                   only. No entry means Bank; Mail to the record's own key
---                   acts as Bank.
+--                   only; recipe (a recipe ID) goes with Craft only, and
+--                   its absence is label-only Craft. No entry means Bank;
+--                   Mail to the record's own key acts as Bank.
 --
 -- FromLists is the pure core of the schema v4 migration, which copies the
 -- sources and dispositions that used to live on list rows into every
@@ -83,6 +84,16 @@ function CharacterRoutes.Action(record, itemID)
     return action.kind
 end
 
+-- The recipe ID saved with itemID's Craft disposition, or nil.
+function CharacterRoutes.ActionRecipe(record, itemID)
+    local actions = tableOf(record, "actions")
+    local action = actions ~= nil and actions[itemID] or nil
+    if type(action) == "table" and action.kind == "craft" and validItemID(action.recipe) then
+        return action.recipe
+    end
+    return nil
+end
+
 -- Whether the character has chosen a disposition for itemID (even Bank),
 -- as opposed to leaving it unset.
 function CharacterRoutes.ActionSet(record, itemID)
@@ -128,7 +139,8 @@ end
 
 -- Sets the character's disposition for itemID: kind nil clears it (back to
 -- Bank). Mail needs a character key. Returns true, or nil and why.
-function CharacterRoutes.SetAction(record, itemID, kind, characterKey, characterName)
+-- Craft takes an optional recipe ID (nil: label-only Craft).
+function CharacterRoutes.SetAction(record, itemID, kind, characterKey, characterName, recipeID)
     if type(record) ~= "table" then
         return nil, "no character"
     end
@@ -150,6 +162,8 @@ function CharacterRoutes.SetAction(record, itemID, kind, characterKey, character
             return nil, "no character"
         end
         action.character, action.characterName = characterKey, validName(characterName)
+    elseif kind == "craft" and validItemID(recipeID) then
+        action.recipe = recipeID
     end
     ensure(record, "actions")[itemID] = action
     return true
@@ -181,6 +195,7 @@ end
 --                     a forgotten one, acts as "bank"
 --   actionCharacter   the recipient's key (Mail)
 --   actionName        their name
+--   actionRecipe      the recipe ID chosen with Craft (nil: label-only)
 --   actionForgotten   true when the disposition names a forgotten character
 function CharacterRoutes.Resolve(record, itemID, currentKey, names)
     local routes = {}
@@ -219,6 +234,9 @@ function CharacterRoutes.Resolve(record, itemID, currentKey, names)
         end
     else
         routes.action = action
+        if action == "craft" then
+            routes.actionRecipe = CharacterRoutes.ActionRecipe(record, itemID)
+        end
     end
     return routes
 end
@@ -243,6 +261,8 @@ function CharacterRoutes.Repair(record, ownKey)
                         local kept = { kind = choice.kind }
                         if isKeyed then
                             kept.character, kept.characterName = choice.character, validName(choice.characterName)
+                        elseif choice.kind == "craft" and field == "actions" and validItemID(choice.recipe) then
+                            kept.recipe = choice.recipe
                         end
                         repaired[itemID] = kept
                     end

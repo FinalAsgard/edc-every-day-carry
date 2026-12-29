@@ -183,6 +183,48 @@ function State:RecipeStatus(itemID)
     return addon.RecipeBook.Lookup(record ~= nil and record.recipes or nil, itemID, professions, available)
 end
 
+-- The recipes this character knows that use itemID as a reagent
+-- (RecipeBook.ByReagent), for the Craft into submenu.
+function State:CraftRecipes(itemID)
+    local record = self:Character()
+    return addon.RecipeBook.ByReagent(record ~= nil and record.recipes or nil, itemID)
+end
+
+-- CraftRecipes shaped for RouteMenus.Action: { { recipeID, label } ... },
+-- labelled with the crafted item's name.
+function State:CraftMenuRecipes(itemID)
+    local recipes = self:CraftRecipes(itemID)
+    local menu = {}
+    local index
+    for index = 1, #recipes do
+        local name = self.nameOf ~= nil and self.nameOf(recipes[index].itemID) or nil
+        table.insert(menu, { recipeID = recipes[index].recipeID,
+            label = name or ("item " .. tostring(recipes[index].itemID)) })
+    end
+    return menu
+end
+
+-- The craft this character's Craft disposition for itemID asks for with
+-- `extra` surplus: { recipeID, itemID (the output), perCraft, count }, with
+-- count rounded up (RecipeBook.CraftCount). Nil without a saved recipe, or
+-- one the character no longer knows.
+function State:CraftOffer(itemID, extra)
+    local record = self:Character()
+    local recipeID = addon.CharacterRoutes.ActionRecipe(record, itemID)
+    if recipeID == nil then
+        return nil
+    end
+    local recipes = self:CraftRecipes(itemID)
+    local index
+    for index = 1, #recipes do
+        if recipes[index].recipeID == recipeID then
+            return { recipeID = recipeID, itemID = recipes[index].itemID, perCraft = recipes[index].perCraft,
+                count = addon.RecipeBook.CraftCount(extra, recipes[index].perCraft) }
+        end
+    end
+    return nil
+end
+
 -- This character's own count of itemID: bags plus its last-seen bank.
 function State:OwnStock(itemID)
     local record = self:Character()
@@ -958,12 +1000,13 @@ function State:SetSource(itemID, kind, key, name)
 end
 
 -- Sets this character's disposition for itemID (kind nil: back to Bank).
-function State:SetAction(itemID, kind, key, name)
+-- Craft may carry a recipe ID.
+function State:SetAction(itemID, kind, key, name, recipeID)
     local record = self:Character()
     if record == nil then
         return nil, "no character"
     end
-    return changedIf(self, addon.CharacterRoutes.SetAction(record, itemID, kind, key, name))
+    return changedIf(self, addon.CharacterRoutes.SetAction(record, itemID, kind, key, name, recipeID))
 end
 
 -- What character `key` has of `itemID` from its last snapshots: bank

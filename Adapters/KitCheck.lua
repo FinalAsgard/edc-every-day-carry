@@ -1390,14 +1390,14 @@ end
 -- A Leave behind row's count when part of it tops up the bank: "Stash 5 ·
 -- Sell 25", or "Stash 30" when it all goes to the bank (a Bank disposition
 -- stashes the rest too).
-function KitCheck.StashText(stash, extra, routes)
+function KitCheck.StashText(stash, extra, routes, label)
     local text
     if (extra or 0) <= 0 then
         text = "Stash " .. tostring(stash)
     elseif not routes.undecided and (routes.action == nil or routes.action == "bank") then
         text = "Stash " .. tostring(stash + extra)
     else
-        text = "Stash " .. tostring(stash) .. " · " .. addon.RowRoutes.ActionLabel(routes) .. " " .. tostring(extra)
+        text = "Stash " .. tostring(stash) .. " · " .. (label or addon.RowRoutes.ActionLabel(routes)) .. " " .. tostring(extra)
     end
     return Theme.ColorCode("over") .. text .. "|r"
 end
@@ -1457,6 +1457,19 @@ function View.TooltipLines(item, nameOf)
     return lines
 end
 
+-- A Leave behind row's action label: "Craft N x <output>" when the Craft
+-- disposition has a known recipe, else ActionLabel.
+function View:LeaveLabel(item, routes)
+    if routes.action == "craft" and routes.actionRecipe ~= nil and not routes.undecided then
+        local offer = self.state:CraftOffer(item.itemID, item.extra)
+        if offer ~= nil and offer.count > 0 then
+            local name = self.state.nameOf ~= nil and self.state.nameOf(offer.itemID) or nil
+            return addon.RowRoutes.CraftLabel(offer.count, name or ("item " .. tostring(offer.itemID)))
+        end
+    end
+    return addon.RowRoutes.ActionLabel(routes)
+end
+
 -- The quiet label under a row's count: the source on Still need ("Vendor",
 -- "Craft", "Thrall · 2 in bank, 10 on hand"), unless this character's own
 -- bank covers it; the action on Leave behind ("Bank", "Mail to Thrall").
@@ -1470,7 +1483,7 @@ function View:RouteLabel(section, item, covered)
         if routes.actionForgotten then
             return "Bank · " .. tostring(routes.actionName) .. " " .. RowRoutes.FORGOTTEN, true
         end
-        return RowRoutes.ActionLabel(routes), false
+        return self:LeaveLabel(item, routes), false
     end
     if covered then
         return nil, false
@@ -1810,7 +1823,8 @@ function View:Refresh()
         y, rowIndex, groupIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", KitCheck.LeaveRows(summary),
             function(item)
                 if (item.stash or 0) > 0 then
-                    return KitCheck.StashText(item.stash, item.extra, self.state:Routes(item.itemID))
+                    local routes = self.state:Routes(item.itemID)
+                    return KitCheck.StashText(item.stash, item.extra, routes, self:LeaveLabel(item, routes))
                 end
                 return KitCheck.LeaveText(item.extra, item.mode, item.max)
             end, y, rowIndex, groupIndex)
@@ -1927,9 +1941,9 @@ function View:RowMenuActions(row)
         else
             table.insert(actions, { addon.RowRoutes.DISPOSITION_MENU .. " ›", nil, submenu = function()
                 return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters,
-                    function(kind, key, name)
-                        self.state:SetAction(itemID, kind, key, name)
-                    end)
+                    function(kind, key, name, recipeID)
+                        self.state:SetAction(itemID, kind, key, name, recipeID)
+                    end, self.state:CraftMenuRecipes(itemID))
             end })
         end
     end

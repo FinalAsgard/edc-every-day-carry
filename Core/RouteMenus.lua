@@ -101,10 +101,30 @@ function RouteMenus.Source(current, characters, set)
     return actions
 end
 
--- Bank (also what no action means), "Mail to ›", Vendor, AH, Craft and
+-- The Craft submenu: "No recipe", then "Craft into <label>" per recipe, the
+-- saved recipe (`currentRecipe`) checked.
+function RouteMenus.CraftRecipes(currentRecipe, recipes, set)
+    local actions = { { "No recipe", function()
+        set("craft")
+    end, currentRecipe == nil } }
+    local index
+    for index = 1, #(recipes or {}) do
+        local recipe = recipes[index]
+        table.insert(actions, { "Craft into " .. tostring(recipe.label), function()
+            set("craft", nil, nil, recipe.recipeID)
+        end, currentRecipe == recipe.recipeID })
+    end
+    return actions
+end
+
+-- Bank (also what no action means), "Mail to ›", Vendor, AH, "Craft ›" and
 -- Destroy, the character's current disposition (`current`: { kind,
--- character }, or nil for Bank) checked.
-function RouteMenus.Action(current, characters, set)
+-- character, recipe }, or nil for Bank) checked. "Craft ›" lists "No recipe"
+-- (label only) and "Craft into <name>" for each of `recipes` ({ { recipeID,
+-- label } ... }, the recipes the character knows for the item; may be nil).
+-- set(kind, key, name, recipeID).
+function RouteMenus.Action(current, characters, set, recipes)
+    local currentRecipe = type(current) == "table" and current.recipe or nil
     local currentKey
     current, currentKey = choice(current)
     current = current or RowRoutes.DEFAULT_ACTION
@@ -121,6 +141,10 @@ function RouteMenus.Action(current, characters, set)
                         end)
                 end })
             end
+        elseif kind == "craft" then
+            table.insert(actions, { RowRoutes.ACTION_NAMES[kind] .. " ›", nil, current == "craft", submenu = function()
+                return RouteMenus.CraftRecipes(current == "craft" and currentRecipe or nil, recipes, set)
+            end })
         else
             table.insert(actions, { RowRoutes.ACTION_NAMES[kind], function()
                 set(kind)
