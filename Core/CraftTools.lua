@@ -27,15 +27,25 @@ addon.CraftTools = CraftTools
 -- looked up among what the character has. A tool whose ID is still unknown
 -- is not in the bags or bank, so it is reported missing.
 function CraftTools.Plan(crafts, have, findByName)
-    local holds, notes, seen = {}, {}, {}
+    -- Every planned recipe counts, even two for one output (a Craft source
+    -- and a different Craft into): their holds and notes merge, each tool
+    -- and place once per output.
+    local holds, notes, drafts, seen = {}, {}, {}, {}
+    local order = {}
     local index
     for index = 1, #(crafts or {}) do
         local craft = crafts[index]
         local recipe = type(craft) == "table" and craft.recipe or nil
-        if type(recipe) == "table" and not seen[craft.itemID] then
-            seen[craft.itemID] = true
+        if type(recipe) == "table" then
+            local note = drafts[craft.itemID]
+            if note == nil then
+                note = { missing = {}, places = {} }
+                drafts[craft.itemID] = note
+                seen[craft.itemID] = {}
+                table.insert(order, craft.itemID)
+            end
+            local once = seen[craft.itemID]
             local tools, places = addon.RecipeBook.Requirements(recipe)
-            local note = { missing = {}, places = {} }
             local toolIndex
             for toolIndex = 1, #tools do
                 local tool = tools[toolIndex]
@@ -44,19 +54,29 @@ function CraftTools.Plan(crafts, have, findByName)
                     toolID = findByName(tool.name)
                 end
                 if toolID ~= nil and (have(toolID) or 0) > 0 then
-                    local hold = holds[toolID] or { from = {} }
-                    holds[toolID] = hold
-                    table.insert(hold.from, { craftedItemID = craft.itemID, crafts = 1, perCraft = 1, tool = true })
-                else
+                    if not once["hold:" .. toolID] then
+                        once["hold:" .. toolID] = true
+                        local hold = holds[toolID] or { from = {} }
+                        holds[toolID] = hold
+                        table.insert(hold.from, { craftedItemID = craft.itemID, crafts = 1, perCraft = 1, tool = true })
+                    end
+                elseif not once["missing:" .. tool.name] then
+                    once["missing:" .. tool.name] = true
                     table.insert(note.missing, tool.name)
                 end
             end
             for toolIndex = 1, #places do
-                table.insert(note.places, places[toolIndex])
+                if not once["place:" .. places[toolIndex]] then
+                    once["place:" .. places[toolIndex]] = true
+                    table.insert(note.places, places[toolIndex])
+                end
             end
-            if #note.missing > 0 or #note.places > 0 then
-                notes[craft.itemID] = note
-            end
+        end
+    end
+    for index = 1, #order do
+        local note = drafts[order[index]]
+        if #note.missing > 0 or #note.places > 0 then
+            notes[order[index]] = note
         end
     end
     return { holds = holds, notes = notes }

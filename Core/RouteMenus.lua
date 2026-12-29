@@ -102,17 +102,30 @@ function RouteMenus.Source(current, characters, set)
 end
 
 -- The Craft submenu: "No recipe", then "Craft into <label>" per recipe, the
--- saved recipe (`currentRecipe`) checked.
-function RouteMenus.CraftRecipes(currentRecipe, recipes, set)
-    local actions = { { "No recipe", function()
-        set("craft")
-    end, currentRecipe == nil } }
+-- saved recipe (`currentRecipe`) checked. Past PAGE recipes "More ›" opens
+-- the next page, so a long list never runs off the screen. first: where
+-- the page starts (default 1; later pages have no "No recipe").
+function RouteMenus.CraftRecipes(currentRecipe, recipes, set, first)
+    recipes = recipes or {}
+    first = first or 1
+    local actions = {}
+    if first == 1 then
+        table.insert(actions, { "No recipe", function()
+            set("craft")
+        end, currentRecipe == nil })
+    end
+    local last = math.min(#recipes, first + RouteMenus.PAGE - 1)
     local index
-    for index = 1, #(recipes or {}) do
+    for index = first, last do
         local recipe = recipes[index]
         table.insert(actions, { "Craft into " .. tostring(recipe.label), function()
             set("craft", nil, nil, recipe.recipeID)
         end, currentRecipe == recipe.recipeID })
+    end
+    if last < #recipes then
+        table.insert(actions, { "More ›", nil, false, submenu = function()
+            return RouteMenus.CraftRecipes(currentRecipe, recipes, set, last + 1)
+        end })
     end
     return actions
 end

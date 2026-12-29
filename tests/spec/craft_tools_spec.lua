@@ -172,3 +172,17 @@ test.test("a tool scanned without an item ID is found by name, else flagged miss
         test.assertEqual(true, summary.leaveBehind[index].itemID ~= FLINT, "held once found by name")
     end
 end)
+
+test.test("CraftTools.Plan keeps the requirements of two recipes for one output, each once", function()
+    local crafts = {
+        { itemID = 500, recipe = { tools = { { name = "Hammer", itemID = 7 } }, places = { "Anvil" } } },
+        { itemID = 500, recipe = { tools = { { name = "Hammer", itemID = 7 }, { name = "Tongs" } },
+            places = { "Anvil", "Forge" } } },
+    }
+    local plan = addon.CraftTools.Plan(crafts, function(itemID)
+        return itemID == 7 and 1 or 0
+    end)
+    test.assertEqual(1, #plan.holds[7].from, "the Hammer is held once for the output")
+    test.assertEqual("Tongs", table.concat(plan.notes[500].missing, ","), "the second recipe's tool is not lost")
+    test.assertEqual("Anvil,Forge", table.concat(plan.notes[500].places, ","))
+end)

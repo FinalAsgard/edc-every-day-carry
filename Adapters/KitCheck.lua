@@ -1052,7 +1052,8 @@ function View:CraftSpec()
         return nil
     end
     local seen = {}
-    local function spec(itemID, offer, wanted, fallback)
+    -- recipeID (optional): the saved Craft into recipe, crafted as chosen.
+    local function spec(itemID, offer, wanted, fallback, recipeID)
         local name = self.itemInfo:Get(itemID) or fallback or tostring(itemID)
         return {
             job = "craft",
@@ -1061,6 +1062,7 @@ function View:CraftSpec()
             itemID = itemID,
             count = offer.count,
             wanted = wanted,
+            recipeID = recipeID,
             onClick = function()
                 self:CraftClick(itemID, offer.count)
             end,
@@ -1136,7 +1138,7 @@ function View:CraftSpec()
             local planned = self.state:CraftPlan(row.itemID, row.extra)
             local craft = planned ~= nil and planned.plan.covered and planned.plan.count > 0 and planned.offer or nil
             if craft ~= nil then
-                craft = { itemID = craft.itemID, count = planned.plan.count }
+                craft = { itemID = craft.itemID, count = planned.plan.count, recipeID = craft.recipeID }
                 if leaveReserved == nil then
                     leaveReserved = {}
                     local itemID, requirement
@@ -1146,9 +1148,9 @@ function View:CraftSpec()
                         end
                     end
                 end
-                local offer = self.crafter:Offer(craft.itemID, craft.count, leaveReserved)
+                local offer = self.crafter:Offer(craft.itemID, craft.count, leaveReserved, craft.recipeID)
                 if offer ~= nil then
-                    return spec(craft.itemID, offer, craft.count, row.name)
+                    return spec(craft.itemID, offer, craft.count, row.name, craft.recipeID)
                 end
             end
         end
@@ -1238,7 +1240,7 @@ function View:CraftClick(itemID, shown)
         self:Refresh()
         return
     end
-    self.crafter:Craft(itemID, current.wanted, math.min(shown, current.count))
+    self.crafter:Craft(itemID, current.wanted, math.min(shown, current.count), current.recipeID)
 end
 
 -- Draws the errand buttons; sets errandHeight (0 with none).

@@ -649,11 +649,15 @@ local function requirementLine(api, id)
             local fields, keys = {}, {}
             local key
             for key in pairs(entry) do
-                table.insert(keys, tostring(key))
+                table.insert(keys, key)
             end
-            table.sort(keys)
+            -- Sort and show by name; read with the original key (a number
+            -- stays a number).
+            table.sort(keys, function(a, b)
+                return tostring(a) < tostring(b)
+            end)
             for _, key in ipairs(keys) do
-                table.insert(fields, key .. "=" .. text(entry[key]))
+                table.insert(fields, tostring(key) .. "=" .. text(entry[key]))
             end
             table.insert(parts, "{" .. table.concat(fields, ", ") .. "}")
         else

@@ -825,3 +825,41 @@ test.test("Craft into pool rule: the bank's overage is in the pool, so it is not
     test.assertEqual(0, taken, "the pool's Take already brings the bank under its storage amount")
     test.assertEqual(0, #(world.state:Summary().overage or {}))
 end)
+
+test.test("Craft into: an item under its Limit has no surplus to set aside, so its stock still tops up the bank", function()
+    local world = newWorld({ junk = { limit(RAW, 20) } })
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 5)
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 10 })
+    bank(world, { [RAW] = 0 })
+    local summary = world.state:Summary()
+    test.assertEqual(nil, leaveRow(summary, RAW), "under the Limit: no surplus")
+    local stored = 0
+    for _, row in ipairs(summary.storing) do
+        if row.itemID == RAW then
+            stored = stored + row.extra
+        end
+    end
+    test.assertEqual(5, stored, "the storage top-up is not cancelled")
+end)
+
+test.test("Craft into: a long recipe list pages with More, like the character pickers", function()
+    local recipes = {}
+    for index = 1, 30 do
+        table.insert(recipes, { recipeID = index, label = "R" .. index })
+    end
+    local chosen
+    local page = addon.RouteMenus.CraftRecipes(nil, recipes, function(_, _, _, recipeID)
+        chosen = recipeID
+    end)
+    local pageSize = addon.RouteMenus.PAGE
+    test.assertEqual(pageSize + 2, #page, "No recipe, a page of recipes, then More")
+    test.assertEqual("More ›", page[#page][1])
+    local second = page[#page].submenu()
+    test.assertEqual("Craft into R" .. (pageSize + 1), second[1][1])
+    second[1][2]()
+    test.assertEqual(pageSize + 1, chosen)
+    local third = second[#second].submenu()
+    test.assertEqual(30 - 2 * pageSize, #third, "the last page has no More")
+end)

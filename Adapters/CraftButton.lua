@@ -33,12 +33,25 @@ function Button:Enabled()
     return CraftPlan.Enabled(CraftPlan.CallAvailable(self:Api()), self.clientId)
 end
 
-function Button:Context(itemID)
-    local status, recipe = self.state:RecipeStatus(itemID)
-    if status ~= "known" or recipe == nil then
+-- recipeID (optional): the recipe to craft (a saved Craft into choice);
+-- without it, the one RecipeStatus picks for the item.
+function Button:Context(itemID, recipeID)
+    local record = self.state:Character()
+    local recipe
+    if recipeID ~= nil then
+        local cache = record ~= nil and record.recipes or nil
+        local key = CraftPlan.ProfessionOf(cache, itemID, recipeID)
+        recipe = key ~= nil and cache[key].recipes[itemID] or nil
+    else
+        local status
+        status, recipe = self.state:RecipeStatus(itemID)
+        if status ~= "known" then
+            recipe = nil
+        end
+    end
+    if recipe == nil then
         return nil
     end
-    local record = self.state:Character()
     local context = {
         enabled = self:Enabled(),
         windowOpen = self.scanner:IsOpen(),
@@ -62,12 +75,13 @@ end
 
 -- The button for a row: { count, wanted, capped, text, recipeID } or nil.
 -- wanted: the crafts the row still needs. reserved (optional): itemID ->
--- bag items the craft must leave (CraftPlan.ReservedCap).
-function Button:Offer(itemID, wanted, reserved)
+-- bag items the craft must leave (CraftPlan.ReservedCap). recipeID
+-- (optional): as Context.
+function Button:Offer(itemID, wanted, reserved, recipeID)
     if not self:Enabled() then
         return nil
     end
-    local context = self:Context(itemID)
+    local context = self:Context(itemID, recipeID)
     if context == nil then
         return nil
     end
@@ -111,9 +125,9 @@ end
 
 -- Crafts the batch for the row's item. Call it from the click handler only.
 -- limit (optional): the most to craft (the count the button showed).
--- Returns true, or false and why it didn't.
-function Button:Craft(itemID, wanted, limit)
-    local context = self:Context(itemID)
+-- recipeID (optional): as Context. Returns true, or false and why it didn't.
+function Button:Craft(itemID, wanted, limit, recipeID)
+    local context = self:Context(itemID, recipeID)
     if context == nil then
         return false, "unknown recipe"
     end
@@ -122,7 +136,7 @@ function Button:Craft(itemID, wanted, limit)
     if reason ~= nil then
         return false, reason
     end
-    local offer = self:Offer(itemID, wanted)
+    local offer = self:Offer(itemID, wanted, nil, recipeID)
     if offer == nil then
         return false, "nothing to craft"
     end

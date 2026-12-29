@@ -113,7 +113,8 @@ end
 --                    Without it, only the Leave behind surplus does.
 --   nameOf(itemID)
 --   earmarked(itemID) whether the item's surplus is set aside for a craft:
---                    none of it is stashed
+--                    none of it is stashed (a tracked item only when it
+--                    has a Leave behind surplus)
 -- Stored items on no carry list have no maximum: their bag stock tops up
 -- the bank, and anything above that is Leave behind with the item's
 -- disposition. Mutates and returns the summary.
@@ -148,7 +149,11 @@ function StorageList.Split(summary, storage, bankCount, options)
             spare = row ~= nil and row.extra or 0
         end
         local held = math.min(spare, StorageList.Wanted(storage[itemID], bankCount(itemID)))
-        if options ~= nil and options.earmarked ~= nil and options.earmarked(itemID) then
+        -- Only a real Leave behind surplus is set aside for a craft: under
+        -- a Limit (or with extras allowed) the stock still tops up the bank.
+        if options ~= nil and options.earmarked ~= nil and row ~= nil and row.extra > 0
+            and options.earmarked(itemID)
+        then
             held = 0
         end
         if held > 0 then

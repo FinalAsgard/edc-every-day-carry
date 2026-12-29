@@ -484,3 +484,11 @@ test.test("tradeskill dumps each sampled recipe's requirements, and reports a mi
     test.assertContains(lines, "Requirements: {name=Flint and Tinder, type=tool} {name=Anvil}")
     test.assertContains(lines, "Requirements: call failed")
 end)
+
+test.test("tradeskill requirement fields with numeric keys show their values", function()
+    local environment = tradeSkillEnvironment()
+    environment.C_TradeSkillUI.GetRecipeRequirements = function()
+        return { { [1] = "Hammer", [2] = "tool" } }
+    end
+    test.assertContains(joined(Probes.TradeSkill(environment)), "Requirements: {1=Hammer, 2=tool}")
+end)
