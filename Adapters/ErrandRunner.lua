@@ -349,6 +349,7 @@ function Runner:Check()
     if locked then
         self.waits = self.waits + 1
         if self.waits >= ErrandRunner.MAX_WAITS then
+            self.state.done = self.state.done + (move.count - (self.remaining or move.count))
             self:Finish("stopped", "server")
             return
         end
@@ -370,6 +371,7 @@ function Runner:Check()
             end
             self.api:ClearCursor()
         end
+        self.state.done = self.state.done + (move.count - (self.remaining or move.count))
         self:Finish("full")
         return
     end
@@ -387,6 +389,11 @@ function Runner:Check()
         if reason == nil and (itemID ~= move.itemID or left <= self.remaining
             or (move.floor ~= nil and self.api:CountItem(move.itemID) - self.remaining < move.floor))
         then
+            reason = "bags changed"
+        end
+        -- Incoming: the bags may hold the ceiling plus what this move sent.
+        if reason == nil and move.ceiling ~= nil
+            and self.api:CountItem(move.itemID) > move.ceiling + (move.count - self.remaining) then
             reason = "bags changed"
         end
         if reason ~= nil then

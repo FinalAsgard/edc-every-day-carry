@@ -273,12 +273,17 @@ end
 
 -- The storage shortfalls: stored items where keep exceeds the bank as last
 -- seen, less what this character's own Kit draws from it (Draws), plus the
--- bag stock on its way there (summary.storing). Only for a bank that has
+-- bag stock on its way there (summary.storing, and stash: itemID -> count a
+-- Craft row will stash). Only for a bank that has
 -- been seen. Returns { { itemID, name, keep, bank (after the Kit's draw),
 -- spare, need } } by name. gross: the Kit's draw leaves its mail out
 -- (Draws).
-function StorageList.Needs(summary, storage, bankCount, nameOf, gross)
+function StorageList.Needs(summary, storage, bankCount, nameOf, gross, stash)
     local spare = {}
+    local itemID, extra
+    for itemID, extra in pairs(stash or {}) do
+        spare[itemID] = extra
+    end
     local index
     for index = 1, #(summary.storing or {}) do
         spare[summary.storing[index].itemID] = (spare[summary.storing[index].itemID] or 0)
@@ -286,7 +291,7 @@ function StorageList.Needs(summary, storage, bankCount, nameOf, gross)
     end
     local draws = StorageList.Draws(summary, bankCount, gross)
     local needs = {}
-    local itemID, keep
+    local keep
     for itemID, keep in pairs(storage) do
         local bank = bankCount(itemID)
         if bank ~= nil then

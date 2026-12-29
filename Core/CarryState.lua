@@ -1256,9 +1256,24 @@ function State:StorageNeeds(gross, own)
         return {}
     end
     local summary = self:Summary(own)
+    -- Stock a Craft row will stash (Jobs) tops up the bank like summary.storing.
+    local stash = {}
+    local at
+    for at = 1, #summary.leaveBehind do
+        local row = summary.leaveBehind[at]
+        local routes = self:Routes(row.itemID)
+        local offer = (not routes.undecided and routes.action == "craft") and self:CraftOffer(row.itemID, row.extra) or nil
+        if offer ~= nil then
+            local plan = addon.RecipeBook.Borrow(row.extra, offer.perCraft, self:Storage()[row.itemID],
+                self:BankCount(row.itemID))
+            if plan.covered and plan.stash > 0 then
+                stash[row.itemID] = (stash[row.itemID] or 0) + plan.stash
+            end
+        end
+    end
     local needs = addon.StorageList.Needs(summary, self:Storage(), function(itemID)
         return self:BankCount(itemID)
-    end, self.nameOf, gross)
+    end, self.nameOf, gross, stash)
     -- What is in the mail covers the Kit's shortfall first; the rest is on
     -- its way to the bank.
     local kit = {}
