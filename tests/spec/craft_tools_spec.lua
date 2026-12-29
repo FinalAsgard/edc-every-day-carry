@@ -155,3 +155,20 @@ test.test("CraftTools.Hold changes nothing for a tool already needed", function(
     test.assertEqual(2, held[FLINT].min)
     test.assertEqual(3, held[FLINT].max)
 end)
+
+test.test("a tool scanned without an item ID is found by name, else flagged missing", function()
+    local world = newWorld({ universal = { limit(FLINT, 0) } })
+    world.record.recipes["185"].recipes[KIT].tools = { { name = "Flint and Tinder" } }
+    world.state:SetCounts({ [TWINE] = 4 })
+    bank(world, {})
+    local summary = world.state:Summary()
+    test.assertEqual("Needs Flint and Tinder", addon.CraftTools.MissingText(summary.craftNotes[KIT]),
+        "a tool never seen is still a missing tool, not silence")
+    world.state:SetCounts({ [TWINE] = 4, [FLINT] = 1 })
+    summary = world.state:Summary()
+    test.assertEqual(nil, addon.CraftTools.MissingText(summary.craftNotes[KIT]))
+    local index
+    for index = 1, #summary.leaveBehind do
+        test.assertEqual(true, summary.leaveBehind[index].itemID ~= FLINT, "held once found by name")
+    end
+end)

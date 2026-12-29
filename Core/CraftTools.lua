@@ -23,9 +23,10 @@ addon.CraftTools = CraftTools
 --   holds { [toolItemID] = { from = { { craftedItemID, crafts, perCraft,
 --           tool = true } ... } } }
 --   notes { [craftedItemID] = { missing = { tool names }, places = { names } } }
--- A tool with no item ID can't be looked for, so it is neither held nor
--- reported.
-function CraftTools.Plan(crafts, have)
+-- findByName(name) (optional) -> the item ID of a tool scanned without one,
+-- looked up among what the character has. A tool whose ID is still unknown
+-- is not in the bags or bank, so it is reported missing.
+function CraftTools.Plan(crafts, have, findByName)
     local holds, notes, seen = {}, {}, {}
     local index
     for index = 1, #(crafts or {}) do
@@ -38,14 +39,16 @@ function CraftTools.Plan(crafts, have)
             local toolIndex
             for toolIndex = 1, #tools do
                 local tool = tools[toolIndex]
-                if tool.itemID ~= nil then
-                    if (have(tool.itemID) or 0) > 0 then
-                        local hold = holds[tool.itemID] or { from = {} }
-                        holds[tool.itemID] = hold
-                        table.insert(hold.from, { craftedItemID = craft.itemID, crafts = 1, perCraft = 1, tool = true })
-                    else
-                        table.insert(note.missing, tool.name)
-                    end
+                local toolID = tool.itemID
+                if toolID == nil and findByName ~= nil then
+                    toolID = findByName(tool.name)
+                end
+                if toolID ~= nil and (have(toolID) or 0) > 0 then
+                    local hold = holds[toolID] or { from = {} }
+                    holds[toolID] = hold
+                    table.insert(hold.from, { craftedItemID = craft.itemID, crafts = 1, perCraft = 1, tool = true })
+                else
+                    table.insert(note.missing, tool.name)
                 end
             end
             for toolIndex = 1, #places do

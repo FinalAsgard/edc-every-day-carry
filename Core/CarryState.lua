@@ -246,6 +246,27 @@ function State:OwnStock(itemID)
     return (self.counts[itemID] or 0) + (bank or 0)
 end
 
+-- The ID of an item in this character's bags or last-seen bank whose name
+-- is `name`, or nil (a craft tool scanned without an item ID).
+function State:OwnItemNamed(name)
+    if self.nameOf == nil or type(name) ~= "string" then
+        return nil
+    end
+    local record = self:Character()
+    local bank = record ~= nil and type(record.bank) == "table" and record.bank.counts or nil
+    local found
+    local _, counts
+    for _, counts in ipairs({ self.counts or {}, type(bank) == "table" and bank or {} }) do
+        local itemID, count
+        for itemID, count in pairs(counts) do
+            if (count or 0) > 0 and self.nameOf(itemID) == name and (found == nil or itemID < found) then
+                found = itemID
+            end
+        end
+    end
+    return found
+end
+
 -- Whether this character crafts itemID for the alts: its own source is Craft
 -- (self), or it has none (Craft (self) is assumed for Supply and its
 -- reagents only; nothing is written). A source the crafter set wins.
@@ -444,6 +465,8 @@ function State:Summary(own)
     local ok, result = pcall(function()
         return addon.CraftTools.Plan(self:PlannedCrafts(summary, crafts), function(itemID)
             return self:OwnStock(itemID)
+        end, function(name)
+            return self:OwnItemNamed(name)
         end)
     end)
     self.planningTools = nil
