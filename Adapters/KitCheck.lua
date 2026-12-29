@@ -993,7 +993,8 @@ function View:CraftSpec()
         local row = self.summary.leaveBehind[index]
         local routes = self.state:Routes(row.itemID)
         if routes.action == "craft" and not routes.undecided and self.state.CraftOffer ~= nil then
-            local craft = self.state:CraftOffer(row.itemID, row.extra)
+            local planned = self.state:CraftPlan(row.itemID, row.extra)
+            local craft = planned ~= nil and planned.plan.covered and planned.offer or nil
             if craft ~= nil and craft.count > 0 then
                 if leaveReserved == nil then
                     leaveReserved = {}
@@ -1434,7 +1435,10 @@ KitCheck.INFO_ICON = "Interface\\FriendsFrame\\InformationIcon"
 
 -- The warning icon's tooltip on an unscanned Craft (self) row: what to do,
 -- then the professions not read yet. Empty when there's no warning.
-function View.WarningLines(item, routes)
+function View.WarningLines(item, routes, uncovered)
+    if uncovered and (item.extra or 0) > 0 then
+        return { addon.RowRoutes.CRAFT_UNCOVERED }
+    end
     if routes ~= nil and routes.undecided and (item.extra or 0) > 0 then
         return { addon.RowRoutes.UNDECIDED_TIP }
     end
@@ -1482,11 +1486,17 @@ function View.TooltipLines(item, nameOf)
     return lines
 end
 
+KitCheck.WarningLines = View.WarningLines
+
 -- A Leave behind row's action label: "Craft N x <output>" when the Craft
 -- disposition has a known recipe, else ActionLabel.
 function View:LeaveLabel(item, routes)
     if routes.action == "craft" and routes.actionRecipe ~= nil and not routes.undecided then
-        local offer = self.state:CraftOffer(item.itemID, item.extra)
+        local planned = self.state:CraftPlan(item.itemID, item.extra)
+        if planned ~= nil and not planned.plan.covered and (item.extra or 0) > 0 then
+            return addon.RowRoutes.CRAFT_UNCOVERED
+        end
+        local offer = planned ~= nil and planned.offer or nil
         if offer ~= nil and offer.count > 0 then
             local name = self.state.nameOf ~= nil and self.state.nameOf(offer.itemID) or nil
             return addon.RowRoutes.CraftLabel(offer.count, name or ("item " .. tostring(offer.itemID)))
@@ -1698,7 +1708,7 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.routeForgotten = forgotten
             row.sourceAge = nil
             row.tooltipLines = View.TooltipLines(item, self.state.nameOf)
-            local offset = View.PlaceIcon(row, row.warning, covered and {} or View.WarningLines(item, section == "leave" and self.state:Routes(item.itemID) or nil), name, 0)
+            local offset = View.PlaceIcon(row, row.warning, covered and {} or View.WarningLines(item, section == "leave" and self.state:Routes(item.itemID) or nil, section == "leave" and route == addon.RowRoutes.CRAFT_UNCOVERED), name, 0)
             View.PlaceIcon(row, row.info, self:InfoLines(row.section, item, covered), name, offset)
             if not covered and section == "need" then
                 local routes = self.state:Routes(item.itemID)
@@ -1709,7 +1719,8 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.count:ClearAllPoints()
             if route ~= nil then
                 row.route:SetText(route)
-                row.route:SetTextColor(Theme.Color(row.routeForgotten and "faint" or "label"))
+                row.route:SetTextColor(Theme.Color(route == addon.RowRoutes.CRAFT_UNCOVERED and "over"
+                    or (row.routeForgotten and "faint" or "label")))
                 row.route:Show()
                 row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
             else

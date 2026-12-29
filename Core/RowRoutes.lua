@@ -28,6 +28,8 @@ local RowRoutes = {
     DISPOSITION_MENU = "Set Disposition",
     DEFAULT_ACTION = "bank",
     -- A stored item's surplus the bank can't take, with no disposition set.
+    -- A Craft the bank can't round up for: nothing is crafted.
+    CRAFT_UNCOVERED = "Storage is covered, not enough to craft",
     UNDECIDED_LABEL = "No disposition",
     UNDECIDED_TIP = "The bank already has its storage amount. Choose what happens to the rest.",
 }

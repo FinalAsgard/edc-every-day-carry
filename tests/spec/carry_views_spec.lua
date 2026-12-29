@@ -1111,3 +1111,11 @@ test.test("bank first split: the banked part shows under Bank, the remainder und
     test.assertEqual(1, #elixir, "nothing banked: the source alone")
     test.assertEqual("Vendor", elixir[1].group)
 end)
+
+test.test("an uncovered Craft's Leave behind row warns: Storage is covered, not enough to craft", function()
+    local lines = addon.KitCheck.WarningLines({ extra = 5 }, { action = "craft" }, true)
+    test.assertEqual(addon.RowRoutes.CRAFT_UNCOVERED, lines[1])
+    test.assertEqual("Storage is covered, not enough to craft", lines[1])
+    test.assertEqual(0, #addon.KitCheck.WarningLines({ extra = 0 }, { action = "craft" }, true))
+    test.assertEqual(0, #addon.KitCheck.WarningLines({ extra = 5 }, { action = "craft" }, false))
+end)

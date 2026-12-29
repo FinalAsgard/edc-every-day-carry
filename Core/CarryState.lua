@@ -225,6 +225,19 @@ function State:CraftOffer(itemID, extra)
     return nil
 end
 
+-- CraftOffer plus whether the bank can cover the round-up borrow
+-- (RecipeBook.Borrow): { offer, plan }, plan.covered false means nothing is
+-- crafted and the surplus stays in the bags with an alert. Nil without an
+-- offer.
+function State:CraftPlan(itemID, extra)
+    local offer = self:CraftOffer(itemID, extra)
+    if offer == nil then
+        return nil
+    end
+    local plan = addon.RecipeBook.Borrow(extra, offer.perCraft, self:Storage()[itemID], self:BankCount(itemID))
+    return { offer = offer, plan = plan }
+end
+
 -- This character's own count of itemID: bags plus its last-seen bank.
 function State:OwnStock(itemID)
     local record = self:Character()
