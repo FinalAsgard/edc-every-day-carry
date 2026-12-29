@@ -347,12 +347,24 @@ function State:Summary(own)
     local function bagStock(itemID)
         return math.max(0, (self.counts[itemID] or 0) - ((self.worn or {})[itemID] or 0))
     end
+    -- An explicit Bank on a stored item banks everything: its keep amount is
+    -- a minimum, so the bank holding more is not overage.
+    local bankMinimum = {}
+    local storedID
+    for storedID in pairs(self:Storage()) do
+        local routes = self:Routes(storedID)
+        if routes.actionSet and routes.action == "bank" and not routes.actionForgotten then
+            bankMinimum[storedID] = true
+        end
+    end
     local overage, draws = addon.StorageList.Overage(summary, self:Storage(), bankCount, self.nameOf,
         function(itemID)
             if applied[itemID] == nil then
                 return nil
             end
             return self.counts[itemID] or 0, applied[itemID].max
+        end, function(itemID)
+            return bankMinimum[itemID] == true
         end)
     -- A Bank disposition leaves the overage where it is (its stacks still
     -- show red): only a disposition that sends it elsewhere takes it out.
@@ -365,7 +377,7 @@ function State:Summary(own)
         end
     end
     overage = sent
-    summary.overage, summary.bankDraws = overage, draws
+    summary.overage, summary.bankDraws, summary.bankMinimum = overage, draws, bankMinimum
     summary = addon.StorageList.Split(summary, self:Storage(), bankCount, {
         tracked = function(itemID)
             return applied[itemID] ~= nil

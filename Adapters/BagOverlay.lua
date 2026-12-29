@@ -392,7 +392,7 @@ function View:StorageOutlines(bankFrames)
                 end
             end
         end
-        return OutlineAllocation.AllocateBank(storage, self.state:Summary().bankDraws, slots)
+        return OutlineAllocation.AllocateBank(storage, self.state:Summary().bankDraws, slots, self.state:Summary().bankMinimum)
     end
     local index
     for index = 1, #bankFrames do
@@ -411,7 +411,7 @@ function View:StorageOutlines(bankFrames)
             end
         end
     end
-    return OutlineAllocation.AllocateBank(storage, self.state:Summary().bankDraws, slots)
+    return OutlineAllocation.AllocateBank(storage, self.state:Summary().bankDraws, slots, self.state:Summary().bankMinimum)
 end
 
 -- Draws every shown bag frame's outlines.

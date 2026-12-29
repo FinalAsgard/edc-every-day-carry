@@ -141,6 +141,28 @@ test.test("bank stacks: gold while the bank holds fewer than keep, red on the ov
     test.assertEqual(nil, OutlineAllocation.AllocateBank({}, {}, slots(5))["-1:1"], "untracked stacks get nothing")
 end)
 
+test.test("an explicit Bank makes the keep amount a minimum: no red stacks, no overage", function()
+    local slots = {
+        { bag = -1, slot = 1, itemID = 100, count = 20 },
+        { bag = -1, slot = 2, itemID = 100, count = 5 },
+    }
+    local OutlineAllocation = addon.OutlineAllocation
+    test.assertEqual("red", OutlineAllocation.AllocateBank({ [100] = 20 }, {}, slots)["-1:2"])
+    local floor = OutlineAllocation.AllocateBank({ [100] = 20 }, {}, slots, { [100] = true })
+    test.assertEqual(nil, floor["-1:1"])
+    test.assertEqual(nil, floor["-1:2"])
+    local low = OutlineAllocation.AllocateBank({ [100] = 30 }, {}, slots, { [100] = true })
+    test.assertEqual("gold", low["-1:1"], "still gold while under the minimum")
+    local function bankCount()
+        return 25
+    end
+    test.assertEqual(1, #addon.StorageList.Overage({ stillNeed = {} }, { [100] = 20 }, bankCount))
+    test.assertEqual(0, #addon.StorageList.Overage({ stillNeed = {} }, { [100] = 20 }, bankCount, nil, nil,
+        function()
+            return true
+        end))
+end)
+
 test.test("bank overage is what the bank holds over keep after what the Kit draws", function()
     local summary = { stillNeed = { { itemID = 100, need = 10, have = 4 } } }
     local bank = { [100] = 30, [200] = 12 }

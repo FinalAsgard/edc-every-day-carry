@@ -447,6 +447,21 @@ test.test("bank overage with a Bank disposition (default or explicit) stays in t
     test.assertTrue(takes())
 end)
 
+test.test("explicit Bank on a stored item is a minimum: bank stock over it is not overage and not red", function()
+    local database, aria = sharedWorld()
+    aria:AddStorage(9003)
+    aria:SetStorageKeep(9003, 10)
+    database.characters.aria.bank = { seenAt = 1, counts = { [9003] = 25 } }
+    test.assertEqual(nil, aria:Summary().bankMinimum[9003], "unset: the keep amount stays a maximum")
+    aria:SetAction(9003, "bank")
+    test.assertTrue(aria:Summary().bankMinimum[9003])
+    test.assertEqual(0, #aria:Summary().overage)
+    local jobs = aria:Jobs()
+    for _, job in ipairs(jobs.stillNeed) do
+        test.assertTrue(job.itemID ~= 9003, "no Take errand for it")
+    end
+end)
+
 test.test("Supply lists storage shortfalls under For my bank, sourced like any need, only once the bank is seen", function()
     local database, aria = sharedWorld()
     aria:AddStorage(9100)

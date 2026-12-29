@@ -226,13 +226,15 @@ function StorageList.Draws(summary, bankCount, gross)
     return draws
 end
 
-function StorageList.Overage(summary, storage, bankCount, nameOf, bagLimits)
+-- minimum (optional): function(itemID) -> true when the keep amount is only
+-- a floor (an explicit Bank disposition), so the bank has no overage there.
+function StorageList.Overage(summary, storage, bankCount, nameOf, bagLimits, minimum)
     local draws = StorageList.Draws(summary, bankCount)
     local overage = {}
     local itemID, keep
     for itemID, keep in pairs(storage) do
         local bank = bankCount(itemID)
-        if bank ~= nil then
+        if bank ~= nil and not (minimum ~= nil and minimum(itemID)) then
             local extra = bank - (draws[itemID] or 0) - keep
             local have, max
             if bagLimits ~= nil then
