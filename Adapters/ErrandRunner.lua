@@ -195,25 +195,46 @@ function Runner:Step()
         return
     end
     self.attaching = nil
+    self.remaining, self.sent = move.count, nil
     if move.split then
-        -- Selling part of a stack: split it into the bags first, then sell
-        -- the new stack.
-        local side = self.destination == "sell" and "bags" or self.destination
-        local bag, slot = self.api:EmptySlot(side)
-        if bag == nil then
-            self:Finish("full")
+        if not self:SendPiece(move) then
             return
-        end
-        self.api:Split(move.bag, move.slot, move.count)
-        self.api:Place(bag, slot)
-        if self.destination == "sell" then
-            self.pendingSell = { bag = bag, slot = slot, stage = "split" }
         end
     else
         self.api:Use(move.bag, move.slot)
     end
     self.before = count
     self:Wait()
+end
+
+-- Sends the rest of a split move (self.remaining) one piece: onto a
+-- partial stack of the same item with room (bank or bags side), else into
+-- an empty slot, as before. False when nothing could take it (finished
+-- "full"). Records what this piece moves in self.sent.
+function Runner:SendPiece(move)
+    local side = self.destination == "sell" and "bags" or self.destination
+    local count = self.remaining
+    local bag, slot, room
+    if self.destination ~= "sell" and self.api.PartialStack ~= nil then
+        bag, slot, room = self.api:PartialStack(side, move.itemID)
+    end
+    if bag ~= nil then
+        count = math.min(count, room)
+    else
+        bag, slot = self.api:EmptySlot(side)
+        if bag == nil then
+            self:Finish("full")
+            return false
+        end
+    end
+    self.sent = count
+    self.api:Split(move.bag, move.slot, count)
+    self.api:Place(bag, slot)
+    if self.destination == "sell" then
+        -- Selling part of a stack: the new stack is sold once it exists.
+        self.pendingSell = { bag = bag, slot = slot, stage = "split" }
+    end
+    return true
 end
 
 -- After a purchase: the bags hold more of the item, or they're full (or
@@ -339,7 +360,7 @@ function Runner:Check()
         self:CheckSell(move)
         return
     end
-    if left > self.before - move.count then
+    if left > self.before - (self.sent or move.count) then
         -- Nothing went: the other side has no room.
         if self.api:CursorHasItem() then
             if self:Closed() then
@@ -352,6 +373,15 @@ function Runner:Check()
     end
     if self.pendingSell ~= nil then
         self:CheckSell(move)
+        return
+    end
+    if self.sent ~= nil and self.sent < self.remaining then
+        -- Topped a partial stack up: the rest goes to the next one.
+        self.remaining = self.remaining - self.sent
+        self.before = left
+        if self:SendPiece(move) then
+            self:Wait()
+        end
         return
     end
     self:Advance(move)
@@ -437,6 +467,49 @@ function Api:Slots(side)
     return slots
 end
 
+local function itemInfo(environment, itemID)
+    local items = type(environment.C_Item) == "table" and environment.C_Item or nil
+    local getInfo = items ~= nil and items.GetItemInfo or environment.GetItemInfo
+    if type(getInfo) ~= "function" then
+        return nil
+    end
+    return { pcall(getInfo, itemID) }
+end
+
+-- The most of an item one stack holds (C_Item.GetItemMaxStackSize, else
+-- GetItemInfo's stack count), or nil when the client can't say.
+function Api:MaxStack(itemID)
+    local items = type(self.environment.C_Item) == "table" and self.environment.C_Item or nil
+    if items ~= nil and type(items.GetItemMaxStackSize) == "function" then
+        local ok, size = pcall(items.GetItemMaxStackSize, itemID)
+        if ok and type(size) == "number" and size > 0 then
+            return size
+        end
+    end
+    local results = itemInfo(self.environment, itemID)
+    if results ~= nil and results[1] and type(results[9]) == "number" and results[9] > 0 then
+        return results[9]
+    end
+    return nil
+end
+
+-- The first stack of itemID on one side with room: bag, slot, room. Nil
+-- with no such stack, or when the max stack size is unknown.
+function Api:PartialStack(side, itemID)
+    local max = self:MaxStack(itemID)
+    if max == nil then
+        return nil
+    end
+    local slots = self:Slots(side)
+    local index
+    for index = 1, #slots do
+        if slots[index].itemID == itemID and slots[index].count < max then
+            return slots[index].bag, slots[index].slot, max - slots[index].count
+        end
+    end
+    return nil
+end
+
 -- An empty slot on one side, or nil when it's full.
 function Api:EmptySlot(side)
     local bags = self.containers[side]()
@@ -498,15 +571,6 @@ end
 -- Buys `count` items of merchant slot `index` (whole bundles).
 function Api:Buy(index, count)
     run(self.environment.BuyMerchantItem, index, count)
-end
-
-local function itemInfo(environment, itemID)
-    local items = type(environment.C_Item) == "table" and environment.C_Item or nil
-    local getInfo = items ~= nil and items.GetItemInfo or environment.GetItemInfo
-    if type(getInfo) ~= "function" then
-        return nil
-    end
-    return { pcall(getInfo, itemID) }
 end
 
 -- The copper a vendor pays for one, or 0 (or nil when not known yet).

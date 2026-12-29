@@ -82,6 +82,18 @@ local function fakeApi(options)
         end)
         return slots
     end
+    function api:PartialStack(side, itemID)
+        if self.maxStack == nil then
+            return nil
+        end
+        local slots = self:Slots(side)
+        local index
+        for index = 1, #slots do
+            if slots[index].itemID == itemID and slots[index].count < self.maxStack then
+                return slots[index].bag, slots[index].slot, self.maxStack - slots[index].count
+            end
+        end
+    end
     function api:EmptySlot(side)
         local bag, size
         for bag, size in pairs(self.sizes[side]) do
@@ -129,7 +141,12 @@ local function fakeApi(options)
         table.insert(self.timers, function()
             local item = self.sides[fromSide][fromKey]
             item.count = item.count - held.count
-            self.sides[toSide][bag .. ":" .. slot] = { itemID = item.itemID, count = held.count }
+            local target = self.sides[toSide][bag .. ":" .. slot]
+            if target ~= nil and target.itemID == item.itemID then
+                target.count = target.count + held.count
+            else
+                self.sides[toSide][bag .. ":" .. slot] = { itemID = item.itemID, count = held.count }
+            end
         end)
     end
     function api:MerchantAvailable()
@@ -1258,4 +1275,66 @@ test.test("the bank's overage take leaves what the Supply withdrawal takes, so t
     world.errands:Start("take")
     world.api:RunTimers()
     test.assertEqual(15, world.api:CountItem(9), "15 over keep: 5 for the alt and 10 to sell, not 20")
+end)
+
+test.test("a split move tops up a partial stack with room before using an empty slot", function()
+    local api = fakeApi()
+    api.maxStack = 20
+    api.sides.bags["0:1"] = { itemID = 1, count = 17 }
+    api.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local runner = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 3, split = true } }, 3)
+    api:RunTimers()
+    test.assertEqual("done", runner:State().status)
+    test.assertEqual(20, api.sides.bags["0:1"].count, "the 17 is topped up to 20")
+    test.assertEqual(37, api.sides.bank["-1:1"].count)
+    test.assertEqual("split -1:1×3,place 0:1", table.concat(api.calls, ","))
+end)
+
+test.test("room smaller than the move: fill it, then the rest to the next partial stack or an empty slot", function()
+    local api = fakeApi()
+    api.maxStack = 20
+    api.sides.bags["0:1"] = { itemID = 1, count = 18 }
+    api.sides.bags["0:2"] = { itemID = 1, count = 15 }
+    api.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local runner = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 9, split = true } }, 9)
+    api:RunTimers()
+    api:RunTimers()
+    api:RunTimers()
+    test.assertEqual("done", runner:State().status)
+    test.assertEqual(9, runner:State().done)
+    test.assertEqual(20, api.sides.bags["0:1"].count, "filled with exactly the room (2)")
+    test.assertEqual(20, api.sides.bags["0:2"].count, "next partial stack gets 5")
+    test.assertEqual(2, api.sides.bags["0:3"].count, "the last 2 go to an empty slot")
+    test.assertEqual(31, api.sides.bank["-1:1"].count)
+end)
+
+test.test("no partial stack, or an unknown max stack size, uses an empty slot as before; a full side is full", function()
+    local api = fakeApi()
+    api.maxStack = 20
+    api.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local runner = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 3, split = true } }, 3)
+    api:RunTimers()
+    test.assertEqual("done", runner:State().status)
+    test.assertEqual(3, api.sides.bags["0:1"].count)
+
+    local unknown = fakeApi()
+    unknown.sides.bags["0:1"] = { itemID = 1, count = 17 }
+    unknown.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local second = newRunner(unknown, "bank")
+    second:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 3, split = true } }, 3)
+    unknown:RunTimers()
+    test.assertEqual(17, unknown.sides.bags["0:1"].count, "max unknown: today's empty slot")
+    test.assertEqual(3, unknown.sides.bags["0:2"].count)
+
+    local full = fakeApi()
+    full.maxStack = 20
+    full.sizes.bags = { [0] = 1 }
+    full.sides.bags["0:1"] = { itemID = 9, count = 1 }
+    full.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local third = newRunner(full, "bank")
+    third:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 3, split = true } }, 3)
+    test.assertEqual("full", third:State().status)
 end)
