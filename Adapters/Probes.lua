@@ -622,8 +622,46 @@ end
 -- The trade-skill reader: which C_TradeSkillUI calls exist, the events, the
 -- character's professions, and (with a profession window open) a few recipes.
 local TRADESKILL_CALLS = { "GetAllRecipeIDs", "GetRecipeInfo", "GetRecipeSchematic", "GetBaseProfessionInfo",
-    "GetChildProfessionInfo", "IsTradeSkillLinked", "IsTradeSkillGuild" }
+    "GetChildProfessionInfo", "IsTradeSkillLinked", "IsTradeSkillGuild", "GetRecipeRequirements" }
 local RECIPE_DUMP_LIMIT = 3
+
+-- What GetRecipeRequirements returns for a recipe, field by field, so the
+-- shape (and whether entries are typed) can be confirmed on each client.
+local function requirementLine(api, id)
+    if type(api.GetRecipeRequirements) ~= "function" then
+        return "  Requirements: GetRecipeRequirements missing"
+    end
+    local ok, raw = pcall(api.GetRecipeRequirements, id)
+    if not ok then
+        return "  Requirements: call failed"
+    end
+    if type(raw) ~= "table" then
+        return "  Requirements: returned " .. text(raw)
+    end
+    if #raw == 0 then
+        return "  Requirements: none"
+    end
+    local parts = {}
+    local index
+    for index = 1, #raw do
+        local entry = raw[index]
+        if type(entry) == "table" then
+            local fields, keys = {}, {}
+            local key
+            for key in pairs(entry) do
+                table.insert(keys, tostring(key))
+            end
+            table.sort(keys)
+            for _, key in ipairs(keys) do
+                table.insert(fields, key .. "=" .. text(entry[key]))
+            end
+            table.insert(parts, "{" .. table.concat(fields, ", ") .. "}")
+        else
+            table.insert(parts, text(entry))
+        end
+    end
+    return "  Requirements: " .. table.concat(parts, " ")
+end
 
 local function recipeLines(api, ids)
     local lines = {}
@@ -637,6 +675,7 @@ local function recipeLines(api, ids)
         table.insert(lines, "Recipe " .. index .. ": " .. text(info.name) .. " (id " .. text(id) .. ", learned "
             .. text(info.learned) .. ", output item " .. text(schematic.outputItemID) .. ", quantityMin "
             .. text(schematic.quantityMin) .. ", quantityMax " .. text(schematic.quantityMax) .. ")")
+        table.insert(lines, requirementLine(api, id))
         local slots = type(schematic.reagentSlotSchematics) == "table" and schematic.reagentSlotSchematics or {}
         local slotIndex
         for slotIndex = 1, #slots do

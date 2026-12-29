@@ -11,6 +11,12 @@ local _, addon = ...
 --   * The yield is the schematic's quantityMin.
 --   * Only basic reagent slots (type 1) are kept; every item ID in a slot goes
 --     into the reagent's itemIDs (more than one only on Retail's quality ranks).
+--   * Requirements (tools carried, places such as Anvil or Forge) come from
+--     C_TradeSkillUI.GetRecipeRequirements, whose shape on Forever is not
+--     confirmed yet (/edc probe tradeskill dumps it). An entry typed as a
+--     tool/totem or as a focus/area is taken as typed; an untyped one is a
+--     tool when its name matches an item seen in the bags or bank, else a
+--     place. A missing or failing call just means no requirements.
 -- A recipe list opened from a link, or a guild's, is ignored. When a call is
 -- missing, recipes are unavailable and nothing is ever raised.
 local RecipeBook = addon.RecipeBook
@@ -49,6 +55,7 @@ function RecipeScanner.Create(options)
         now = options.now or function()
             return 0
         end,
+        seenItems = options.seenItems,
         open = false,
         events = {},
     }, Scanner)
@@ -86,6 +93,82 @@ function Scanner:Professions()
         end
     end
     return professions
+end
+
+local TOOL_TYPES = { tool = true, tools = true, totem = true, totems = true, item = true }
+local PLACE_TYPES = { focus = true, spellfocus = true, area = true, place = true, location = true, zone = true,
+    spell = true }
+
+local function typeKey(value)
+    if type(value) ~= "string" then
+        return nil
+    end
+    return (string.lower(value):gsub("[%s_%-]", ""))
+end
+
+-- Item name -> itemID for the items this character has seen in the bags and
+-- bank (options.seenItems returns their IDs). Used only by the name-match
+-- fallback.
+function Scanner:SeenNames()
+    local names = {}
+    local ids = type(self.seenItems) == "function" and call(self.seenItems) or nil
+    if type(ids) ~= "table" then
+        return names
+    end
+    local environment = self.environment
+    local index
+    for index = 1, #ids do
+        local itemID = ids[index]
+        local name
+        if type(environment.C_Item) == "table" then
+            name = call(environment.C_Item.GetItemNameByID, itemID)
+        end
+        if type(name) ~= "string" then
+            name = call(environment.GetItemInfo, itemID)
+        end
+        if type(name) == "string" and name ~= "" and names[name] == nil then
+            names[name] = itemID
+        end
+    end
+    return names
+end
+
+-- The raw requirement entries of a recipe, or nil when the call is missing,
+-- raises or returns something unusable.
+function Scanner:RawRequirements(recipeID)
+    local api = self:Api()
+    if api == nil then
+        return nil
+    end
+    local raw = call(api.GetRecipeRequirements, recipeID)
+    return type(raw) == "table" and raw or nil
+end
+
+-- Splits raw requirements into tools ({ name, itemID } ...) and places
+-- (names). `names` is SeenNames(). Entries may be tables or bare strings.
+function Scanner:Classify(raw, names)
+    local tools, places = {}, {}
+    local index
+    for index = 1, #(raw or {}) do
+        local entry = raw[index]
+        if type(entry) == "string" then
+            entry = { name = entry }
+        end
+        if type(entry) == "table" and type(entry.name) == "string" and entry.name ~= "" then
+            local kind = typeKey(entry.type or entry.requirementType or entry.kind)
+            local itemID = type(entry.itemID) == "number" and entry.itemID or names[entry.name]
+            if kind ~= nil and TOOL_TYPES[kind] then
+                table.insert(tools, { name = entry.name, itemID = itemID })
+            elseif kind ~= nil and PLACE_TYPES[kind] then
+                table.insert(places, entry.name)
+            elseif itemID ~= nil then
+                table.insert(tools, { name = entry.name, itemID = itemID })
+            else
+                table.insert(places, entry.name)
+            end
+        end
+    end
+    return tools, places
 end
 
 local function openProfession(api)
@@ -133,6 +216,7 @@ function Scanner:Read()
         return nil, "no recipes"
     end
     local recipes = {}
+    local names = self:SeenNames()
     local index
     for index = 1, #ids do
         local info = call(api.GetRecipeInfo, ids[index])
@@ -163,8 +247,9 @@ function Scanner:Read()
                         end
                     end
                 end
+                local tools, places = self:Classify(self:RawRequirements(ids[index]), names)
                 table.insert(recipes, { itemID = schematic.outputItemID, recipeID = ids[index],
-                    minYield = schematic.quantityMin, reagents = reagents })
+                    minYield = schematic.quantityMin, reagents = reagents, tools = tools, places = places })
             end
         end
     end

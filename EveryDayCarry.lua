@@ -239,6 +239,21 @@ local function startInterface(database, characterKey, character)
         environment = environment,
         recipes = character.recipes,
         now = epoch,
+        -- Item IDs seen in this character's bags and bank (name-match for tools).
+        seenItems = function()
+            local ids, seen = {}, {}
+            local source
+            for _, source in ipairs({ character.bags, character.bank }) do
+                local itemID
+                for itemID in pairs(type(source) == "table" and type(source.counts) == "table" and source.counts or {}) do
+                    if not seen[itemID] then
+                        seen[itemID] = true
+                        table.insert(ids, itemID)
+                    end
+                end
+            end
+            return ids
+        end,
         onChange = function()
             carry:Changed()
         end,

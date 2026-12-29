@@ -5,7 +5,10 @@ local _, addon = ...
 --   profession key -> { name, scannedAt, stale, recipes = {
 --       [craftedItemID] = { recipeID, minYield, reagents = { { itemIDs = { ... }, count } } } } }
 -- `itemIDs` holds more than one ID only where a reagent slot accepts several
--- quality ranks. Pure: no game calls.
+-- quality ranks. A recipe may also carry its requirements: `tools` ({ { name,
+-- itemID or nil } ... }, items carried) and `places` ({ name ... }, a spell
+-- focus or area, never carried). Recipes saved before requirements existed
+-- have neither and read as none until the next scan. Pure: no game calls.
 --
 -- A scan, in the one normalized form every reader produces:
 --   { key = "165", name = "Leatherworking", recipes = { { itemID, recipeID, minYield, reagents } } }
@@ -14,6 +17,31 @@ addon.RecipeBook = RecipeBook
 
 local function isWhole(value)
     return type(value) == "number" and value >= 1 and value == math.floor(value)
+end
+
+-- The well-formed tools and places of a recipe entry (each a list, or nil
+-- when empty): tools need a name; itemID is kept only when it is whole.
+function RecipeBook.CleanRequirements(tools, places)
+    local keptTools, keptPlaces = {}, {}
+    local index
+    for index = 1, #(type(tools) == "table" and tools or {}) do
+        local tool = tools[index]
+        if type(tool) == "table" and type(tool.name) == "string" and tool.name ~= "" then
+            table.insert(keptTools, { name = tool.name, itemID = isWhole(tool.itemID) and tool.itemID or nil })
+        end
+    end
+    for index = 1, #(type(places) == "table" and places or {}) do
+        if type(places[index]) == "string" and places[index] ~= "" then
+            table.insert(keptPlaces, places[index])
+        end
+    end
+    return #keptTools > 0 and keptTools or nil, #keptPlaces > 0 and keptPlaces or nil
+end
+
+-- The tools and places of a recipe from Lookup, each an empty list when none.
+function RecipeBook.Requirements(recipe)
+    recipe = type(recipe) == "table" and recipe or {}
+    return recipe.tools or {}, recipe.places or {}
 end
 
 local function wellFormedReagents(reagents)
@@ -57,7 +85,10 @@ local function wellFormedRecipe(recipe)
     if reagents == nil then
         return nil
     end
-    return { recipeID = recipe.recipeID, minYield = recipe.minYield, reagents = reagents }
+    local kept = { recipeID = recipe.recipeID, minYield = recipe.minYield, reagents = reagents }
+    local tools, places = RecipeBook.CleanRequirements(recipe.tools, recipe.places)
+    kept.tools, kept.places = tools, places
+    return kept
 end
 
 -- Whether `candidate` beats `current` when two recipes make one item: the

@@ -185,3 +185,24 @@ test.test("Borrow is not covered when the bank can't lend it", function()
     test.assertEqual(false, RecipeBook.Borrow(12, 5, 2, 50).covered)
     test.assertEqual(0, RecipeBook.Borrow(0, 5, 40, 40).count)
 end)
+
+test.test("recipe requirements are kept, cleaned, exposed, and old entries without them still load", function()
+    local cache = {}
+    RecipeBook.Record(cache, { key = "185", name = "Cooking", recipes = { { itemID = 500, recipeID = 11, minYield = 1,
+        reagents = { { itemIDs = { 700 }, count = 1 } },
+        tools = { { name = "Flint and Tinder", itemID = 800 }, { name = "" }, { itemID = 5 } },
+        places = { "Anvil", 7 } } } }, 1)
+    local recipe = cache["185"].recipes[500]
+    test.assertEqual(1, #recipe.tools)
+    test.assertEqual(800, recipe.tools[1].itemID)
+    test.assertEqual("Anvil", recipe.places[1])
+    local tools, places = RecipeBook.Requirements(recipe)
+    test.assertEqual("Flint and Tinder", tools[1].name)
+    test.assertEqual(1, #places)
+    local repaired = RecipeBook.Repair(cache)
+    test.assertEqual("Anvil", repaired["185"].recipes[500].places[1], "survives repair")
+    local old = { recipeID = 12, minYield = 1, reagents = { { itemIDs = { 700 }, count = 1 } } }
+    local oldTools, oldPlaces = RecipeBook.Requirements(RecipeBook.Repair({ ["1"] = { recipes = { [501] = old } } })["1"].recipes[501])
+    test.assertEqual(0, #oldTools)
+    test.assertEqual(0, #oldPlaces)
+end)

@@ -199,3 +199,55 @@ test.test("the probe prints the cache lines", function()
     test.assertContains(lines[2], "Tailoring (not scanned), Cooking")
     test.assertContains(lines[3], "window: open, events TRADE_SKILL_SHOW x1")
 end)
+
+local function withRequirements(requirements, seen, names)
+    local scanner, state, cache, changes, environment = setup({
+        C_Item = { GetItemNameByID = function(id) return (names or {})[id] end },
+    })
+    scanner.seenItems = function() return seen or {} end
+    environment.C_TradeSkillUI.GetRecipeRequirements = function(id) return requirements[id] end
+    return scanner, state, cache, changes, environment
+end
+
+test.test("typed requirements are saved as tools and places", function()
+    local scanner, _, cache = withRequirements({ [11] = {
+        { name = "Flint and Tinder", type = "Tool", itemID = 800 },
+        { name = "Mining Pick", type = "totem" },
+        { name = "Cooking Fire", type = "spell focus" },
+        { name = "Stormwind", type = "area" },
+    } })
+    scanner:OnEvent("TRADE_SKILL_SHOW")
+    local recipe = cache["185"].recipes[500]
+    test.assertEqual(2, #recipe.tools)
+    test.assertEqual("Flint and Tinder", recipe.tools[1].name)
+    test.assertEqual(800, recipe.tools[1].itemID)
+    test.assertEqual("Mining Pick", recipe.tools[2].name)
+    test.assertEqual(nil, recipe.tools[2].itemID, "name only when it can't be resolved")
+    test.assertEqual("Cooking Fire", recipe.places[1])
+    test.assertEqual("Stormwind", recipe.places[2])
+end)
+
+test.test("untyped requirements: a name matching a seen item is a tool, anything else a place", function()
+    local scanner, _, cache = withRequirements({ [11] = {
+        { name = "Flint and Tinder" }, { name = "Anvil" }, "Forge",
+    } }, { 800, 801 }, { [800] = "Flint and Tinder", [801] = "Mining Pick" })
+    scanner:OnEvent("TRADE_SKILL_SHOW")
+    local recipe = cache["185"].recipes[500]
+    test.assertEqual(1, #recipe.tools)
+    test.assertEqual(800, recipe.tools[1].itemID)
+    test.assertEqual("Anvil", recipe.places[1])
+    test.assertEqual("Forge", recipe.places[2])
+end)
+
+test.test("a missing, failing or unusable requirements call leaves a recipe with none", function()
+    local scanner, _, cache, _, environment = setup()
+    scanner:OnEvent("TRADE_SKILL_SHOW")
+    test.assertEqual(nil, cache["185"].recipes[500].tools, "call missing")
+    environment.C_TradeSkillUI.GetRecipeRequirements = function() error("boom") end
+    scanner:OnEvent("TRADE_SKILL_SHOW")
+    test.assertTrue(cache["185"].recipes[500] ~= nil, "raising never drops the recipe")
+    test.assertEqual(nil, cache["185"].recipes[500].tools)
+    environment.C_TradeSkillUI.GetRecipeRequirements = function() return 5 end
+    scanner:OnEvent("TRADE_SKILL_SHOW")
+    test.assertEqual(nil, cache["185"].recipes[500].places)
+end)
