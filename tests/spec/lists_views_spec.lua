@@ -2761,6 +2761,51 @@ test.test("right-clicking a Leave behind row on a shared list changes this chara
     test.assertEqual("Mail to Brin Hollowmere", routeText(world, "Elixir of the Mongoose"))
 end)
 
+test.test("the Kit check row menu's Craft submenu has the search box and scroll list, not More (#172)", function()
+    local world = newWorld({ { itemID = 300, mode = "limit", count = 0 } })
+    local aria = world.database.characters.aria
+    local recipes = {}
+    local index
+    for index = 1, 30 do
+        table.insert(recipes, { itemID = 1000 + index, recipeID = index, minYield = 1,
+            reagents = { { itemIDs = { 300 }, count = 1 } } })
+    end
+    table.insert(recipes, { itemID = 100, recipeID = 99, minYield = 1,
+        reagents = { { itemIDs = { 300 }, count = 1 } } })
+    addon.RecipeBook.Record(aria.recipes, { key = "185", name = "Cooking", recipes = recipes }, 1)
+    world.state:SetCounts({ [300] = 4 })
+    world.window:Show()
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    chooseRowMenu(world, "Set Disposition ›")
+    chooseRowMenu(world, "Craft ›")
+    test.assertEqual("No recipe✓", rowMenuLabels(world), "No recipe stays on top, with no More")
+    local search = world.kitCheck.rowMenu.search
+    test.assertTrue(search.frame:IsShown())
+    test.assertTrue(search.box:HasFocus())
+    local function listed()
+        local count = 0
+        local row
+        for _, row in ipairs(search.rows) do
+            if row:IsShown() then
+                count = count + 1
+            end
+        end
+        return count
+    end
+    test.assertEqual(31, listed())
+    search.box:SetText("morning")
+    search.box.scripts.OnTextChanged(search.box)
+    test.assertEqual(1, listed(), "case-insensitive substring")
+    click(search.rows[1])
+    test.assertEqual(99, addon.CharacterRoutes.ActionRecipe(aria, 300), "choosing a filtered recipe saves it")
+    test.assertFalse(world.kitCheck.rowCatcher:IsShown())
+    test.assertFalse(search.box:HasFocus(), "the box lets go of the keyboard")
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    test.assertFalse(world.kitCheck.rowMenu.search.frame:IsShown(), "other menus have no search box")
+end)
+
 test.test("Universal and character list rows get the submenus too", function()
     local world = newWorld({ carry(300, 1) })
     table.insert(world.database.universalList, carry(100, 2))

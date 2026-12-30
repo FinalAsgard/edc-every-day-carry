@@ -2318,31 +2318,37 @@ function View:BuildRowMenu()
     self.rowMenu, self.rowCatcher = menu, catcher
 end
 
+-- The row menu's rows and Craft search are the editors' (BaseEditor.FillMenu):
+-- this stands in for the editor view they expect, over the row menu's frame.
+function View:RowMenuHost()
+    if self.rowMenuHost == nil then
+        local owner = self
+        self.rowMenuHost = {
+            menu = self.rowMenu,
+            environment = self.environment,
+            CreateFrame = function(_, frameType, parent)
+                return owner:CreateFrame(frameType, parent)
+            end,
+            MenuItem = function(_, index)
+                return owner:RowMenuItem(index)
+            end,
+            -- A submenu opens in the same panel, where it is.
+            ShowMenu = function(_, actions)
+                owner:FillRowMenu(actions)
+            end,
+            CloseMenu = function()
+                owner:CloseRowMenu()
+            end,
+        }
+    end
+    return self.rowMenuHost
+end
+
 function View:RowMenuItem(index)
     local menu = self.rowMenu
     local item = menu.items[index]
     if item == nil then
-        item = self:MenuButton(menu)
-        item.box:Hide()
-        item.label:ClearAllPoints()
-        item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
-        item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "text")
-        item.check:SetSize(12, 12)
-        item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
-        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (index - 1) * KitCheck.MENU_ROW)
-        item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
-        item:SetScript("OnClick", function()
-            -- A submenu opens in the same panel, where it is.
-            if item.submenu ~= nil then
-                self:FillRowMenu(item.submenu())
-                return
-            end
-            local action = item.action
-            self:CloseRowMenu()
-            if action ~= nil then
-                action()
-            end
-        end)
+        item = addon.BaseEditor.NewMenuItem(self:RowMenuHost(), menu)
         menu.items[index] = item
     end
     return item
@@ -2351,28 +2357,13 @@ end
 function View:FillRowMenu(actions)
     local menu = self.rowMenu
     menu.ignore = nil
+    addon.BaseEditor.FillMenu(self:RowMenuHost(), actions)
     local index
     for index = 1, #actions do
-        local item = self:RowMenuItem(index)
-        item.label:SetText(actions[index][1])
-        item.action = actions[index][2]
-        item.submenu = actions[index].submenu
-        if actions[index][3] == true then
-            item.check:Show()
-        else
-            item.check:Hide()
-        end
         if actions[index].ignore then
-            menu.ignore = item
+            menu.ignore = menu.items[index]
         end
-        item:Show()
     end
-    for index = #actions + 1, #menu.items do
-        menu.items[index].action = nil
-        menu.items[index].submenu = nil
-        menu.items[index]:Hide()
-    end
-    menu:SetHeight(#actions * KitCheck.MENU_ROW + 8)
 end
 
 function View:OpenRowMenu(row)
@@ -2394,6 +2385,9 @@ function View:OpenRowMenu(row)
 end
 
 function View:CloseRowMenu()
+    if self.rowMenu ~= nil then
+        addon.BaseEditor.ReleaseMenuSearch(self:RowMenuHost())
+    end
     if self.rowCatcher ~= nil then
         self.rowCatcher:Hide()
     end
