@@ -261,14 +261,15 @@ function View:CommitKeep(row)
     local itemID = row.editing or row.itemID
     row.editing = nil
     -- Unsaved wheel steps first; nothing more to save if the box still shows them.
-    if Theme.FlushSave(row.keepBox) and itemID ~= nil
-        and tostring(self.state:Storage()[itemID]) == row.keepBox:GetText() then
+    local typed = row.keepBox:GetText()
+    if Theme.SettleSave(row.keepBox, itemID, typed) and itemID ~= nil
+        and tostring(self.state:Storage()[itemID]) == typed then
         return
     end
     if itemID == nil or self.state:Storage()[itemID] == nil then
         return
     end
-    local keep = self.state:SetStorageKeep(itemID, row.keepBox:GetText())
+    local keep = self.state:SetStorageKeep(itemID, typed)
     if keep == nil and itemID == row.itemID then
         row.keepBox:SetText(tostring(self.state:Storage()[itemID]))
     end

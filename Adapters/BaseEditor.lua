@@ -517,13 +517,14 @@ end
 -- Saves what's in a count box, or puts the saved count back.
 function View:CommitCount(row)
     -- Unsaved wheel steps first; nothing more to save if the box still shows them.
-    local flushed = Theme.FlushSave(row.countBox)
+    local typed = row.countBox:GetText()
+    local flushed = Theme.SettleSave(row.countBox, row.itemID, typed)
     -- A row removed while its box had focus has nothing to save.
     local index = row.itemID ~= nil and addon.ListEditing.Find(self:Entries(), row.itemID) or nil
-    if index == nil or (flushed and tostring(self:Entries()[index].count) == row.countBox:GetText()) then
+    if index == nil or (flushed and tostring(self:Entries()[index].count) == typed) then
         return
     end
-    local ok = self:Target():SetCount(row.itemID, row.countBox:GetText())
+    local ok = self:Target():SetCount(row.itemID, typed)
     if not ok then
         local index = addon.ListEditing.Find(self:Entries(), row.itemID)
         if index ~= nil then

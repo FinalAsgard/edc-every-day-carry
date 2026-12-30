@@ -557,6 +557,11 @@ function View:Build(parent)
     local page = self:CreateFrame("Frame", parent)
     page:SetAllPoints(parent)
     self.page = page
+    -- Hiding the page, or its window, lets go of an open row menu and its
+    -- search box's keyboard focus.
+    page:SetScript("OnHide", function()
+        self:CloseRowMenu()
+    end)
     self:BuildChips(page)
     self:BuildErrands(page)
     self:BuildSupplySwitch(page)
@@ -1895,6 +1900,10 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.source:SetText(View.SourceText(item, self.state.nameOf))
             -- Rows are pooled: undo a For Storage card's width and height.
             row.source:SetWidth(0)
+            -- ...and the clip a Craft shortfall line put on it.
+            if row.source.SetWordWrap ~= nil then
+                row.source:SetWordWrap(true)
+            end
             row:SetHeight(KitCheck.ROW_HEIGHT)
             if entry.countNeed ~= nil then
                 row.count:SetText(KitCheck.CountText(entry.countHave, entry.countNeed))
@@ -2015,6 +2024,10 @@ function View:StorageSection(rows, unseen, y, rowIndex)
         row.name:SetText(name)
         row.source:SetText("")
         row.source:SetWidth(0)
+        -- A pooled row may still carry a Craft shortfall line's clip.
+        if row.source.SetWordWrap ~= nil then
+            row.source:SetWordWrap(true)
+        end
         row.tooltipLines, row.sourceAge, row.listName, row.group = nil, nil, nil, nil
         View.PlaceIcon(row, row.warning, {}, name, 0)
         View.PlaceIcon(row, row.info, {}, name, 0)

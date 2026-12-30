@@ -290,10 +290,15 @@ Theme.WHEEL_SAVE_SECONDS = 0.4
 -- at once. No OnUpdate: nothing runs while idle.
 function Theme.DeferSave(box, environment, itemID, value, save)
     -- A pending save for another item (the row was reused mid-pause) is
-    -- saved now, not dropped.
+    -- saved now, not dropped. Saving redraws the box, so what it shows for
+    -- this item is put back after.
     local pending = box.pendingSave
     if pending ~= nil and pending.itemID ~= itemID then
+        local shown = box.GetText ~= nil and box:GetText() or nil
         Theme.FlushSave(box)
+        if shown ~= nil and box:GetText() ~= shown then
+            box:SetText(shown)
+        end
     end
     box.pendingSave = { itemID = itemID, value = value, save = save }
     box.saveSerial = (box.saveSerial or 0) + 1
@@ -319,6 +324,20 @@ function Theme.FlushSave(box)
     box.pendingSave = nil
     pending.save()
     return true
+end
+
+-- Settles a box's unsaved wheel steps when its typing is committed. `typed`
+-- is the box's text from before this call (saving redraws the box). Steps
+-- for itemID that the typed text no longer matches are dropped, as the
+-- typed amount replaces them; steps for another item are saved. Returns
+-- whether a save ran.
+function Theme.SettleSave(box, itemID, typed)
+    local pending = box ~= nil and box.pendingSave or nil
+    if pending ~= nil and pending.itemID == itemID and tostring(pending.value) ~= typed then
+        box.pendingSave = nil
+        return false
+    end
+    return Theme.FlushSave(box)
 end
 
 -- The amount a box's unsaved wheel steps reached for itemID, or nil.

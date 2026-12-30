@@ -441,6 +441,26 @@ local function kitRow(world, name)
     error("no Kit check row " .. name)
 end
 
+test.test("a pooled Kit check row wraps its source again after a clipped Craft shortfall line (PR #164)", function()
+    local world = newWorld({ carry(300, 1) })
+    table.insert(world.database.universalList, carry(100, 2))
+    world.window:Show()
+    local row = kitRow(world, "Morning Glory Dew")
+    row.source:SetWordWrap(false)
+    world.kitCheck:Refresh()
+    test.assertEqual(true, kitRow(world, "Morning Glory Dew").source.wordWrap)
+end)
+
+test.test("hiding the Kit check page closes an open row menu (PR #164)", function()
+    local world = newWorld({ carry(300, 1) })
+    table.insert(world.database.universalList, carry(100, 2))
+    world.window:Show()
+    click(kitRow(world, "Morning Glory Dew"), "RightButton")
+    test.assertTrue(world.kitCheck.rowCatcher:IsShown())
+    world.kitCheck.page.scripts.OnHide(world.kitCheck.page)
+    test.assertFalse(world.kitCheck.rowCatcher:IsShown())
+end)
+
 test.test("a Kit check row offers Ignore on this character, on the list that decided it", function()
     local world = newWorld({ carry(300, 1) })
     table.insert(world.database.universalList, carry(100, 2))
@@ -3193,6 +3213,38 @@ test.test("the wheel on a focused keep box saves the typed amount, steps it, and
     test.assertEqual("21", row.keepBox:GetText(), "the focused box shows the step")
     row.keepBox:ClearFocus()
     test.assertEqual(21, world.database.characters.aria.storage[200], "leaving the box doesn't undo the step")
+end)
+
+test.test("typing over a pending wheel step saves the typed keep amount, not the step (PR #164)", function()
+    local world = newWorld()
+    openStorage(world)
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 5)
+    local row = storageRows(world)[1]
+    row.keepBox:SetFocus()
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    test.assertEqual("6", row.keepBox:GetText())
+    row.keepBox:SetText("40")
+    row.keepBox:ClearFocus()
+    runTimers(world)
+    test.assertEqual(40, world.database.characters.aria.storage[200])
+    test.assertEqual("40", row.keepBox:GetText())
+end)
+
+test.test("a wheel save flushed for another item keeps the new item's displayed step (PR #164)", function()
+    local box = { text = "5" }
+    function box:GetText() return self.text end
+    function box:SetText(text) self.text = text end
+    local saved = {}
+    local environment = { C_Timer = { After = function() end } }
+    addon.Theme.DeferSave(box, environment, 1, 6, function()
+        saved[1] = true
+        box:SetText("6")
+    end)
+    box:SetText("9")
+    addon.Theme.DeferSave(box, environment, 2, 9, function() saved[2] = true end)
+    test.assertTrue(saved[1], "the earlier item's step is saved")
+    test.assertEqual("9", box:GetText(), "the new item's display is not redrawn over")
 end)
 
 test.test("scrolling Manage Storage only moves the list: no state change, recompute or redraw per wheel step (#174)", function()

@@ -1031,8 +1031,10 @@ test.test("Craft into: the storage shortfall counts the planned Stash", function
 end)
 
 -- CodeRabbit on PR #164 (44131d9): Craft into plans share one ledger.
-local function twoIntoWorld(recipes, surplus)
-    local world = newWorld({ recipes = recipes })
+local function twoIntoWorld(recipes, surplus, options)
+    options = options or {}
+    options.recipes = recipes
+    local world = newWorld(options)
     local item
     for item in pairs(surplus) do
         world.state:SetAction(item, "craft", nil, nil, 1)
@@ -1087,4 +1089,28 @@ test.test("Craft into: two dispositions selecting one recipe keep one executable
         end
     end
     test.assertEqual(1, crafts, "one covered Craft job, not none and not two")
+end)
+
+-- CodeRabbit on PR #164 (10a0363): a plan that becomes covered once the
+-- holds shrink its surplus is held too.
+test.test("Craft into: a plan covered only after the holds are applied holds its own reagents", function()
+    local world = twoIntoWorld({
+        { itemID = COOKED, recipeID = 1, minYield = 1,
+            reagents = { { itemIDs = { RAW }, count = 2 }, { itemIDs = { SPICE }, count = 1 } } },
+        { itemID = BREAD, recipeID = 2, minYield = 1,
+            reagents = { { itemIDs = { FLOUR }, count = 1 }, { itemIDs = { RAW }, count = 1 },
+                { itemIDs = { SPICE }, count = 1 } } },
+    }, { [RAW] = true, [FLOUR] = true }, { base = {}, junk = { limit(RAW, 0), limit(FLOUR, 0) } })
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:SetAction(FLOUR, "craft", nil, nil, 2)
+    world.state:SetCounts({ [FLOUR] = 3, [RAW] = 5 })
+    bank(world, { [FLOUR] = 4, [RAW] = 4, [SPICE] = 4 })
+    local summary = world.state:Summary()
+    local need = needRow(summary, SPICE)
+    test.assertTrue(need ~= nil, "the Spice is held for both crafts")
+    test.assertEqual(4, need.need, "3 for the Flour crafts and 1 for the Raw craft")
+    for _, item in ipairs({ FLOUR, RAW }) do
+        local planned = world.state:CraftPlanFor(summary, item, leaveRow(summary, item).extra)
+        test.assertTrue(planned.plan.covered)
+    end
 end)

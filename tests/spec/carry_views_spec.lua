@@ -903,6 +903,20 @@ test.test("the mouse wheel over a count box steps the count and saves it", funct
     test.assertEqual("41", box.text)
 end)
 
+test.test("typing over a pending wheel step saves the typed count (PR #164)", function()
+    local base = { carry(100, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+    local box = world.editor.rows[1].countBox
+    box:SetFocus()
+    box.scripts.OnMouseWheel(box, 1)
+    box:SetText("40")
+    box:ClearFocus()
+    runTimers(world)
+    test.assertEqual(40, base[1].count)
+    test.assertEqual("40", box.text)
+end)
+
 test.test("the mouse wheel takes a Limit row down to Never", function()
     local base = { limit(200, 1) }
     local world = newWorld(base)

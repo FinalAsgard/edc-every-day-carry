@@ -561,10 +561,74 @@ function State:Summary(own)
     end
     plan = result
     if next(plan.holds) ~= nil then
+        local held = self:CoveredIntos(summary)
         summary = self:BuildSummary(addon.CraftTools.Hold(applied, plan.holds, self.nameOf), names, crafts)
+        summary, plan = self:SettleCraftHolds(summary, applied, names, crafts, held, plan)
     end
     summary.craftNotes = plan.notes
     return summary
+end
+
+-- The Craft into plans that will run: itemID -> true.
+function State:CoveredIntos(summary)
+    local covered = {}
+    local at
+    for at = 1, #(summary.leaveBehind or {}) do
+        local row = summary.leaveBehind[at]
+        local routes = self:Routes(row.itemID)
+        if routes.action == "craft" and not routes.undecided then
+            local into = self:CraftPlanFor(summary, row.itemID, row.extra)
+            if into ~= nil and into.plan.covered and into.plan.count > 0 then
+                covered[row.itemID] = true
+            end
+        end
+    end
+    return covered
+end
+
+-- The holds were worked out from the first summary. Holding them can shrink
+-- a surplus enough that a plan once uncovered now crafts, with no hold of
+-- its own: plan again from the rebuilt summary, a few times. If the plans
+-- still keep moving, the ones that were never held craft nothing (when
+-- unsure, craft nothing and alert). `held` is what the holds were made for.
+function State:SettleCraftHolds(summary, applied, names, crafts, held, plan)
+    local itemID
+    local pass
+    for pass = 1, 3 do
+        local covered = self:CoveredIntos(summary)
+        local fresh = false
+        for itemID in pairs(covered) do
+            if not held[itemID] then
+                fresh = true
+            end
+        end
+        if not fresh then
+            return summary, plan
+        end
+        self.planningTools = true
+        local ok, result = pcall(function()
+            return addon.CraftTools.Plan(self:PlannedCrafts(summary, crafts), function(id)
+                return self:OwnStock(id)
+            end, function(name)
+                return self:OwnItemNamed(name)
+            end)
+        end)
+        self.planningTools = nil
+        if not ok then
+            error(result, 0)
+        end
+        plan, held = result, covered
+        summary = self:BuildSummary(addon.CraftTools.Hold(applied, plan.holds, self.nameOf), names, crafts)
+    end
+    local covered = self:CoveredIntos(summary)
+    for itemID in pairs(covered) do
+        if not held[itemID] then
+            local into = summary.craftPlans[itemID]
+            into.plan.covered = false
+            into.plan.missing = into.plan.missing or {}
+        end
+    end
+    return summary, plan
 end
 
 function State:BuildSummary(applied, names, crafts)
