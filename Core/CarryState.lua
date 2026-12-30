@@ -569,7 +569,7 @@ function State:Summary(own)
     return summary
 end
 
--- The Craft into plans that will run: itemID -> true.
+-- The Craft into plans that will run: itemID -> their craft count.
 function State:CoveredIntos(summary)
     local covered = {}
     local at
@@ -579,7 +579,7 @@ function State:CoveredIntos(summary)
         if routes.action == "craft" and not routes.undecided then
             local into = self:CraftPlanFor(summary, row.itemID, row.extra)
             if into ~= nil and into.plan.covered and into.plan.count > 0 then
-                covered[row.itemID] = true
+                covered[row.itemID] = into.plan.count
             end
         end
     end
@@ -590,15 +590,20 @@ end
 -- a surplus enough that a plan once uncovered now crafts, with no hold of
 -- its own: plan again from the rebuilt summary, a few times. If the plans
 -- still keep moving, the ones that were never held craft nothing (when
--- unsure, craft nothing and alert). `held` is what the holds were made for.
+-- unsure, craft nothing and alert). `held` is what the holds were made for
+-- (CoveredIntos): a plan that now crafts more than it was held for (another
+-- plan's hold on its surplus went) is not held enough either.
 function State:SettleCraftHolds(summary, applied, names, crafts, held, plan)
+    local function unheld(covered, itemID)
+        return covered[itemID] > (held[itemID] or 0)
+    end
     local itemID
     local pass
     for pass = 1, 3 do
         local covered = self:CoveredIntos(summary)
         local fresh = false
         for itemID in pairs(covered) do
-            if not held[itemID] then
+            if unheld(covered, itemID) then
                 fresh = true
             end
         end
@@ -622,7 +627,7 @@ function State:SettleCraftHolds(summary, applied, names, crafts, held, plan)
     end
     local covered = self:CoveredIntos(summary)
     for itemID in pairs(covered) do
-        if not held[itemID] then
+        if unheld(covered, itemID) then
             local into = summary.craftPlans[itemID]
             into.plan.covered = false
             into.plan.missing = into.plan.missing or {}

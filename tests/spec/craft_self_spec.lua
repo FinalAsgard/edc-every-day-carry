@@ -1114,3 +1114,95 @@ test.test("Craft into: a plan covered only after the holds are applied holds its
         test.assertTrue(planned.plan.covered)
     end
 end)
+
+-- The world of the test above: Raw Fish and Flour plans, the Raw Fish one
+-- covered only once the holds are applied.
+local function heldIntoWorld()
+    local world = twoIntoWorld({
+        { itemID = COOKED, recipeID = 1, minYield = 1,
+            reagents = { { itemIDs = { RAW }, count = 2 }, { itemIDs = { SPICE }, count = 1 } } },
+        { itemID = BREAD, recipeID = 2, minYield = 1,
+            reagents = { { itemIDs = { FLOUR }, count = 1 }, { itemIDs = { RAW }, count = 1 },
+                { itemIDs = { SPICE }, count = 1 } } },
+    }, { [RAW] = true, [FLOUR] = true }, { base = {}, junk = { limit(RAW, 0), limit(FLOUR, 0) } })
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:SetAction(FLOUR, "craft", nil, nil, 2)
+    world.state:SetCounts({ [FLOUR] = 3, [RAW] = 5 })
+    bank(world, { [FLOUR] = 4, [RAW] = 4, [SPICE] = 4 })
+    return world
+end
+
+-- Counts CraftTools.Plan calls while fn runs.
+local function countPlans(fn)
+    local plan, calls = addon.CraftTools.Plan, 0
+    addon.CraftTools.Plan = function(...)
+        calls = calls + 1
+        return plan(...)
+    end
+    local ok, result = pcall(fn)
+    addon.CraftTools.Plan = plan
+    if not ok then
+        error(result, 0)
+    end
+    return calls, result
+end
+
+test.test("Craft into: a held plan that now crafts more than it was held for is planned again", function()
+    local world = heldIntoWorld()
+    local settled = countPlans(function()
+        return world.state:Summary()
+    end)
+    -- The summary rebuilt with the re-plan's holds crafts one more of each
+    -- plan than those holds were made for.
+    local covered, seen = world.state.CoveredIntos, 0
+    world.state.CoveredIntos = function(self, summary)
+        local result = covered(self, summary)
+        seen = seen + 1
+        if seen == 3 then
+            local itemID
+            for itemID in pairs(result) do
+                result[itemID] = result[itemID] + 1
+            end
+        end
+        return result
+    end
+    local calls, summary = countPlans(function()
+        return world.state:Summary()
+    end)
+    world.state.CoveredIntos = nil
+    test.assertTrue(calls > settled, "the plans are worked out again for the larger counts")
+    test.assertTrue(world.state:CraftPlanFor(summary, FLOUR, leaveRow(summary, FLOUR).extra).plan.covered)
+end)
+
+test.test("Craft into: plans that never settle craft nothing, with an alert and no shortfall text", function()
+    local world = heldIntoWorld()
+    -- Every rebuilt summary crafts more Flour than the holds were made for.
+    local covered, calls = world.state.CoveredIntos, 0
+    world.state.CoveredIntos = function(self, summary)
+        local result = covered(self, summary)
+        calls = calls + 1
+        if result[FLOUR] ~= nil then
+            result[FLOUR] = result[FLOUR] + calls
+        end
+        return result
+    end
+    local plans, summary = countPlans(function()
+        return world.state:Summary()
+    end)
+    test.assertEqual(4, plans, "the first plan and three more, then it stops")
+    local flour = world.state:CraftPlanFor(summary, FLOUR, leaveRow(summary, FLOUR).extra)
+    test.assertFalse(flour.plan.covered, "unsure: the Flour crafts nothing")
+    test.assertEqual(0, #flour.plan.missing)
+    local jobs = world.state:Jobs(bankCount(world))
+    world.state.CoveredIntos = nil
+    local found = false
+    local row
+    for _, row in ipairs(jobs.leaveBehind) do
+        if row.itemID == FLOUR and row.craft ~= nil then
+            found = true
+            test.assertFalse(row.craft.covered, "the Craft button has nothing to craft")
+        end
+        test.assertFalse(row.itemID == FLOUR and row.action == "bank", "no Stash for a craft that won't run")
+    end
+    test.assertTrue(found)
+end)

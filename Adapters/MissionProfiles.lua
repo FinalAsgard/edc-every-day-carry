@@ -662,7 +662,9 @@ end
 function View:CommitCount(row)
     -- Unsaved wheel steps first; nothing more to save if the box still shows them.
     local typed = row.countBox:GetText()
-    local flushed = Theme.SettleSave(row.countBox, row.listId .. "/" .. tostring(row.itemID), typed)
+    -- A row removed while its box had focus has no list (its key is nil).
+    local key = row.listId ~= nil and (row.listId .. "/" .. tostring(row.itemID)) or nil
+    local flushed = Theme.SettleSave(row.countBox, key, typed)
     local editor = row.listId ~= nil and self:EditorFor(row.listId) or nil
     local index = editor ~= nil and row.itemID ~= nil and ListEditing.Find(editor.entries, row.itemID) or nil
     if index == nil or (flushed and tostring(editor.entries[index].count) == typed) then
