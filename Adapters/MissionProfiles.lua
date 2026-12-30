@@ -1086,34 +1086,7 @@ function View:MenuItem(index)
     local menu = self.menu
     local item = menu.items[index]
     if item == nil then
-        item = self:CreateFrame("Button", menu)
-        item:SetHeight(26)
-        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (index - 1) * 26)
-        item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
-        item.fill = Theme.Fill(item, "selected")
-        item.fill:Hide()
-        item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "text")
-        item.check:SetSize(12, 12)
-        item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
-        item.label = Theme.Text(item, "", "regular", 12, "text")
-        item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
-        item:SetScript("OnEnter", function()
-            item.fill:Show()
-        end)
-        item:SetScript("OnLeave", function()
-            item.fill:Hide()
-        end)
-        item:SetScript("OnClick", function()
-            if item.submenu ~= nil then
-                self:ShowMenu(item.submenu(), nil, true)
-                return
-            end
-            local action = item.action
-            self:CloseMenu()
-            if action ~= nil then
-                action()
-            end
-        end)
+        item = addon.BaseEditor.NewMenuItem(self, menu)
         menu.items[index] = item
     end
     return item
@@ -1125,26 +1098,7 @@ function View:ShowMenu(actions, anchor, inPlace)
     if self.menu == nil then
         self:BuildMenu()
     end
-    local index
-    for index = 1, #actions do
-        local item = self:MenuItem(index)
-        item.label:SetText(actions[index][1])
-        item.action = actions[index][2]
-        item.submenu = actions[index].submenu
-        item.checked = actions[index][3] == true
-        if item.checked then
-            item.check:Show()
-        else
-            item.check:Hide()
-        end
-        item:Show()
-    end
-    for index = #actions + 1, #self.menu.items do
-        self.menu.items[index].action = nil
-        self.menu.items[index].submenu = nil
-        self.menu.items[index]:Hide()
-    end
-    self.menu:SetHeight(#actions * 26 + 8)
+    addon.BaseEditor.FillMenu(self, actions)
     local menu = self.menu
     if inPlace then
         menu:Show()
@@ -1168,6 +1122,7 @@ function View:ShowMenu(actions, anchor, inPlace)
 end
 
 function View:CloseMenu()
+    addon.BaseEditor.ReleaseMenuSearch(self)
     if self.menuCatcher ~= nil then
         self.menuCatcher:Hide()
     end

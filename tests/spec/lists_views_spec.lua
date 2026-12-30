@@ -2472,6 +2472,64 @@ test.test("the editor's right-click sets an action on every row, with Mail to li
     test.assertFalse(row.routes:IsShown(), "and looks like no action")
 end)
 
+test.test("the Craft submenu has a search box and a scrollable list instead of More (#170)", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", { { itemID = 300, mode = "limit", count = 0 } })
+    local editor = editList(world, id)
+    local recipes = {}
+    local index
+    for index = 1, 30 do
+        table.insert(recipes, { recipeID = index, label = "Recipe " .. index })
+    end
+    table.insert(recipes, { recipeID = 99, label = "Heavy Armor Kit" })
+    local chosen
+    local function open(current)
+        editor:ShowMenu(addon.RouteMenus.CraftRecipes(current, recipes, function(_, _, _, recipeID)
+            chosen = recipeID
+        end), editor.rows[1])
+        return editor.menu.search
+    end
+    local search = open(99)
+    test.assertEqual("No recipe", editorMenuLabels(editor), "No recipe stays at the top, no More")
+    test.assertTrue(search.frame:IsShown())
+    test.assertTrue(search.box:HasFocus(), "typing starts right away")
+    local function listed()
+        local labels = {}
+        local row
+        for _, row in ipairs(search.rows) do
+            if row:IsShown() then
+                table.insert(labels, row.label.text .. (row.check:IsShown() and "✓" or ""))
+            end
+        end
+        return labels
+    end
+    test.assertEqual(31, #listed(), "every recipe is in the scroll list")
+    test.assertEqual("Craft into Heavy Armor Kit✓", listed()[31], "the saved recipe stays checked")
+
+    search.box:SetText("HEAVY")
+    search.box.scripts.OnTextChanged(search.box)
+    test.assertEqual("Craft into Heavy Armor Kit✓", table.concat(listed(), ","), "case-insensitive substring")
+    test.assertFalse(search.empty:IsShown())
+    local shown = search.rows[1]
+    shown.scripts.OnClick(shown, "LeftButton")
+    test.assertEqual(99, chosen, "choosing a filtered recipe saves it")
+    test.assertFalse(search.box:HasFocus(), "the box lets go of the keyboard once the menu closes")
+    test.assertFalse(editor.menuCatcher:IsShown())
+
+    search = open(nil)
+    search.box:SetText("zzz")
+    search.box.scripts.OnTextChanged(search.box)
+    test.assertEqual(0, #listed())
+    test.assertTrue(search.empty:IsShown())
+    test.assertEqual("No recipes match", search.empty.text)
+    search.box.scripts.OnEscapePressed(search.box)
+    test.assertFalse(editor.menuCatcher:IsShown(), "Esc closes the menu")
+    test.assertFalse(search.box:HasFocus())
+
+    editor:ShowMenu({ { "Plain", function() end } }, editor.rows[1])
+    test.assertFalse(editor.menu.search.frame:IsShown(), "other menus have no search box")
+end)
+
 test.test("a row naming a forgotten character keeps the name, dimmed", function()
     local world = newWorld()
     local id = makeList(world, "Healer", "cat1", { carry(200, 5) })

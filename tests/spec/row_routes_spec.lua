@@ -189,3 +189,42 @@ test.test("TagBlock puts Source and Disposition on separate lines (#169)", funct
     test.assertEqual("Source: Vendor · Disposition: Mail to Shaman",
         RowRoutes.Tag(routesFor("vendor", nil, "mail", "shaman")), "the editors keep one line")
 end)
+
+test.test("RouteMenus.Filter keeps labels holding the text, case-insensitive and plain (#170)", function()
+    local entries = { { label = "Craft into Heavy Armor Kit" }, { label = "Craft into Rugged Leather" },
+        { label = "Craft into a+b (x)" } }
+    test.assertEqual(3, #RouteMenus.Filter(entries, ""))
+    test.assertEqual(3, #RouteMenus.Filter(entries, "   "))
+    test.assertEqual(3, #RouteMenus.Filter(entries, nil))
+    local kept = RouteMenus.Filter(entries, "  LEATHER ")
+    test.assertEqual(1, #kept)
+    test.assertEqual("Craft into Rugged Leather", kept[1].label)
+    test.assertEqual(1, #RouteMenus.Filter(entries, "a+b (x)"), "no pattern matching")
+    test.assertEqual(0, #RouteMenus.Filter(entries, "zzz"))
+end)
+
+test.test("RouteMenus.MenuWidth fits the widest label between the minimum and maximum (#170)", function()
+    test.assertEqual(190, RouteMenus.MenuWidth(50, 54, 190, 340))
+    test.assertEqual(254, RouteMenus.MenuWidth(200, 54, 190, 340))
+    test.assertEqual(340, RouteMenus.MenuWidth(900, 54, 190, 340), "a longer label is cut off")
+    test.assertEqual(190, RouteMenus.MenuWidth(nil, 54, 190, 340))
+end)
+
+test.test("CraftRecipes carries the search model: No recipe on top, every recipe as an entry (#170)", function()
+    local recipes = {}
+    local index
+    for index = 1, 20 do
+        recipes[index] = { recipeID = index, label = "R" .. index }
+    end
+    local chosen
+    local actions = RouteMenus.CraftRecipes(5, recipes, function(_, _, _, recipeID)
+        chosen = recipeID
+    end)
+    test.assertEqual("No recipe", actions.search.top[1][1])
+    test.assertEqual(20, #actions.search.entries)
+    test.assertTrue(actions.search.entries[5][3], "the saved recipe is checked")
+    test.assertEqual("Craft into R7", actions.search.entries[7].label)
+    actions.search.entries[7][2]()
+    test.assertEqual(7, chosen)
+    test.assertEqual(nil, actions[#actions].submenu() and actions[#actions].submenu().search, "later pages carry none")
+end)
