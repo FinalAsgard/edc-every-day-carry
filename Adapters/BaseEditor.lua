@@ -942,8 +942,16 @@ function BaseEditor.SetMenuItem(item, action)
     item:Show()
 end
 
+-- The label's full width: the label is anchored at both ends, so where the
+-- client has it, the unbounded width (GetStringWidth may report the cut-off
+-- width there).
 local function textWidth(fontString)
-    local width = fontString:GetStringWidth()
+    local width
+    if type(fontString.GetUnboundedStringWidth) == "function" then
+        width = fontString:GetUnboundedStringWidth()
+    else
+        width = fontString:GetStringWidth()
+    end
     return type(width) == "number" and width or 0
 end
 
