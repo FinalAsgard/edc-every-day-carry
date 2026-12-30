@@ -345,35 +345,50 @@ function RecipeBook.OtherReagents(reagents, itemID, crafts, ignored)
     return others
 end
 
--- Whether the bags and bank hold `others` (OtherReagents). bags(itemID),
--- bank(itemID) -> counts. Returns
---   holds   { { itemID, count } ... } what each slot's stock covers, bags
---           first within an item (the shortfall of the bags is taken from
---           the bank)
---   missing { { itemID (the slot's first), short } ... } slots the two
---           together can't cover
+-- Whether the bags and bank hold `others` (OtherReagents) beyond what is
+-- spoken for. bags(itemID), bank(itemID) -> counts; spoken(itemID)
+-- (optional) -> bag + bank items other plans need (the Kit, storage, the
+-- alts' Supply), never the craft's to use. Returns
+--   holds   { { itemID, count } ... } what each slot's free stock covers,
+--           bag stock first across the slot's items (the bank tops up the
+--           rest)
+--   missing { { itemID (the slot's first), short } ... } slots the free
+--           stock can't cover
 -- A slot taking several item IDs (quality ranks) counts them all.
-function RecipeBook.CoverOthers(others, bags, bank)
+function RecipeBook.CoverOthers(others, bags, bank, spoken)
     local holds, missing = {}, {}
     local slot
     for slot = 1, #(others or {}) do
         local other = others[slot]
-        local stock = {}
+        local free, inBags = {}, {}
         local total = 0
         local choice
         for choice = 1, #other.itemIDs do
-            stock[choice] = (bags(other.itemIDs[choice]) or 0) + (bank(other.itemIDs[choice]) or 0)
-            total = total + stock[choice]
+            local itemID = other.itemIDs[choice]
+            local held = bags(itemID) or 0
+            free[choice] = math.max(0, held + (bank(itemID) or 0) - (spoken ~= nil and spoken(itemID) or 0))
+            inBags[choice] = math.min(free[choice], held)
+            total = total + free[choice]
         end
         if total < other.count then
             table.insert(missing, { itemID = other.itemIDs[1], short = other.count - total })
         else
             local remaining = other.count
+            local taken = {}
+            local pass
+            for pass = 1, 2 do
+                for choice = 1, #other.itemIDs do
+                    local room = (pass == 1 and inBags[choice] or free[choice]) - (taken[choice] or 0)
+                    local take = math.min(remaining, math.max(0, room))
+                    if take > 0 then
+                        taken[choice] = (taken[choice] or 0) + take
+                        remaining = remaining - take
+                    end
+                end
+            end
             for choice = 1, #other.itemIDs do
-                local take = math.min(remaining, stock[choice])
-                if take > 0 then
-                    table.insert(holds, { itemID = other.itemIDs[choice], count = take })
-                    remaining = remaining - take
+                if (taken[choice] or 0) > 0 then
+                    table.insert(holds, { itemID = other.itemIDs[choice], count = taken[choice] })
                 end
             end
         end

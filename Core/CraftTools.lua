@@ -107,15 +107,21 @@ function CraftTools.Hold(requirements, holds, nameOf)
     for itemID, hold in pairs(holds or {}) do
         local base = merged[itemID]
         local label = addon.DerivedNeeds.Label(hold.from, nameOf)
-        -- A tool is held at 1; a craft's reagent at what the crafts take
-        -- (the most any one plan asks, never added to a need that is
-        -- already as large), with no top, so what the bags hold beyond it
-        -- is not flagged as extra.
-        local target, reagent = 1, false
+        -- A tool is held at 1. A craft's reagent is held at what the crafts
+        -- take ON TOP of what the Kit already needs (bags and bank first:
+        -- the craft uses only what is left over), with no top, so what the
+        -- bags hold beyond it is not flagged as extra.
+        local reagentNeed, reagent = 0, false
         local part
         for _, part in ipairs(hold.from) do
-            target = math.max(target, part.need or 1)
-            reagent = reagent or part.reagent == true
+            if part.reagent == true then
+                reagent = true
+                reagentNeed = reagentNeed + (part.need or 0)
+            end
+        end
+        local target = reagent and math.max(1, reagentNeed) or 1
+        if reagent and base ~= nil then
+            target = math.max(1, (base.min or 0) + reagentNeed)
         end
         local result
         if base == nil then

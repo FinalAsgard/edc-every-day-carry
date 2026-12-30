@@ -1160,23 +1160,10 @@ function View:CraftSpec()
                         end
                     end
                 end
-                -- The recipe's other reagents are the craft's to use: what a
-                -- Kit or Supply need holds of them is not left out twice.
-                local reserved = leaveReserved
-                if #(planned.plan.others or {}) > 0 then
-                    reserved = {}
-                    local reservedID, reservedCount
-                    for reservedID, reservedCount in pairs(leaveReserved) do
-                        reserved[reservedID] = reservedCount
-                    end
-                    local slot, choice
-                    for slot = 1, #planned.plan.others do
-                        for choice = 1, #planned.plan.others[slot].itemIDs do
-                            reserved[planned.plan.others[slot].itemIDs[choice]] = nil
-                        end
-                    end
-                end
-                local offer = self.crafter:Offer(craft.itemID, craft.count, reserved, craft.recipeID)
+                -- What the Kit needs stays in the bags, the recipe's other
+                -- reagents included: the craft uses only what is left over
+                -- (CraftPlan takes its share out of the bank on top).
+                local offer = self.crafter:Offer(craft.itemID, craft.count, leaveReserved, craft.recipeID)
                 if offer ~= nil then
                     return spec(craft.itemID, offer, craft.count, row.name, craft.recipeID)
                 end

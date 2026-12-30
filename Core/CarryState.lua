@@ -226,6 +226,19 @@ function State:CraftOffer(itemID, extra)
     return nil
 end
 
+-- A function itemID -> the bag + bank items already spoken for: the Kit's
+-- need (Requirements min), the storage amount, and what the alts' Supply
+-- sends. A Craft into's other reagents come only from what is left.
+function State:SpokenFor()
+    local requirements = self:Requirements()
+    local storage = self:Storage()
+    local sent = addon.SupplyPlan ~= nil and addon.SupplyPlan.Sent(self:CreditSupply(self:SupplyRows())) or {}
+    return function(itemID)
+        local requirement = requirements[itemID]
+        return (requirement ~= nil and requirement.min or 0) + (storage[itemID] or 0) + (sent[itemID] or 0)
+    end
+end
+
 -- CraftOffer plus whether the bank can cover the round-up borrow
 -- (RecipeBook.Borrow): { offer, plan }, plan.covered false means nothing is
 -- crafted and the surplus stays in the bags with an alert. Nil without an
@@ -244,10 +257,16 @@ function State:CraftPlan(itemID, extra)
         local others = addon.RecipeBook.OtherReagents(offer.reagents, itemID, plan.count, function(reagentID)
             return Ignores.IsIgnored(record, Ignores.RECIPES, reagentID)
         end)
+        -- Bags and bank first: what the Kit needs, the bank's storage
+        -- amount and what the alts' Supply sends are not the craft's to use.
+        local spoken
         local holds, missing = addon.RecipeBook.CoverOthers(others, function(reagentID)
             return self.counts[reagentID] or 0
         end, function(reagentID)
             return self:BankCount(reagentID) or 0
+        end, function(reagentID)
+            spoken = spoken or self:SpokenFor()
+            return spoken(reagentID)
         end)
         plan.others = others
         if #missing > 0 then

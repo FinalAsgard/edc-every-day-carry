@@ -866,8 +866,8 @@ end)
 
 -- #171: Craft into accounts for the recipe's other reagents ----------------
 
-local function otherReagentWorld(bags, bankCounts)
-    local world = newWorld()
+local function otherReagentWorld(bags, bankCounts, options)
+    local world = newWorld(options)
     world.state:SetAction(RAW, "craft", nil, nil, 1)
     world.state:AddStorage(RAW)
     world.state:SetStorageKeep(RAW, 4)
@@ -950,13 +950,51 @@ test.test("Craft into other reagents: a reagent ignored on recipes is not needed
     test.assertEqual(0, #planned.plan.others)
 end)
 
-test.test("Craft into other reagents: a need another plan already holds is not counted twice", function()
-    local world = otherReagentWorld({ [SPICE] = 3 }, {})
+test.test("Craft into other reagents: a Kit need is held on top, the craft only takes what is left", function()
     local requirements = { [SPICE] = { itemID = SPICE, min = 3, max = 3, extrasAllowed = false, maxMode = "carry" } }
     local held = addon.CraftTools.Hold(requirements, { [SPICE] = { from = { { craftedItemID = COOKED, crafts = 3,
         perCraft = 1, need = 3, reagent = true } } } }, function(itemID)
         return NAMES[itemID]
     end)
-    test.assertEqual(3, held[SPICE].min, "the Kit's 3 stands: no 6")
-    test.assertEqual(3, held[SPICE].max)
+    test.assertEqual(6, held[SPICE].min, "the Kit's 3 plus the craft's 3")
+    test.assertEqual(6, held[SPICE].max)
+end)
+
+test.test("Craft into other reagents: the Kit's own reagent stock is not the craft's to use", function()
+    local base = { carry(COOKED, 5), carry(SPICE, 3) }
+    -- Bags 3 SPICE, all the Kit's; the bank has none: nothing to craft with.
+    local world = otherReagentWorld({ [SPICE] = 3 }, {}, { base = base })
+    local planned = world.state:CraftPlan(RAW, 5)
+    test.assertFalse(planned.plan.covered, "the Kit's 3 are not counted for the craft too")
+    test.assertEqual(3, planned.plan.missing[1].short)
+    -- The bank holds 3 more: taken on top of the Kit's 3.
+    world = otherReagentWorld({ [SPICE] = 3 }, { [SPICE] = 3 }, { base = base })
+    planned = world.state:CraftPlan(RAW, 5)
+    test.assertTrue(planned.plan.covered)
+    local row = needRow(world.state:Summary(), SPICE)
+    test.assertEqual(6, row.need, "Kit 3 + craft 3")
+    test.assertEqual(3, row.have)
+end)
+
+test.test("Craft into other reagents: the bank's storage amount is not lent to the craft", function()
+    local world = otherReagentWorld({}, { [SPICE] = 5 })
+    world.state:AddStorage(SPICE)
+    world.state:SetStorageKeep(SPICE, 5)
+    local planned = world.state:CraftPlan(RAW, 5)
+    test.assertFalse(planned.plan.covered, "the bank's 5 SPICE are its storage amount")
+    test.assertEqual(3, planned.plan.missing[1].short)
+end)
+
+test.test("Craft into other reagents: CoverOthers uses bag stock of any rank before the bank", function()
+    local R1, R2 = 61, 62
+    local bagsHeld, banked = { [R1] = 0, [R2] = 3 }, { [R1] = 10, [R2] = 0 }
+    local holds, missing = addon.RecipeBook.CoverOthers({ { itemIDs = { R1, R2 }, count = 3 } }, function(itemID)
+        return bagsHeld[itemID]
+    end, function(itemID)
+        return banked[itemID]
+    end)
+    test.assertEqual(0, #missing)
+    test.assertEqual(1, #holds)
+    test.assertEqual(R2, holds[1].itemID, "the bags' rank 2 covers it, nothing is taken")
+    test.assertEqual(3, holds[1].count)
 end)

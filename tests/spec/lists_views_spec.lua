@@ -3333,3 +3333,29 @@ test.test("a keep amount typed while the rows re-sort saves to the item whose bo
     test.assertEqual(7, world.database.characters.aria.storage[200])
     test.assertEqual(1, world.database.characters.aria.storage[300], "the item now in that row is untouched")
 end)
+
+-- #171: a Craft into whose other reagents the bags and bank can't cover shows
+-- the red "Need N more X to craft" on the Kit check row, next to the
+-- storage alert. Major Healing Potion (200) crafts Morning Glory Dew (100)
+-- with 2 x 200 and 1 x Elixir of the Mongoose (300) each.
+test.test("a Craft into short of another reagent says in red what it needs on the Kit check row (#171)", function()
+    local world = newWorld({ { itemID = 200, mode = "limit", count = 0, allowExtras = false, anyRank = false } })
+    local aria = world.database.characters.aria
+    addon.RecipeBook.Record(aria.recipes, { key = "185", name = "Cooking", recipes = {
+        { itemID = 100, recipeID = 1, minYield = 1,
+            reagents = { { itemIDs = { 200 }, count = 2 }, { itemIDs = { 300 }, count = 1 } } },
+    } }, 1)
+    world.state:SetAction(200, "craft", nil, nil, 1)
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 4)
+    -- 5 over, bank 4 of 4: 3 crafts, 3 Elixirs; bags 1, bank 0: 2 short.
+    addon.BankSnapshot.Record(aria.bank, { [200] = 4 }, 1000)
+    world.state:SetCounts({ [200] = 5, [300] = 1 })
+    world.window:Show()
+
+    local row = kitRow(world, "Major Healing Potion")
+    local red = addon.Theme.ColorCode("over") .. "Need 2 more Elixir of the Mongoose to craft|r"
+    test.assertContains(row.source.text, red)
+    test.assertEqual(addon.RowRoutes.CRAFT_UNCOVERED, routeText(world, "Major Healing Potion"))
+    test.assertTrue(row.warning:IsShown())
+end)
