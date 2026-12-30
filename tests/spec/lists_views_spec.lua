@@ -3356,6 +3356,28 @@ test.test("a keep box's pending wheel steps still save to their item after the r
     test.assertEqual(other == 200 and 5 or 8, world.database.characters.aria.storage[other], "the other item is untouched")
 end)
 
+test.test("a reused keep box saves the earlier item's pending steps before stepping its new item (#174)", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 5)
+    world.state:AddStorage(300)
+    world.state:SetStorageKeep(300, 8)
+    openStorage(world)
+    local row = storageRows(world)[1]
+    local first = row.itemID
+    local other = first == 200 and 300 or 200
+    local storage = world.database.characters.aria.storage
+    local firstBefore, otherBefore = storage[first], storage[other]
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    -- The list re-sorts mid-pause and this row now shows the other item.
+    row.itemID = other
+    row.keepBox:SetText(tostring(otherBefore))
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    test.assertEqual(firstBefore + 1, storage[first], "the first item's step is saved, not dropped")
+    runTimers(world)
+    test.assertEqual(otherBefore + 1, storage[other], "the new item's step saves once the wheel rests")
+end)
+
 test.test("rolling the wheel on a list editor's count box saves once (#174)", function()
     local world = newWorld()
     local id = makeList(world, "Healer", "cat1", { carry(200, 5) })

@@ -289,6 +289,12 @@ Theme.WHEEL_SAVE_SECONDS = 0.4
 -- the box shows meanwhile (Theme.PendingValue). Without C_Timer it saves
 -- at once. No OnUpdate: nothing runs while idle.
 function Theme.DeferSave(box, environment, itemID, value, save)
+    -- A pending save for another item (the row was reused mid-pause) is
+    -- saved now, not dropped.
+    local pending = box.pendingSave
+    if pending ~= nil and pending.itemID ~= itemID then
+        Theme.FlushSave(box)
+    end
     box.pendingSave = { itemID = itemID, value = value, save = save }
     box.saveSerial = (box.saveSerial or 0) + 1
     local serial = box.saveSerial
