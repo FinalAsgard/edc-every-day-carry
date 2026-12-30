@@ -697,6 +697,14 @@ test.test("the Supply glow follows the letter: its attachments and its recipient
     test.assertTrue(world.button.glow:IsShown(), "another recipient: the bags are Supply work again")
 end)
 
+test.test("storage-only work at the place does not glow the button (#178)", function()
+    -- The Supply callback reports no work when only storage work is open.
+    local world = newWorld({ resting = true, supplyJob = function()
+        return false
+    end })
+    test.assertFalse(world.button.glow:IsShown(), "storage work alone: no glow")
+end)
+
 test.test("the To box is hooked at the mailbox when it wasn't there at the start, and only once", function()
     local world = newWorld({ resting = true })
     local hooked = 0

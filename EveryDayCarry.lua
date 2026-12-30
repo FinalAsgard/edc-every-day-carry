@@ -499,18 +499,9 @@ local function startInterface(database, characterKey, character)
             if place == nil then
                 return false
             end
-            if next(carry:SupplyPulseItems(place)) ~= nil then
-                return true
-            end
-            -- Storage work at the open place glows too, like Supply (it
-            -- never counts as short, so it never pulses elsewhere).
-            local jobs = carry:Jobs(function(itemID)
-                return addon.BankSnapshot.Count(bank, itemID)
-            end)
-            jobs.sells = function(itemID)
-                return places:Sells(itemID)
-            end
-            return addon.PlaceJobs.HasStorageJob(place, jobs)
+            -- Storage-only work never glows the button: it follows the Kit
+            -- and Supply only. Storage work just picks the tab a place opens on.
+            return next(carry:SupplyPulseItems(place)) ~= nil
         end,
         now = function()
             return client:GetTime()

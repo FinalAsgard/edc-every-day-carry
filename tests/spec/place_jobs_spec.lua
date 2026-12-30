@@ -211,6 +211,15 @@ test.test("storage work at a place: bank overage at the bank, Vendor storage sho
     test.assertFalse(PlaceJobs.HasStorageJob(nil, { overage = overage }))
 end)
 
+test.test("storage-only work at a place never glows the launcher, but still opens the Storage tab (#178)", function()
+    local overage = { { itemID = 9, shortfall = 15, inBank = 15 } }
+    local jobs = { overage = overage }
+    -- The launcher glows on Kit or Supply work only.
+    test.assertFalse(PlaceJobs.HasKitJob("bank", jobs), "no Kit glow")
+    test.assertFalse(PlaceJobs.HasSupplyJob("bank", jobs), "no Supply glow")
+    test.assertEqual("storage", PlaceJobs.OpenTab("bank", jobs), "the place still opens on Storage")
+end)
+
 test.test("storage work is not Kit work, and opens the Storage tab only when the Kit has nothing to do (#178)", function()
     local overage = { { itemID = 9, shortfall = 15, inBank = 15 } }
     test.assertFalse(PlaceJobs.HasKitJob("bank", { overage = overage }), "overage is not a Kit job")

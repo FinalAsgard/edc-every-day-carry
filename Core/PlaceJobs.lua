@@ -119,8 +119,9 @@ end
 -- Whether there's Storage work at `place` now: bank overage to take out at
 -- the bank, Vendor-sourced storage shortfalls this merchant sells.
 -- jobs.overage and jobs.storage are CarryState:Jobs' lists; jobs.sells as
--- for HasKitJob. Storage work never pulses the button (it is not Kit work),
--- but it opens the Storage tab like Supply opens its own.
+-- for HasKitJob. Storage work never glows or pulses the button (it follows
+-- the Kit and Supply only), but it opens the Storage tab at its place when the
+-- Kit and Supply have nothing to do.
 function PlaceJobs.HasStorageJob(place, jobs)
     jobs = jobs or {}
     if not PlaceJobs.ERRANDS[place] then
