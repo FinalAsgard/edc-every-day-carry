@@ -998,3 +998,34 @@ test.test("Craft into other reagents: CoverOthers uses bag stock of any rank bef
     test.assertEqual(R2, holds[1].itemID, "the bags' rank 2 covers it, nothing is taken")
     test.assertEqual(3, holds[1].count)
 end)
+
+-- PR #164 review: the storage shortfall credits the Stash a Craft into row
+-- plans, without a second Bank errand.
+test.test("Craft into: the storage shortfall counts the planned Stash", function()
+    local world = newWorld()
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    addon.CharacterRoutes.SetSource(world.record, RAW, "vendor")
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 40)
+    -- Surplus 5, bank 30 of 40: nothing to craft, Stash 5, so 5 short, not 10.
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 5 })
+    bank(world, { [RAW] = 30 })
+    local planned = world.state:CraftPlan(RAW, 5)
+    test.assertEqual(0, planned.plan.count)
+    test.assertEqual(5, planned.plan.stash)
+    local need
+    for _, row in ipairs(world.state:StorageNeeds()) do
+        if row.itemID == RAW then
+            need = row
+        end
+    end
+    test.assertTrue(need ~= nil)
+    test.assertEqual(5, need.need, "the Stash of 5 is credited")
+    local banked = 0
+    for _, job in ipairs(world.state:Jobs(bankCount(world)).leaveBehind) do
+        if job.itemID == RAW and job.craft ~= nil then
+            banked = banked + job.craft.stash
+        end
+    end
+    test.assertEqual(5, banked, "one Stash, from the Craft row only")
+end)
