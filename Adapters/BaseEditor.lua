@@ -485,6 +485,7 @@ function View:Build(parent)
         local offset = math.max(0, math.min(range, (scroll.offset or 0) - delta * (BaseEditor.ROW_HEIGHT + BaseEditor.ROW_GAP)))
         scroll.offset = offset
         scroll:SetVerticalScroll(offset)
+        Theme.MarkScroll(scroll, self.environment)
     end)
     self.scroll, self.list = scroll, list
     -- The list's empty space takes drops too.
@@ -678,8 +679,7 @@ function View:Row(index)
     end)
     -- The mouse wheel steps the count (down stops at 1 on Carry rows, 0 on
     -- Limit rows) and saves it.
-    countBox:EnableMouseWheel(true)
-    countBox:SetScript("OnMouseWheel", function(_, delta)
+    Theme.AmountWheel(countBox, self.scroll, self.environment, function(delta)
         self:StepCount(row, delta)
     end)
     countBox:SetScript("OnEditFocusLost", function()

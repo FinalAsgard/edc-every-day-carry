@@ -3180,6 +3180,91 @@ test.test("the wheel on a focused keep box saves the typed amount, steps it, and
     test.assertEqual(21, world.database.characters.aria.storage[200], "leaving the box doesn't undo the step")
 end)
 
+test.test("scrolling Manage Storage only moves the list: no state change, recompute or redraw per wheel step (#174)", function()
+    local world = newWorld()
+    local clock = 100
+    world.environment.GetTime = function()
+        return clock
+    end
+    local index
+    for index = 1, 40 do
+        world.state:AddStorage(1000 + index)
+    end
+    openStorage(world)
+    world.storage.scroll:SetHeight(300)
+
+    local calls = { changed = 0, entries = 0, saves = 0, refresh = 0 }
+    local state = world.state
+    local changed, entries, saves = state.Changed, state.StorageEntries, state.SaveRequests
+    state.Changed = function(...)
+        calls.changed = calls.changed + 1
+        return changed(...)
+    end
+    state.StorageEntries = function(...)
+        calls.entries = calls.entries + 1
+        return entries(...)
+    end
+    state.SaveRequests = function(...)
+        calls.saves = calls.saves + 1
+        return saves(...)
+    end
+    local refresh = world.storage.Refresh
+    world.storage.Refresh = function(...)
+        calls.refresh = calls.refresh + 1
+        return refresh(...)
+    end
+    local before = {}
+    local itemID, keep
+    for itemID, keep in pairs(world.database.characters.aria.storage) do
+        before[itemID] = keep
+    end
+
+    local scroll = world.storage.scroll
+    local row = storageRows(world)[5]
+    for index = 1, 10 do
+        scroll.scripts.OnMouseWheel(scroll, -1)
+        clock = clock + 0.05
+        -- A keep box slides under the cursor mid-scroll: the step still scrolls.
+        row.keepBox.scripts.OnMouseWheel(row.keepBox, -1)
+        clock = clock + 0.05
+    end
+    test.assertTrue(scroll.offset > 0, "the list scrolled")
+    test.assertEqual(20 * (addon.StorageEditor.ROW_HEIGHT + addon.StorageEditor.ROW_GAP), scroll.offset,
+        "the keep box's steps scrolled the list too")
+    test.assertEqual(0, calls.changed, "no state change per wheel step")
+    test.assertEqual(0, calls.saves, "no requests recompute per wheel step")
+    test.assertEqual(0, calls.entries, "no storage list rebuild per wheel step")
+    test.assertEqual(0, calls.refresh, "no redraw per wheel step")
+    for itemID, keep in pairs(before) do
+        test.assertEqual(keep, world.database.characters.aria.storage[itemID], "keep amounts unchanged")
+    end
+
+    -- Once the list rests, the wheel on a keep box steps its amount again.
+    clock = clock + addon.Theme.SCROLL_LATCH_SECONDS + 0.1
+    local stepped = row.itemID
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    test.assertEqual(before[stepped] + 1, world.database.characters.aria.storage[stepped])
+    test.assertEqual(1, calls.changed)
+end)
+
+test.test("a list editor's count box passes the wheel to the list while it scrolls (#174)", function()
+    local world = newWorld()
+    local clock = 100
+    world.environment.GetTime = function()
+        return clock
+    end
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    world.window:EditList(id)
+    local editor = world.lists.editor
+    local box = editor.rows[1].countBox
+    editor.scroll.scripts.OnMouseWheel(editor.scroll, -1)
+    box.scripts.OnMouseWheel(box, 1)
+    test.assertEqual(5, world.database.lists[id].items[1].count, "mid-scroll: no step")
+    clock = clock + addon.Theme.SCROLL_LATCH_SECONDS + 0.1
+    box.scripts.OnMouseWheel(box, 1)
+    test.assertEqual(6, world.database.lists[id].items[1].count, "at rest: the wheel steps the count")
+end)
+
 test.test("Set storage amount on a Kit check row opens Manage Storage on that item, ready to type", function()
     local world = newWorld()
     makeList(world, "Healer", "cat1", { carry(200, 5) }, true)

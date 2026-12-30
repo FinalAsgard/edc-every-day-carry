@@ -228,6 +228,51 @@ function Theme.ClassNames(environment, users, base)
     return table.concat(parts, ", ")
 end
 
+-- How long after a list's last wheel step the list is still being scrolled:
+-- an amount box that slides under the cursor then passes the wheel on to
+-- the list instead of stepping (and saving) its amount.
+Theme.SCROLL_LATCH_SECONDS = 0.6
+
+local function now(environment)
+    local clock = environment ~= nil and environment.GetTime or nil
+    if type(clock) ~= "function" then
+        return nil
+    end
+    local ok, value = pcall(clock)
+    return ok and tonumber(value) or nil
+end
+
+-- Notes a wheel step on a scrolling list (call it from the list's
+-- OnMouseWheel).
+function Theme.MarkScroll(scroll, environment)
+    scroll.wheelAt = now(environment)
+end
+
+-- Whether `scroll` had a wheel step within SCROLL_LATCH_SECONDS.
+function Theme.Scrolling(scroll, environment)
+    local at, current = scroll ~= nil and scroll.wheelAt or nil, now(environment)
+    return at ~= nil and current ~= nil and current - at >= 0 and current - at < Theme.SCROLL_LATCH_SECONDS
+end
+
+-- Makes the mouse wheel on an amount box inside a scrolling list call
+-- step(delta), except while the list is being scrolled and the box isn't
+-- being typed in: then the step scrolls the list. Stepping saves the amount
+-- and redraws every view, so a box passing under the cursor mid-scroll
+-- must not take the wheel.
+function Theme.AmountWheel(box, scroll, environment, step)
+    box:EnableMouseWheel(true)
+    box:SetScript("OnMouseWheel", function(_, delta)
+        if not box:HasFocus() and Theme.Scrolling(scroll, environment) then
+            local scrollWheel = scroll:GetScript("OnMouseWheel")
+            if scrollWheel ~= nil then
+                scrollWheel(scroll, delta)
+            end
+            return
+        end
+        step(delta)
+    end)
+end
+
 -- Keeps a scroll frame's offset inside its content: when the list shrinks
 -- (rows removed, items no longer short), a stale offset would scroll the
 -- remaining rows out of sight.
