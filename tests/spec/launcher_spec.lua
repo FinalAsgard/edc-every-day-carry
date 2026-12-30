@@ -275,6 +275,21 @@ test.test("it glows while something is short and folded, and updates when bags c
     test.assertTrue(world.button.glow:IsShown(), "over a limit: glowing")
 end)
 
+test.test("a short bank never pulses the button or counts as short: the button follows the Kit only (#178)", function()
+    local world = newWorld({ resting = true, base = { carry(100, 2) } })
+    world.state:SetCounts({ [100] = 2 })
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 10)
+    world.state:SetSource(200, "vendor")
+    world.state:Character().bank = { seenAt = 1, counts = { [200] = 4 } }
+    world.state:Changed()
+    test.assertFalse(world.button.glow:IsShown(), "a complete Kit with a short bank: no pulse")
+    local short, over = world.launcher:Counts()
+    test.assertEqual(0, short)
+    test.assertEqual(0, over)
+    test.assertEqual("Squared away", addon.LauncherState.CountsText(short, over), "the hover text says so")
+end)
+
 test.test("the tooltip shows the counts, or Squared away", function()
     local world = newWorld({ resting = true, base = { carry(100, 2), carry(200, 1) } })
     local shown = {}
@@ -680,6 +695,14 @@ test.test("the Supply glow follows the letter: its attachments and its recipient
     job.value = true
     hooks.OnTextChanged(box)
     test.assertTrue(world.button.glow:IsShown(), "another recipient: the bags are Supply work again")
+end)
+
+test.test("storage-only work at the place does not glow the button (#178)", function()
+    -- The Supply callback reports no work when only storage work is open.
+    local world = newWorld({ resting = true, supplyJob = function()
+        return false
+    end })
+    test.assertFalse(world.button.glow:IsShown(), "storage work alone: no glow")
 end)
 
 test.test("the To box is hooked at the mailbox when it wasn't there at the start, and only once", function()

@@ -192,3 +192,45 @@ test.test("Supply items glow nowhere but the bank and the mailbox", function()
     end
     test.assertEqual(nil, next(PlaceJobs.SupplyItems(nil, { bankRow(), bagRow() })))
 end)
+
+test.test("storage work at a place: bank overage at the bank, Vendor storage shortfalls this merchant sells (#178)", function()
+    local overage = { { itemID = 9, shortfall = 15, inBank = 15 } }
+    local storage = { { itemID = 3, shortfall = 6, source = "vendor", inBank = 0 } }
+    local sells = function(itemID)
+        return itemID == 3
+    end
+    test.assertTrue(PlaceJobs.HasStorageJob("bank", { overage = overage }))
+    test.assertFalse(PlaceJobs.HasStorageJob("bank", { overage = {} }))
+    test.assertTrue(PlaceJobs.HasStorageJob("merchant", { storage = storage, sells = sells }))
+    test.assertFalse(PlaceJobs.HasStorageJob("merchant", { storage = storage, sells = function()
+        return false
+    end }), "this merchant does not sell it")
+    test.assertFalse(PlaceJobs.HasStorageJob("merchant", { storage = { { itemID = 3, shortfall = 6, source = "ah" } },
+        sells = sells }), "not a Vendor source")
+    test.assertFalse(PlaceJobs.HasStorageJob("mailbox", { overage = overage, storage = storage, sells = sells }))
+    test.assertFalse(PlaceJobs.HasStorageJob(nil, { overage = overage }))
+end)
+
+test.test("storage-only work at a place never glows the launcher, but still opens the Storage tab (#178)", function()
+    local overage = { { itemID = 9, shortfall = 15, inBank = 15 } }
+    local jobs = { overage = overage }
+    -- The launcher glows on Kit or Supply work only.
+    test.assertFalse(PlaceJobs.HasKitJob("bank", jobs), "no Kit glow")
+    test.assertFalse(PlaceJobs.HasSupplyJob("bank", jobs), "no Supply glow")
+    test.assertEqual("storage", PlaceJobs.OpenTab("bank", jobs), "the place still opens on Storage")
+end)
+
+test.test("storage work is not Kit work, and opens the Storage tab only when the Kit has nothing to do (#178)", function()
+    local overage = { { itemID = 9, shortfall = 15, inBank = 15 } }
+    test.assertFalse(PlaceJobs.HasKitJob("bank", { overage = overage }), "overage is not a Kit job")
+    test.assertTrue(PlaceJobs.HasJob("bank", { overage = overage }), "but it is a job at the bank")
+    test.assertEqual("storage", PlaceJobs.OpenTab("bank", { overage = overage }))
+    local kit = { stillNeed = { { itemID = 1, shortfall = 2, source = "gather", inBank = 3 } } }
+    kit.overage = overage
+    test.assertEqual("kit", PlaceJobs.OpenTab("bank", kit), "Kit work first")
+    test.assertEqual("supply", PlaceJobs.OpenTab("bank", { overage = overage, supplyWithdrawals = { { itemID = 7, count = 1 } } }),
+        "Supply before Storage")
+    test.assertEqual("kit", PlaceJobs.OpenTab("bank", { overage = {} }))
+    test.assertTrue(PlaceJobs.ShouldOpen({ enabled = true, folded = true, job = PlaceJobs.HasJob("bank", { overage = overage }),
+        inCombat = false }))
+end)

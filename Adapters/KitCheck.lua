@@ -38,7 +38,7 @@ local KitCheck = {
     PROFILE_MENU_MAX = 10,
     IGNORED_MAX = 6,
     -- Kit | Supply: the switch on a character who crafts for others.
-    SUPPLY_TAB_WIDTH = 78,
+    SUPPLY_TAB_WIDTH = 84,
     -- The Storage tab's lines.
     STORAGE_TAB_EMPTY = "Nothing on your storage list yet. Manage Storage adds items.",
     NO_SOURCE_TIP = "No source set. Choose where this comes from.",
@@ -548,7 +548,6 @@ function View:BuildNeed(page)
     need.scroll, need.list = scroll, list
     need.needHeading = Theme.Text(list, "", "semibold", 12, "label")
     need.leaveHeading = Theme.Text(list, "", "semibold", 12, "label")
-    need.storageHeading = Theme.Text(list, "", "semibold", 12, "label")
     need.groupHeadings = {}
     self.need = need
 end
@@ -616,6 +615,14 @@ function View:BuildSupplySwitch(page)
     badge.count = Theme.Text(badge, "0", "semibold", 11, "label")
     badge.count:SetPoint("CENTER", badge, "CENTER", 0, 0)
     switch.badge = badge
+    -- The Storage tab's count: its jobs, gray like Supply's.
+    local storageBadge = self:CreateFrame("Frame", switch.buttons.storage)
+    storageBadge:SetSize(20, 18)
+    storageBadge:SetPoint("RIGHT", switch.buttons.storage, "RIGHT", -6, 0)
+    storageBadge.fill = Theme.Fill(storageBadge, "surface")
+    storageBadge.count = Theme.Text(storageBadge, "0", "semibold", 11, "label")
+    storageBadge.count:SetPoint("CENTER", storageBadge, "CENTER", 0, 0)
+    switch.storageBadge = storageBadge
     switch:Hide()
     self.supplySwitch = switch
 end
@@ -652,9 +659,11 @@ end
 function View:RefreshSupplySwitch(groups)
     local switch = self.supplySwitch
     local count = addon.SupplyGroups.Count(groups)
+    local storageJobs = self.state.ForStorage ~= nil and #self.state:ForStorage() or 0
     switch:Show()
     self.switchHeight = KitCheck.SUPPLY_SWITCH_ROW
     switch.badge.count:SetText(tostring(count))
+    switch.storageBadge.count:SetText(tostring(storageJobs))
     local key, button
     for key, button in pairs(switch.buttons) do
         if key == self.tab then
@@ -926,6 +935,23 @@ function View:StorageTabRow(index)
     return row
 end
 
+-- A row's source line with the bank job after it: what is in the mail on
+-- its way to the bank, and bank overage to take out.
+function KitCheck.StorageLine(entry)
+    local line = entry.line or ""
+    local parts = {}
+    if entry.inMail ~= nil then
+        table.insert(parts, KitCheck.MailPill(entry.inMail))
+    end
+    if (entry.take or 0) > 0 then
+        table.insert(parts, "Take " .. entry.take .. " from bank · over storage")
+    end
+    if #parts == 0 then
+        return line
+    end
+    return line .. (line ~= "" and " · " or "") .. table.concat(parts, " · ")
+end
+
 -- "8 / 10" in the state's color: short (gold), full (muted), over (red).
 function KitCheck.StorageCountText(row)
     if row.bank == nil then
@@ -970,7 +996,7 @@ function View:RefreshStorageTab()
         local name, icon = self.itemInfo:Get(entry.itemID)
         row.icon:SetTexture(icon)
         row.name:SetText(name or entry.name)
-        row.source:SetText(entry.line or "")
+        row.source:SetText(KitCheck.StorageLine(entry))
         row.count:SetText(KitCheck.StorageCountText(entry))
         row.itemID = entry.itemID
         View.PlaceIcon(row, row.warning, entry.noSource and { KitCheck.NO_SOURCE_TIP } or {}, name or entry.name, 0)
@@ -1265,15 +1291,23 @@ end
 
 -- Draws the errand buttons; sets errandHeight (0 with none).
 function View:RefreshErrands()
-    local buttons = self.errands ~= nil and self.errands:Buttons() or {}
+    local all = self.errands ~= nil and self.errands:Buttons() or {}
     local craft = self:CraftSpec()
     if craft ~= nil then
-        table.insert(buttons, craft)
+        table.insert(all, craft)
     end
     -- The storage buttons come last, apart from the need buttons.
     local storageCraft = self:StorageCraftSpec()
     if storageCraft ~= nil then
-        table.insert(buttons, storageCraft)
+        table.insert(all, storageCraft)
+    end
+    -- The Storage tab holds the storage buttons, the other tabs the rest.
+    local buttons = {}
+    local index
+    for index = 1, #all do
+        if (all[index].section == "storage") == (self.tab == "storage") then
+            table.insert(buttons, all[index])
+        end
     end
     local x, line = 0, 0
     local index
@@ -1983,103 +2017,6 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
     return y, rowIndex, groupIndex
 end
 
--- The For Storage section from y: one row per storage shortfall (what the
--- bank is short of, sourced like a need) and per overage to take out of the
--- bank (what a disposition sends elsewhere), or the open-the-bank line when
--- the bank has never been seen. Returns the next y and row index.
-function View:StorageSection(rows, unseen, y, rowIndex)
-    local list = self.need.list
-    local heading = self.need.storageHeading
-    if #rows == 0 and not unseen then
-        heading:Hide()
-        return y, rowIndex
-    end
-    if y > 0 then
-        y = y + KitCheck.SECTION_GAP
-    end
-    heading:SetText("FOR STORAGE" .. (#rows > 0 and (" · " .. #rows) or ""))
-    heading:ClearAllPoints()
-    heading:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
-    heading:Show()
-    y = y + KitCheck.SECTION_HEADING
-    if #rows == 0 then
-        local label = self:PlaceHeading(self.storageLabel)
-        label:SetText(KitCheck.OPEN_BANK_TEXT)
-        label:ClearAllPoints()
-        label:SetPoint("TOPLEFT", list, "TOPLEFT", 2, -y)
-        label:Show()
-        self.storageLabel = self.storageLabel + 1
-        return y + KitCheck.GROUP_HEADING, rowIndex
-    end
-    local index
-    for index = 1, #rows do
-        local entry = rows[index]
-        local row = self:Row(rowIndex)
-        local name, icon = self.itemInfo:Get(entry.itemID)
-        row.itemID = entry.itemID
-        row.sourceId, row.entry, row.derived = nil, nil, nil
-        row.storage = true
-        row.section = entry.kind == "need" and "need" or "leave"
-        row.icon:SetTexture(icon)
-        row.name:SetText(name)
-        row.source:SetText("")
-        row.source:SetWidth(0)
-        -- A pooled row may still carry a Craft shortfall line's clip.
-        if row.source.SetWordWrap ~= nil then
-            row.source:SetWordWrap(true)
-        end
-        row.tooltipLines, row.sourceAge, row.listName, row.group = nil, nil, nil, nil
-        View.PlaceIcon(row, row.warning, {}, name, 0)
-        View.PlaceIcon(row, row.info, {}, name, 0)
-        -- What is in the mail on its way to the bank: a pill, as on a need row.
-        if entry.kind == "need" and entry.inMail ~= nil then
-            View.ShowHint(row, KitCheck.MailPill(entry.inMail), KitCheck.MailText(entry.inMail))
-        else
-            View.ShowHint(row, nil)
-        end
-        local route
-        if entry.kind == "need" then
-            row.count:SetText(KitCheck.CountText(entry.bank + entry.spare, entry.keep))
-            -- Source, then Disposition on the line below, under the name.
-            route = nil
-            row.source:SetText(entry.line or "")
-            local width = row.source:GetStringWidth()
-            local measured = type(width) == "number" and width or 0
-            local room = KitCheck.STORAGE_SOURCE_ROOM
-                - (entry.inMail ~= nil and (KitCheck.HINT_MAX_WIDTH + 6) or 0)
-            if measured > 0 then
-                row.source:SetWidth(math.min(measured + 2, room))
-            end
-        else
-            row.count:SetText("+" .. entry.extra)
-            route = "Take " .. entry.extra .. " from bank · over storage"
-        end
-        row.routeForgotten = false
-        row.route:SetText(route or "")
-        row.route:SetTextColor(Theme.Color("label"))
-        if route ~= nil then
-            row.route:Show()
-        else
-            row.route:Hide()
-        end
-        row.count:ClearAllPoints()
-        if route ~= nil then
-            row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
-        else
-            row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
-        end
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
-        row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
-        local height = KitCheck.CardHeight(row, row.source)
-        row:SetHeight(height)
-        row:Show()
-        y = y + height + KitCheck.ROW_GAP
-        rowIndex = rowIndex + 1
-    end
-    return y, rowIndex
-end
-
 function View:Refresh()
     if self.page == nil then
         return
@@ -2093,11 +2030,9 @@ function View:Refresh()
     self:RefreshSupplySwitch(supplyGroups)
     self:RefreshErrands()
     local need = self.need
-    -- For Storage shows whenever there is a shortfall (or the bank is
-    -- unseen), whether or not the Kit is short.
-    local storageRows = self.state.ForStorage ~= nil and self.state:ForStorage() or {}
-    local storageUnseen = self.state.StorageUnseen ~= nil and self.state:StorageUnseen() or false
-    self.squaredAway = summary.allSet and #storageRows == 0 and not storageUnseen
+    -- Squared away follows the Kit only: storage work (shortfalls, bank
+    -- overage, an unseen bank) lives on the Storage tab.
+    self.squaredAway = summary.allSet
     if self.tab == "supply" then
         need:Hide()
         self.squared:Hide()
@@ -2140,9 +2075,6 @@ function View:Refresh()
                 end
                 return KitCheck.LeaveText(item.extra, item.mode, item.max)
             end, y, rowIndex, groupIndex)
-        self.storageLabel = groupIndex
-        y, rowIndex = self:StorageSection(storageRows, storageUnseen, y, rowIndex)
-        groupIndex = self.storageLabel
         local index
         for index = groupIndex, #need.groupHeadings do
             need.groupHeadings[index]:Hide()

@@ -415,13 +415,16 @@ test.test("bank overage is taken out as an errand and the Kit check says so", fu
     database.characters.aria.bank = { seenAt = 1, counts = { [9001] = 25 } }
     test.assertEqual(15, aria:Summary().overage[1].extra)
     local take
-    for _, job in ipairs(aria:Jobs().stillNeed) do
+    for _, job in ipairs(aria:Jobs().overage) do
         if job.itemID == 9001 then
             take = job
         end
     end
     test.assertEqual(15, take.shortfall)
     test.assertEqual(15, take.inBank)
+    for _, job in ipairs(aria:Jobs().stillNeed) do
+        test.assertFalse(job.itemID == 9001, "the overage is storage work, not a Kit shortfall")
+    end
 end)
 
 test.test("bank overage with a Bank disposition (default or explicit) stays in the bank: no Take, no overage row", function()
@@ -430,7 +433,7 @@ test.test("bank overage with a Bank disposition (default or explicit) stays in t
     aria:SetStorageKeep(9002, 10)
     database.characters.aria.bank = { seenAt = 1, counts = { [9002] = 25 } }
     local function takes()
-        for _, job in ipairs(aria:Jobs().stillNeed) do
+        for _, job in ipairs(aria:Jobs().overage) do
             if job.itemID == 9002 then
                 return true
             end

@@ -496,7 +496,12 @@ local function startInterface(database, characterKey, character)
             -- The open letter is credited (CarryState:CreditSupply) as the
             -- Supply view and Attach do, so the glow stops once Attach has
             -- nothing left.
-            return place ~= nil and next(carry:SupplyPulseItems(place)) ~= nil
+            if place == nil then
+                return false
+            end
+            -- Storage-only work never glows the button: it follows the Kit
+            -- and Supply only. Storage work just picks the tab a place opens on.
+            return next(carry:SupplyPulseItems(place)) ~= nil
         end,
         now = function()
             return client:GetTime()

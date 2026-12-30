@@ -94,11 +94,11 @@ A **Mission profile** is a saved set of your lists for one kind of trip. Each ch
 
 The **Manage Storage** tab is a list, per character, of items to keep in that character's own bank, each with a "keep N" amount. Add items by typing or by dragging from your bags; each row shows the icon, name, keep amount, the bank count as last seen, and a remove button. Right-click a Kit check row and choose **Set storage amount** to open the tab with that item added, scrolled into view and its amount box focused.
 
-- **Open your bank once** so EDC can count it. Until then there are no storage effects, and the Kit check and Supply say "Open your bank once so EDC can count it."
+- **Open your bank once** so EDC can count it. Until then there are no storage effects, and the Storage tab and Supply say "Open your bank once so EDC can count it."
 - **Bank first.** Surplus (what Leave behind lists) first tops the bank up to the keep amount, using the bank as last seen; only the rest goes to the item's disposition. Keep 20, bank has 15, you carry 30 extra: stash 5, then mail, sell or whatever the other 25. The Kit check, the Stash, Attach and Sell buttons, the glow and promised mail all see the split. An item on your storage list but on no carry list is stashed up to the keep amount too, and its excess goes by disposition.
 - **Supply holds it back.** The keep amount is reserved like your own need, so Supply never offers it to alts.
 - **Bank colors.** With the bank open, a stored item's stacks are yellow while the bank holds fewer than the keep amount and red on the stacks over it (counted across all your bank tabs and bags). With the Bank disposition the overage simply stays in the bank. With any other disposition (Mail, Vendor, AH, Destroy...) EDC plans to take it out (a **Take**) and send it on.
-- **Shortfalls are needs.** When the bank plus your spare bag stock is below the keep amount, the gap is a storage need, sourced like any other (Craft, Vendor, From, AH, Gather). Supply always lists them under **For my bank**, and the Supply tab is always shown. The Kit check has a third section, **For Storage**, listing every storage shortfall and any overage to take out, whether or not your Kit is short. Its errand buttons are separate from the red need buttons so you can skip them in a hurry: **Buy N for storage** at a merchant and **Craft N <item> for storage** with the profession open.
+- **Shortfalls are needs.** When the bank plus your spare bag stock is below the keep amount, the gap is a storage need, sourced like any other (Craft, Vendor, From, AH, Gather). Supply always lists them under **For my bank**, and the Supply tab is always shown. The **Storage** tab lists every stored item and carries the bank jobs: every storage shortfall you can act on in town, stock in the mail, and any overage to take out. The Kit tab has no storage section, and a short bank never stops **Squared away** (it follows the Kit only) or pulses the button. The Storage tab's errand buttons are separate from the red Kit buttons so you can skip them in a hurry: **Buy N for storage** at a merchant, **Craft N <item> for storage** with the profession open, and **Take N** for bank overage at the bank. The Storage tab shows a gray count, but storage work alone never makes the launcher button glow or pulse (it follows the Kit and Supply only); the window opens on the Storage tab at the matching place only when the Kit and Supply have nothing to do there. Stashing surplus from your bags into the bank, including the top-up, stays on the Kit tab.
 
 ### The starter kit
 
@@ -116,7 +116,7 @@ The compact window compares your bags, reagent bag and worn gear (never the bank
 
 - **Still need**: missing and short items, as "have / need", missing first.
 - **Leave behind**: anything you carry too much of, with how many to leave: "Peacebloom 12 (limit 0)", "Conjured Water 8 (carry 20)". Carry rows with Allow extras never land here.
-- **Squared away** when both are empty.
+- **Squared away** when both are empty. Storage work (a short or over bank, an unseen bank) lives on the Storage tab and never blocks it.
 
 ### Sources, dispositions and errands
 
@@ -144,7 +144,7 @@ On a character that crafts something another character needs, the Kit check gets
 - **Craft**: what to make, with the reagents it takes.
 - Supply works from **requests**. Each character works out what it needs from your other characters (Craft on or From them, its bank's storage needs too) from its own live bags and saves it when it logs in or its needs change, so Supply lists only what you were asked for: "Stormblessed asked for 20 Linen Cloth", "Craft 5 Heavy Linen Bandage for Stormblessed", with "for their bank" on a storage part. A request over a day old is dimmed with its age. **Log in each character once** after updating so it can send its requests.
 - **The right place glows**: with the bank open, the slots holding items you owe alts pulse, and the launcher button glows at the bank and at a mailbox with something to send. The Kit check opens on Kit when Kit has work, and on Supply only when Supply is the only work.
-- **In the mail.** When you send a letter carrying what an alt asked for, EDC notes those items as in the mail to them (up to what they asked for) and Supply stops asking for them. Their Kit check shows "20 in mail" instead of short (hover it for who sent it), including on For Storage rows, and no Buy or Craft for that part. It clears when they take the items from the mailbox, or when their bags cover the need, and after 30 days (how long WoW keeps a letter) in any case. `/edc probe mail` reports whether the mail calls EDC needs exist on your client.
+- **In the mail.** When you send a letter carrying what an alt asked for, EDC notes those items as in the mail to them (up to what they asked for) and Supply stops asking for them. Their Kit check shows "20 in mail" instead of short (hover it for who sent it), their Storage tab shows "20 in mail" on a stored item for what is on its way to the bank, and there is no Buy or Craft for that part. It clears when they take the items from the mailbox, or when their bags cover the need, and after 30 days (how long WoW keeps a letter) in any case. `/edc probe mail` reports whether the mail calls EDC needs exist on your client.
 
 ### The Craft button
 

@@ -1072,7 +1072,7 @@ test.test("a remainder row after the bank part sits under In the mail when the m
     test.assertTrue(shown:find("9 in mail", 1, true) ~= nil, shown)
 end)
 
-test.test("a For Storage row shows what is in the mail for the bank as a pill", function()
+test.test("a Storage tab row shows what is in the mail for the bank, and the Kit tab has no For Storage row (#178)", function()
     local state, database = supplyWorld(nil)
     local record = database.characters.aria
     record.bank = { seenAt = 1, counts = { [1] = 2 } }
@@ -1084,13 +1084,8 @@ test.test("a For Storage row shows what is in the mail for the bank as a pill", 
     state:Changed()
     local view = kitCheck(state)
     local shown = table.concat(FakeFrames.visibleTexts(view.environment, view.page), "\n")
+    test.assertTrue(shown:find("6 in mail", 1, true) == nil, "not on the Kit tab: " .. shown)
+    view:SelectTab("storage")
+    shown = table.concat(FakeFrames.visibleTexts(view.environment, view.page), "\n")
     test.assertTrue(shown:find("6 in mail", 1, true) ~= nil, shown)
-    local pill = view.rows[1].bank
-    local tooltip = {}
-    view.environment.GameTooltip = { SetOwner = function() end, Show = function() end,
-        SetText = function(_, text)
-            tooltip.text = text
-        end }
-    pill.scripts.OnEnter(pill)
-    test.assertEqual("6 in the mail from Druid · check your mail", tooltip.text)
 end)

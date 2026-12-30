@@ -116,20 +116,52 @@ function PlaceJobs.HasKitJob(place, jobs)
     return false
 end
 
--- Whether there's an errand at `place` now: Kit work or Supply work.
+-- Whether there's Storage work at `place` now: bank overage to take out at
+-- the bank, Vendor-sourced storage shortfalls this merchant sells.
+-- jobs.overage and jobs.storage are CarryState:Jobs' lists; jobs.sells as
+-- for HasKitJob. Storage work never glows or pulses the button (it follows
+-- the Kit and Supply only), but it opens the Storage tab at its place when the
+-- Kit and Supply have nothing to do.
+function PlaceJobs.HasStorageJob(place, jobs)
+    jobs = jobs or {}
+    if not PlaceJobs.ERRANDS[place] then
+        return false
+    end
+    if place == "bank" then
+        return #(jobs.overage or {}) > 0
+    end
+    if place == "merchant" then
+        local index
+        for index = 1, #(jobs.storage or {}) do
+            local item = jobs.storage[index]
+            if item.source == "vendor" and (item.shortfall or 0) > 0 and jobs.sells ~= nil
+                and jobs.sells(item.itemID)
+            then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Whether there's an errand at `place` now: Kit, Supply or Storage work.
 function PlaceJobs.HasJob(place, jobs)
     return PlaceJobs.HasKitJob(place, jobs or {}) or PlaceJobs.HasSupplyJob(place, jobs)
+        or PlaceJobs.HasStorageJob(place, jobs)
 end
 
 -- The Kit check tab an auto-open at `place` shows: Kit when it has work
--- there (the Supply tab's badge shows the rest), "supply" only when Supply
--- is all there is, else "kit".
+-- there (the other tabs' badges show the rest), then Supply, then Storage
+-- when that is all there is, else "kit".
 function PlaceJobs.OpenTab(place, jobs)
     if PlaceJobs.HasKitJob(place, jobs or {}) then
         return "kit"
     end
     if PlaceJobs.HasSupplyJob(place, jobs) then
         return "supply"
+    end
+    if PlaceJobs.HasStorageJob(place, jobs) then
+        return "storage"
     end
     return "kit"
 end
