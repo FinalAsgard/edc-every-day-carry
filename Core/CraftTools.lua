@@ -45,6 +45,18 @@ function CraftTools.Plan(crafts, have, findByName)
                 table.insert(order, craft.itemID)
             end
             local once = seen[craft.itemID]
+            -- A Craft into's other reagents: held at the amount its crafts
+            -- take, the bank topping up what the bags lack.
+            local held
+            for _, held in ipairs(craft.reagents or {}) do
+                if (have(held.itemID) or 0) > 0 and not once["reagent:" .. held.itemID] then
+                    once["reagent:" .. held.itemID] = true
+                    local hold = holds[held.itemID] or { from = {} }
+                    holds[held.itemID] = hold
+                    table.insert(hold.from, { craftedItemID = craft.itemID, crafts = craft.crafts or 1,
+                        perCraft = held.count / (craft.crafts or 1), need = held.count, reagent = true })
+                end
+            end
             local tools, places = addon.RecipeBook.Requirements(recipe)
             local toolIndex
             for toolIndex = 1, #tools do
@@ -95,13 +107,24 @@ function CraftTools.Hold(requirements, holds, nameOf)
     for itemID, hold in pairs(holds or {}) do
         local base = merged[itemID]
         local label = addon.DerivedNeeds.Label(hold.from, nameOf)
+        -- A tool is held at 1; a craft's reagent at what the crafts take
+        -- (the most any one plan asks, never added to a need that is
+        -- already as large), with no top, so what the bags hold beyond it
+        -- is not flagged as extra.
+        local target, reagent = 1, false
+        local part
+        for _, part in ipairs(hold.from) do
+            target = math.max(target, part.need or 1)
+            reagent = reagent or part.reagent == true
+        end
         local result
         if base == nil then
-            result = { itemID = itemID, min = 1, max = 1, extrasAllowed = false, maxMode = "carry",
+            result = { itemID = itemID, min = target, max = reagent and addon.Requirement.UNBOUNDED or target,
+                extrasAllowed = reagent, maxMode = "carry",
                 minSource = label, maxSource = label, minSourceDerived = true }
         else
             local unbounded = base.max == addon.Requirement.UNBOUNDED
-            if base.min >= 1 and (unbounded or base.max >= 1) then
+            if base.min >= target and (unbounded or base.max >= target) then
                 result = nil
             else
                 result = {}
@@ -109,15 +132,15 @@ function CraftTools.Hold(requirements, holds, nameOf)
                 for field, value in pairs(base) do
                     result[field] = value
                 end
-                if base.min < 1 then
-                    result.min = 1
+                if base.min < target then
+                    result.min = target
                     result.minSource = label
                     result.minSourceId = nil
                     result.minEntry = nil
                     result.minSourceDerived = true
                 end
-                if not unbounded and base.max < 1 then
-                    result.max = 1
+                if not unbounded and base.max < target then
+                    result.max = target
                 end
             end
         end

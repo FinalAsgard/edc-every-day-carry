@@ -220,7 +220,7 @@ function State:CraftOffer(itemID, extra)
         if recipes[index].recipeID == recipeID then
             return { recipeID = recipeID, itemID = recipes[index].itemID, perCraft = recipes[index].perCraft,
                 count = addon.RecipeBook.CraftCount(extra, recipes[index].perCraft),
-                tools = recipes[index].tools, places = recipes[index].places }
+                tools = recipes[index].tools, places = recipes[index].places, reagents = recipes[index].reagents }
         end
     end
     return nil
@@ -236,6 +236,27 @@ function State:CraftPlan(itemID, extra)
         return nil
     end
     local plan = addon.RecipeBook.Borrow(extra, offer.perCraft, self:Storage()[itemID], self:BankCount(itemID))
+    -- The recipe's other reagents: the bags cover them, or the bank tops up
+    -- the shortfall (plan.holds, held like a tool in the Kit); when the two
+    -- together fall short nothing is crafted (plan.missing, shown in red).
+    if plan.covered and plan.count > 0 then
+        local record = self:Character()
+        local others = addon.RecipeBook.OtherReagents(offer.reagents, itemID, plan.count, function(reagentID)
+            return Ignores.IsIgnored(record, Ignores.RECIPES, reagentID)
+        end)
+        local holds, missing = addon.RecipeBook.CoverOthers(others, function(reagentID)
+            return self.counts[reagentID] or 0
+        end, function(reagentID)
+            return self:BankCount(reagentID) or 0
+        end)
+        plan.others = others
+        if #missing > 0 then
+            plan.covered = false
+            plan.missing = missing
+        else
+            plan.holds = holds
+        end
+    end
     return { offer = offer, plan = plan }
 end
 
@@ -422,7 +443,8 @@ function State:PlannedCrafts(summary, crafts)
             local into = self:CraftPlan(row.itemID, row.extra)
             if into ~= nil and into.plan.covered and into.plan.count > 0 then
                 table.insert(planned, { itemID = into.offer.itemID,
-                    recipe = { tools = into.offer.tools, places = into.offer.places } })
+                    recipe = { tools = into.offer.tools, places = into.offer.places },
+                    reagents = into.plan.holds, crafts = into.plan.count })
             end
         end
     end
@@ -1189,6 +1211,12 @@ function State:Jobs(bankCount)
             if offer ~= nil then
                 local plan = addon.RecipeBook.Borrow(row.extra, offer.perCraft, self:Storage()[row.itemID],
                     bankCount ~= nil and bankCount(row.itemID) or nil)
+                -- The recipe's other reagents the bags and bank can't cover:
+                -- nothing is crafted.
+                local full = plan.covered and plan.count > 0 and self:CraftPlan(row.itemID, row.extra) or nil
+                if full ~= nil and full.plan.missing ~= nil then
+                    plan.covered, plan.missing = false, full.plan.missing
+                end
                 row.craft = plan
                 if plan.covered and plan.borrow > 0 then
                     table.insert(jobs.borrows, { itemID = row.itemID, count = plan.borrow })
@@ -1262,10 +1290,9 @@ function State:StorageNeeds(gross, own)
     for at = 1, #summary.leaveBehind do
         local row = summary.leaveBehind[at]
         local routes = self:Routes(row.itemID)
-        local offer = (not routes.undecided and routes.action == "craft") and self:CraftOffer(row.itemID, row.extra) or nil
-        if offer ~= nil then
-            local plan = addon.RecipeBook.Borrow(row.extra, offer.perCraft, self:Storage()[row.itemID],
-                self:BankCount(row.itemID))
+        local into = (not routes.undecided and routes.action == "craft") and self:CraftPlan(row.itemID, row.extra) or nil
+        if into ~= nil then
+            local plan = into.plan
             if plan.covered and plan.stash > 0 then
                 stash[row.itemID] = (stash[row.itemID] or 0) + plan.stash
             end

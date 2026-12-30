@@ -1160,7 +1160,23 @@ function View:CraftSpec()
                         end
                     end
                 end
-                local offer = self.crafter:Offer(craft.itemID, craft.count, leaveReserved, craft.recipeID)
+                -- The recipe's other reagents are the craft's to use: what a
+                -- Kit or Supply need holds of them is not left out twice.
+                local reserved = leaveReserved
+                if #(planned.plan.others or {}) > 0 then
+                    reserved = {}
+                    local reservedID, reservedCount
+                    for reservedID, reservedCount in pairs(leaveReserved) do
+                        reserved[reservedID] = reservedCount
+                    end
+                    local slot, choice
+                    for slot = 1, #planned.plan.others do
+                        for choice = 1, #planned.plan.others[slot].itemIDs do
+                            reserved[planned.plan.others[slot].itemIDs[choice]] = nil
+                        end
+                    end
+                end
+                local offer = self.crafter:Offer(craft.itemID, craft.count, reserved, craft.recipeID)
                 if offer ~= nil then
                     return spec(craft.itemID, offer, craft.count, row.name, craft.recipeID)
                 end
@@ -1668,6 +1684,20 @@ function View:LeaveLabel(item, routes)
     return addon.RowRoutes.ActionLabel(routes)
 end
 
+-- "Need 2 more Heavy Silk Thread to craft" for a Craft into Leave behind row
+-- whose other reagents the bags and bank can't cover, else nil.
+function View:CraftShortText(item)
+    local routes = self.state:Routes(item.itemID)
+    if routes.action ~= "craft" or routes.undecided or (item.extra or 0) <= 0 then
+        return nil
+    end
+    local planned = self.state:CraftPlan(item.itemID, item.extra)
+    if planned == nil then
+        return nil
+    end
+    return addon.RecipeBook.MissingText(planned.plan.missing, self.state.nameOf)
+end
+
 -- The tools a craft is missing and the places it stands at (CraftTools),
 -- for the craft row: a Craft source need's own row, or a Craft into Leave
 -- behind row (the crafted item's). Nil for any other row.
@@ -1908,6 +1938,14 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             local missingText = addon.CraftTools ~= nil and addon.CraftTools.MissingText(note) or nil
             if missingText ~= nil then
                 table.insert(warnings, 1, missingText)
+            end
+            -- A Craft into the bags and bank can't supply the recipe's other
+            -- reagents for: nothing is crafted, and the red line says why.
+            local short = section == "leave" and not covered and self:CraftShortText(item) or nil
+            if short ~= nil then
+                table.insert(warnings, 1, short)
+                row.source:SetText(row.source:GetText() .. (row.source:GetText() ~= "" and " · " or "")
+                    .. Theme.ColorCode("over") .. short .. "|r")
             end
             local offset = View.PlaceIcon(row, row.warning, warnings, name, 0)
             View.PlaceIcon(row, row.info, self:InfoLines(row.section, item, covered), name, offset)

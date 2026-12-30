@@ -264,7 +264,7 @@ function RecipeBook.ByReagent(cache, itemID)
             if perCraft > 0 and (current == nil or better(recipe, current)) then
                 found[crafted] = { itemID = crafted, recipeID = recipe.recipeID, perCraft = perCraft,
                     minYield = recipe.minYield, profession = profession.name, tools = recipe.tools,
-                    places = recipe.places }
+                    places = recipe.places, reagents = recipe.reagents }
             end
         end
     end
@@ -316,6 +316,84 @@ function RecipeBook.Borrow(surplus, perCraft, keep, bank)
     local take = math.max(0, -diff)
     local lendable = math.max(0, math.min(keep, bank))
     return { count = count, borrow = take, stash = math.max(0, diff), covered = take <= lendable }
+end
+
+-- What `crafts` crafts of a recipe take besides `itemID` (the reagent being
+-- crafted from, which Borrow accounts for): one { itemIDs, count (crafts x
+-- per craft) } per other reagent slot, in the recipe's order. A slot whose
+-- first item `ignored(itemID)` says is ignored on the recipes list is left
+-- out.
+function RecipeBook.OtherReagents(reagents, itemID, crafts, ignored)
+    local others = {}
+    if type(reagents) ~= "table" or type(crafts) ~= "number" or crafts <= 0 then
+        return others
+    end
+    local slot
+    for slot = 1, #reagents do
+        local reagent = reagents[slot]
+        local own = false
+        local choice
+        for choice = 1, #reagent.itemIDs do
+            if reagent.itemIDs[choice] == itemID then
+                own = true
+            end
+        end
+        if not own and not (ignored ~= nil and ignored(reagent.itemIDs[1])) then
+            table.insert(others, { itemIDs = reagent.itemIDs, count = crafts * reagent.count })
+        end
+    end
+    return others
+end
+
+-- Whether the bags and bank hold `others` (OtherReagents). bags(itemID),
+-- bank(itemID) -> counts. Returns
+--   holds   { { itemID, count } ... } what each slot's stock covers, bags
+--           first within an item (the shortfall of the bags is taken from
+--           the bank)
+--   missing { { itemID (the slot's first), short } ... } slots the two
+--           together can't cover
+-- A slot taking several item IDs (quality ranks) counts them all.
+function RecipeBook.CoverOthers(others, bags, bank)
+    local holds, missing = {}, {}
+    local slot
+    for slot = 1, #(others or {}) do
+        local other = others[slot]
+        local stock = {}
+        local total = 0
+        local choice
+        for choice = 1, #other.itemIDs do
+            stock[choice] = (bags(other.itemIDs[choice]) or 0) + (bank(other.itemIDs[choice]) or 0)
+            total = total + stock[choice]
+        end
+        if total < other.count then
+            table.insert(missing, { itemID = other.itemIDs[1], short = other.count - total })
+        else
+            local remaining = other.count
+            for choice = 1, #other.itemIDs do
+                local take = math.min(remaining, stock[choice])
+                if take > 0 then
+                    table.insert(holds, { itemID = other.itemIDs[choice], count = take })
+                    remaining = remaining - take
+                end
+            end
+        end
+    end
+    return holds, missing
+end
+
+-- "Need 2 more Heavy Silk Thread to craft" (several: "Need 2 more A, 1 more
+-- B to craft"), or nil when nothing is missing. nameOf(itemID) names them.
+function RecipeBook.MissingText(missing, nameOf)
+    if type(missing) ~= "table" or #missing == 0 then
+        return nil
+    end
+    local parts = {}
+    local index
+    for index = 1, #missing do
+        local name = nameOf ~= nil and nameOf(missing[index].itemID) or nil
+        parts[index] = missing[index].short .. " more " .. tostring(name or ("item " .. tostring(missing[index].itemID)))
+    end
+    return "Need " .. table.concat(parts, ", ") .. " to craft"
 end
 
 -- A repaired copy of a saved cache: only well-formed professions and recipe
