@@ -3094,6 +3094,18 @@ test.test("the Kit check's Lists dropdown is the shared ListsMenu widget", funct
     test.assertFalse(world.kitCheck.listsMenu:IsShown(), "the chip toggles it closed")
 end)
 
+-- Runs every waiting timer (the fake C_Timer keeps adding to the same table).
+local function runTimers(world)
+    local pending = {}
+    while #world.timers > 0 do
+        table.insert(pending, table.remove(world.timers, 1))
+    end
+    local index
+    for index = 1, #pending do
+        pending[index]()
+    end
+end
+
 local function openStorage(world)
     world.window:Show()
     world.window:ShowPage("storage")
@@ -3162,6 +3174,7 @@ test.test("the Manage Storage page takes drops from the bags and edits the keep 
     row.keepBox.scripts.OnEditFocusLost(row.keepBox)
     test.assertEqual(20, world.database.characters.aria.storage[200])
     row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    runTimers(world)
     test.assertEqual(21, world.database.characters.aria.storage[200])
 end)
 
@@ -3174,6 +3187,8 @@ test.test("the wheel on a focused keep box saves the typed amount, steps it, and
     row.keepBox:SetFocus()
     row.keepBox:SetText("20")
     row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    test.assertEqual(20, world.database.characters.aria.storage[200], "the typed 20 is saved at once")
+    runTimers(world)
     test.assertEqual(21, world.database.characters.aria.storage[200], "20 typed, then one step up")
     test.assertEqual("21", row.keepBox:GetText(), "the focused box shows the step")
     row.keepBox:ClearFocus()
@@ -3243,8 +3258,140 @@ test.test("scrolling Manage Storage only moves the list: no state change, recomp
     clock = clock + addon.Theme.SCROLL_LATCH_SECONDS + 0.1
     local stepped = row.itemID
     row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    runTimers(world)
     test.assertEqual(before[stepped] + 1, world.database.characters.aria.storage[stepped])
     test.assertEqual(1, calls.changed)
+end)
+
+local function countChanges(world)
+    local calls = { changed = 0, saves = 0 }
+    local state = world.state
+    local changed, saves = state.Changed, state.SaveRequests
+    state.Changed = function(...)
+        calls.changed = calls.changed + 1
+        return changed(...)
+    end
+    state.SaveRequests = function(...)
+        calls.saves = calls.saves + 1
+        return saves(...)
+    end
+    return calls
+end
+
+test.test("rolling the wheel on a keep box shows each step at once and saves and recalculates once (#174)", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 5)
+    openStorage(world)
+    local row = storageRows(world)[1]
+    local calls = countChanges(world)
+    local index
+    for index = 1, 12 do
+        row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+        test.assertEqual(tostring(5 + index), row.keepBox:GetText(), "each step shows at once")
+    end
+    test.assertEqual(0, calls.changed, "no save or recalculation while the wheel rolls")
+    test.assertEqual(5, world.database.characters.aria.storage[200])
+    runTimers(world)
+    test.assertEqual(17, world.database.characters.aria.storage[200])
+    test.assertEqual(1, calls.changed, "one save for the whole roll")
+    test.assertEqual(1, calls.saves, "one requests recalculation for the whole roll")
+    test.assertEqual("17", row.keepBox:GetText())
+    runTimers(world)
+    test.assertEqual(1, calls.changed, "nothing left to save")
+end)
+
+test.test("a keep box's wheel steps save at once when the mouse leaves or the box loses focus (#174)", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 5)
+    openStorage(world)
+    local row = storageRows(world)[1]
+    local calls = countChanges(world)
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    row.keepBox.scripts.OnLeave(row.keepBox)
+    test.assertEqual(7, world.database.characters.aria.storage[200], "the mouse leaving saves")
+    test.assertEqual(1, calls.changed)
+    runTimers(world)
+    test.assertEqual(1, calls.changed, "the timer finds nothing left")
+
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, -1)
+    row.keepBox.scripts.OnEditFocusLost(row.keepBox)
+    test.assertEqual(6, world.database.characters.aria.storage[200], "losing focus saves")
+    test.assertEqual(2, calls.changed, "once, not again for the same text")
+
+    -- Typing and Enter still save at once.
+    row.keepBox:SetFocus()
+    row.keepBox:SetText("30")
+    row.keepBox.scripts.OnEnterPressed(row.keepBox)
+    row.keepBox.scripts.OnEditFocusLost(row.keepBox)
+    test.assertEqual(30, world.database.characters.aria.storage[200])
+end)
+
+test.test("a keep box's pending wheel steps still save to their item after the row is reused or the window closes (#174)", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 5)
+    world.state:AddStorage(300)
+    world.state:SetStorageKeep(300, 8)
+    openStorage(world)
+    local row = storageRows(world)[1]
+    local first = row.itemID
+    local other = first == 200 and 300 or 200
+    local before = world.database.characters.aria.storage[first]
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    -- Another change redraws the page mid-pause: the box keeps showing the steps.
+    world.state:Changed()
+    test.assertEqual(tostring(before + 2), row.keepBox:GetText())
+    -- The row is reused for the other item, and the window closes.
+    world.state:RemoveStorage(first)
+    test.assertEqual(other, row.itemID)
+    world.state:AddStorage(first)
+    world.state:SetStorageKeep(first, before)
+    world.window:Hide()
+    runTimers(world)
+    test.assertEqual(before + 2, world.database.characters.aria.storage[first], "saved to the item that was stepped")
+    test.assertEqual(other == 200 and 5 or 8, world.database.characters.aria.storage[other], "the other item is untouched")
+end)
+
+test.test("rolling the wheel on a list editor's count box saves once (#174)", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    world.window:EditList(id)
+    local box = world.lists.editor.rows[1].countBox
+    local calls = countChanges(world)
+    local index
+    for index = 1, 10 do
+        box.scripts.OnMouseWheel(box, 1)
+    end
+    test.assertEqual("15", box:GetText())
+    test.assertEqual(5, world.database.lists[id].items[1].count)
+    test.assertEqual(0, calls.changed)
+    runTimers(world)
+    test.assertEqual(15, world.database.lists[id].items[1].count)
+    test.assertEqual(1, calls.changed, "one save for the whole roll")
+end)
+
+test.test("rolling the wheel on a Mission Profiles count box saves once (#174)", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, id, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+    local row = editorRow(world, "Major Healing Potion", "carry")
+    local calls = countChanges(world)
+    local index
+    for index = 1, 10 do
+        row.countBox.scripts.OnMouseWheel(row.countBox, 1)
+    end
+    test.assertEqual("15", row.countBox:GetText())
+    test.assertEqual(0, calls.changed)
+    runTimers(world)
+    test.assertEqual(15, world.database.lists[id].items[1].count)
+    test.assertEqual(1, calls.changed, "one save for the whole roll")
 end)
 
 test.test("a list editor's count box passes the wheel to the list while it scrolls (#174)", function()
@@ -3262,6 +3409,7 @@ test.test("a list editor's count box passes the wheel to the list while it scrol
     test.assertEqual(5, world.database.lists[id].items[1].count, "mid-scroll: no step")
     clock = clock + addon.Theme.SCROLL_LATCH_SECONDS + 0.1
     box.scripts.OnMouseWheel(box, 1)
+    runTimers(world)
     test.assertEqual(6, world.database.lists[id].items[1].count, "at rest: the wheel steps the count")
 end)
 

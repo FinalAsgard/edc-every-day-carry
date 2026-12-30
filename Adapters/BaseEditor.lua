@@ -209,6 +209,7 @@ function View:Retarget()
     local index
     for index = 1, #self.rows do
         local box = self.rows[index].countBox
+        Theme.FlushSave(box)
         if box:HasFocus() then
             box:ClearFocus()
         end
@@ -515,8 +516,11 @@ end
 
 -- Saves what's in a count box, or puts the saved count back.
 function View:CommitCount(row)
+    -- Unsaved wheel steps first; nothing more to save if the box still shows them.
+    local flushed = Theme.FlushSave(row.countBox)
     -- A row removed while its box had focus has nothing to save.
-    if row.itemID == nil or addon.ListEditing.Find(self:Entries(), row.itemID) == nil then
+    local index = row.itemID ~= nil and addon.ListEditing.Find(self:Entries(), row.itemID) or nil
+    if index == nil or (flushed and tostring(self:Entries()[index].count) == row.countBox:GetText()) then
         return
     end
     local ok = self:Target():SetCount(row.itemID, row.countBox:GetText())
@@ -530,17 +534,28 @@ function View:CommitCount(row)
 end
 
 -- One mouse-wheel notch on a row's count box. Starts from what's typed
--- there when it's a valid count, else from the saved count.
+-- there when it's a valid count, else from the saved count. The box shows
+-- the new count at once; it is saved once the wheel rests (Theme.DeferSave).
 function View:StepCount(row, delta)
-    local index = row.itemID and addon.ListEditing.Find(self:Entries(), row.itemID)
+    local itemID = row.itemID
+    local index = itemID and addon.ListEditing.Find(self:Entries(), itemID)
     if index == nil then
         return
     end
     local current = addon.ListEditing.ParseCount(row.countBox:GetText()) or self:Entries()[index].count
     local count = addon.ListEditing.StepCount(current, delta, self:Entries()[index].mode)
     row.countBox:SetText(tostring(count))
+    local target = self:Target()
     if count ~= self:Entries()[index].count then
-        self:Target():SetCount(row.itemID, count)
+        Theme.DeferSave(row.countBox, self.environment, itemID, count, function()
+            local at = addon.ListEditing.Find(target.entries, itemID)
+            if at ~= nil and target.entries[at].count ~= count then
+                target:SetCount(itemID, count)
+            end
+        end)
+    elseif Theme.PendingValue(row.countBox, itemID) ~= nil then
+        -- Stepped back to the saved count: nothing left to save.
+        row.countBox.pendingSave = nil
     end
 end
 
@@ -762,7 +777,7 @@ function View:Section(heading, hint, title, entries, y, rowIndex)
         row.name:SetWidth(math.min(type(width) == "number" and width + 2 or nameLimit, nameLimit))
         -- Never overwrite what the player is typing.
         if not row.countBox:HasFocus() then
-            row.countBox:SetText(tostring(entry.count))
+            row.countBox:SetText(tostring(Theme.PendingValue(row.countBox, entry.itemID) or entry.count))
         end
         row.allowExtras = entry.mode ~= "limit" and entry.allowExtras == true
         if row.allowExtras then

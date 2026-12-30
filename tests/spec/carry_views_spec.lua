@@ -883,17 +883,22 @@ test.test("the mouse wheel over a count box steps the count and saves it", funct
     local box = world.editor.rows[1].countBox
 
     box.scripts.OnMouseWheel(box, 1)
+    test.assertEqual("3", box.text, "the box shows the step at once")
+    test.assertEqual(2, base[1].count, "saved once the wheel rests")
+    runTimers(world)
     test.assertEqual(3, base[1].count)
     test.assertEqual("3", box.text)
     box.scripts.OnMouseWheel(box, -1)
     box.scripts.OnMouseWheel(box, -1)
     box.scripts.OnMouseWheel(box, -1)
+    runTimers(world)
     test.assertEqual(1, base[1].count, "floors at 1")
     test.assertEqual("1", box.text)
 
     box:SetFocus()
     box:SetText("40")
     box.scripts.OnMouseWheel(box, 1)
+    runTimers(world)
     test.assertEqual(41, base[1].count, "steps from what's typed")
     test.assertEqual("41", box.text)
 end)
@@ -906,6 +911,7 @@ test.test("the mouse wheel takes a Limit row down to Never", function()
 
     row.countBox.scripts.OnMouseWheel(row.countBox, -1)
     row.countBox.scripts.OnMouseWheel(row.countBox, -1)
+    runTimers(world)
 
     test.assertEqual(0, base[1].count)
     test.assertEqual("0", row.countBox.text)

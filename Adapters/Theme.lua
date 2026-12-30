@@ -258,7 +258,8 @@ end
 -- step(delta), except while the list is being scrolled and the box isn't
 -- being typed in: then the step scrolls the list. Stepping saves the amount
 -- and redraws every view, so a box passing under the cursor mid-scroll
--- must not take the wheel.
+-- must not take the wheel. The mouse leaving the box saves a deferred
+-- wheel step at once (Theme.DeferSave).
 function Theme.AmountWheel(box, scroll, environment, step)
     box:EnableMouseWheel(true)
     box:SetScript("OnMouseWheel", function(_, delta)
@@ -271,6 +272,56 @@ function Theme.AmountWheel(box, scroll, environment, step)
         end
         step(delta)
     end)
+    box:SetScript("OnLeave", function()
+        Theme.FlushSave(box)
+    end)
+end
+
+-- How long the wheel must rest on an amount box before its new amount is
+-- saved: a save reruns the whole requests calculation and redraws every
+-- view, so a fast roll saves once instead of on every step.
+Theme.WHEEL_SAVE_SECONDS = 0.4
+
+-- Saves an amount box's wheel steps once the wheel rests: `save` (which
+-- holds the item and amount, so it still saves the right item after the
+-- row is reused or the window closes) runs WHEEL_SAVE_SECONDS after the
+-- last call, or sooner by Theme.FlushSave. `itemID` and `value` are what
+-- the box shows meanwhile (Theme.PendingValue). Without C_Timer it saves
+-- at once. No OnUpdate: nothing runs while idle.
+function Theme.DeferSave(box, environment, itemID, value, save)
+    box.pendingSave = { itemID = itemID, value = value, save = save }
+    box.saveSerial = (box.saveSerial or 0) + 1
+    local serial = box.saveSerial
+    local timer = environment ~= nil and environment.C_Timer or nil
+    if type(timer) ~= "table" or type(timer.After) ~= "function" then
+        Theme.FlushSave(box)
+        return
+    end
+    timer.After(Theme.WHEEL_SAVE_SECONDS, function()
+        if box.saveSerial == serial then
+            Theme.FlushSave(box)
+        end
+    end)
+end
+
+-- Runs an amount box's deferred save now. Returns whether there was one.
+function Theme.FlushSave(box)
+    local pending = box ~= nil and box.pendingSave or nil
+    if pending == nil then
+        return false
+    end
+    box.pendingSave = nil
+    pending.save()
+    return true
+end
+
+-- The amount a box's unsaved wheel steps reached for itemID, or nil.
+function Theme.PendingValue(box, itemID)
+    local pending = box ~= nil and box.pendingSave or nil
+    if pending ~= nil and pending.itemID == itemID then
+        return pending.value
+    end
+    return nil
 end
 
 -- Keeps a scroll frame's offset inside its content: when the list shrinks

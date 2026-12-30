@@ -660,8 +660,11 @@ end
 
 -- Saves what's in a count box, or puts the saved count back.
 function View:CommitCount(row)
+    -- Unsaved wheel steps first; nothing more to save if the box still shows them.
+    local flushed = Theme.FlushSave(row.countBox)
     local editor = row.listId ~= nil and self:EditorFor(row.listId) or nil
-    if row.itemID == nil or editor == nil or ListEditing.Find(editor.entries, row.itemID) == nil then
+    local index = editor ~= nil and row.itemID ~= nil and ListEditing.Find(editor.entries, row.itemID) or nil
+    if index == nil or (flushed and tostring(editor.entries[index].count) == row.countBox:GetText()) then
         return
     end
     if not editor:SetCount(row.itemID, row.countBox:GetText()) then
@@ -680,8 +683,17 @@ function View:StepCount(row, delta)
     local current = ListEditing.ParseCount(row.countBox:GetText()) or entry.count
     local count = ListEditing.StepCount(current, delta, entry.mode)
     row.countBox:SetText(tostring(count))
+    -- Shown at once, saved once the wheel rests (Theme.DeferSave).
+    local itemID, key = row.itemID, row.listId .. "/" .. tostring(row.itemID)
     if count ~= entry.count then
-        editor:SetCount(row.itemID, count)
+        Theme.DeferSave(row.countBox, self.environment, key, count, function()
+            local at = ListEditing.Find(editor.entries, itemID)
+            if at ~= nil and editor.entries[at].count ~= count then
+                editor:SetCount(itemID, count)
+            end
+        end)
+    elseif Theme.PendingValue(row.countBox, key) ~= nil then
+        row.countBox.pendingSave = nil
     end
 end
 
@@ -965,7 +977,8 @@ function View:FillRow(row, listId, entry)
     local width = row.name:GetStringWidth()
     row.name:SetWidth(math.min(type(width) == "number" and width + 2 or nameLimit, nameLimit))
     if not row.countBox:HasFocus() then
-        row.countBox:SetText(tostring(entry.count))
+        row.countBox:SetText(tostring(Theme.PendingValue(row.countBox, listId .. "/" .. tostring(entry.itemID))
+            or entry.count))
     end
     local edge = (self.highlighted ~= nil and self.highlighted.listId == listId
         and self.highlighted.itemID == entry.itemID) and "highlight" or "divider"
