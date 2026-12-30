@@ -275,6 +275,21 @@ test.test("it glows while something is short and folded, and updates when bags c
     test.assertTrue(world.button.glow:IsShown(), "over a limit: glowing")
 end)
 
+test.test("a short bank never pulses the button or counts as short: the button follows the Kit only (#178)", function()
+    local world = newWorld({ resting = true, base = { carry(100, 2) } })
+    world.state:SetCounts({ [100] = 2 })
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 10)
+    world.state:SetSource(200, "vendor")
+    world.state:Character().bank = { seenAt = 1, counts = { [200] = 4 } }
+    world.state:Changed()
+    test.assertFalse(world.button.glow:IsShown(), "a complete Kit with a short bank: no pulse")
+    local short, over = world.launcher:Counts()
+    test.assertEqual(0, short)
+    test.assertEqual(0, over)
+    test.assertEqual("Squared away", addon.LauncherState.CountsText(short, over), "the hover text says so")
+end)
+
 test.test("the tooltip shows the counts, or Squared away", function()
     local world = newWorld({ resting = true, base = { carry(100, 2), carry(200, 1) } })
     local shown = {}

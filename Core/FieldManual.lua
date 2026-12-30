@@ -39,14 +39,13 @@ local FieldManual = {
                     rows = {
                         { "Still need", "Items that you do not have enough of, as \"have / need\"." },
                         { "Leave behind", "Items that you have too many of, and how many to leave." },
-                        { "For Storage", "Things to do in town for your bank: buy, craft or take out." },
-                        { "Squared away", "You have all items. Nothing to do." },
+                        { "Squared away", "You have all items On Hand. You are ready to move out." },
                     },
                 },
                 { type = "heading", text = "Other tabs" },
                 { type = "bullets", items = {
                     "Supply: items that your other characters asked you for.",
-                    "Storage: every item that you intend to keep stockpiled in the bank, with its amount and state. Yellow is short. Red is over.",
+                    "Storage: every item that you intend to keep stockpiled in the bank, with its amount and state. Yellow is short. Red is over. The bank jobs are here too: buy, craft or take out for storage.",
                 } },
                 { type = "heading", text = "Colors" },
                 { type = "bullets", items = {

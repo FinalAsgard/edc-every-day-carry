@@ -17,10 +17,10 @@ local Errands = {
     -- Jobs that take items out of the bags (each move gets a floor).
     OUTGOING = { stash = true, sell = true, attach = true },
     -- Where each job's stacks go.
-    DESTINATIONS = { stash = "bank", take = "bags", sell = "sell", buy = "bags", buyStorage = "bags", attach = "mail" },
+    DESTINATIONS = { stash = "bank", take = "bags", takeStorage = "bags", sell = "sell", buy = "bags", buyStorage = "bags", attach = "mail" },
     -- The jobs at each place, in button order (the mailbox has one
     -- "attach" button per recipient, by name).
-    ORDER = { bank = { "stash", "take" }, merchant = { "sell", "buy", "buyStorage" }, mailbox = {} },
+    ORDER = { bank = { "stash", "take", "takeStorage" }, merchant = { "sell", "buy", "buyStorage" }, mailbox = {} },
 }
 addon.Errands = Errands
 
@@ -123,7 +123,15 @@ function Controller:Plan(first)
         -- Likewise a shortfall: the bags may already hold what it lacks.
         if settled(item.itemID) then
             table.insert(shortfalls, { itemID = item.itemID, shortfall = item.shortfall, source = item.source,
-                inBank = item.inBank, overage = item.overage })
+                inBank = item.inBank })
+        end
+    end
+    -- Bank overage is storage work: its own Take, kept apart from the Kit's.
+    local overage = {}
+    for index = 1, #(jobs.overage or {}) do
+        local item = jobs.overage[index]
+        if settled(item.itemID) then
+            table.insert(overage, { itemID = item.itemID, shortfall = item.shortfall, inBank = item.inBank })
         end
     end
     if place == "mailbox" then
@@ -217,8 +225,8 @@ function Controller:Plan(first)
             withdrawn[withdrawal.itemID] = (withdrawn[withdrawal.itemID] or 0) + withdrawal.count
         end
         local takes = {}
-        for _, item in ipairs(shortfalls) do
-            if item.overage and withdrawn[item.itemID] ~= nil then
+        for _, item in ipairs(overage) do
+            if withdrawn[item.itemID] ~= nil then
                 local left = item.shortfall - withdrawn[item.itemID]
                 if left > 0 then
                     item.shortfall, item.inBank = left, math.min(item.inBank or left, left)
@@ -228,7 +236,7 @@ function Controller:Plan(first)
                 table.insert(takes, item)
             end
         end
-        shortfalls = takes
+        overage = takes
         -- Stock already in the bags for the Supply letters isn't a Stash extra.
         local held = {}
         for _, row in ipairs(supply) do
@@ -252,14 +260,18 @@ function Controller:Plan(first)
         end
         extras = kept
     end
-    return ErrandPlan.Bank({
+    local bankSlots = self.api:Slots("bank")
+    local bank = ErrandPlan.Bank({
         extras = extras,
         shortfalls = shortfalls,
         withdrawals = withdrawals,
         borrows = borrows,
         bagSlots = bagSlots,
-        bankSlots = self.api:Slots("bank"),
+        bankSlots = bankSlots,
     })
+    bank.takeStorage = ErrandPlan.Bank({ extras = {}, shortfalls = overage, bagSlots = bagSlots,
+        bankSlots = bankSlots }).take
+    return bank
 end
 
 -- Whether an item's saved count (CarryState, debounced) matches the bags
@@ -439,8 +451,8 @@ function Controller:Buttons()
             table.insert(buttons, {
                 job = job,
                 label = label,
-                primary = #buttons == 0 and job ~= "buyStorage",
-                section = job == "buyStorage" and "storage" or nil,
+                primary = #buttons == 0 and job ~= "buyStorage" and job ~= "takeStorage",
+                section = (job == "buyStorage" or job == "takeStorage") and "storage" or nil,
                 onClick = function()
                     self:Start(job)
                 end,

@@ -3535,40 +3535,47 @@ test.test("Set storage amount on a Kit check row opens Manage Storage on that it
     test.assertEqual("storage", world.window.model.page)
 end)
 
-test.test("the Kit check's For Storage section lists storage shortfalls even when the Kit is squared away, and asks to open the bank when it was never seen", function()
+test.test("the Kit tab has no For Storage section: Squared away shows with storage shortfalls and an unseen bank (#178)", function()
     local world = newWorld()
     world.state:AddStorage(200)
     world.state:SetStorageKeep(200, 10)
     world.state:SetSource(200, "vendor")
     world.window:Show()
-    test.assertContains(texts(world), "FOR STORAGE")
-    test.assertContains(texts(world), "Open your bank once so EDC can count it.")
+    test.assertTrue(world.kitCheck.squaredAway, "an unseen bank does not block Squared away")
+    test.assertContains(texts(world), "SQUARED AWAY")
+    test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil)
+    test.assertFalse(string.find(texts(world), "Open your bank once", 1, true) ~= nil, "the notice moved to the Storage tab")
 
     world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 4 } }
     world.state:Changed()
-    local shown = texts(world)
-    test.assertContains(shown, "FOR STORAGE · 1")
-    test.assertContains(shown, "Major Healing Potion")
-    test.assertContains(shown, "/ 10")
-    test.assertFalse(string.find(shown, "STILL NEED", 1, true) ~= nil, "the need section stays about what is carried")
+    test.assertTrue(world.kitCheck.squaredAway, "a short bank does not block it")
+    test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil)
 
-    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 10 } }
+    world.kitCheck:SelectTab("storage")
+    test.assertContains(texts(world), "Major Healing Potion")
+    test.assertContains(texts(world), "/ 10")
+    world.kitCheck:SelectTab("kit")
+
+    world.state:SetAction(200, "vendor")
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 25 } }
     world.state:Changed()
-    test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil, "nothing short: no section")
+    test.assertTrue(world.kitCheck.squaredAway, "bank overage does not block it")
 end)
 
-test.test("the Kit tab's For Storage keeps only town actions; the rest wait on the Storage tab", function()
+test.test("the Storage tab count and the Storage tab's town jobs; the Kit tab's rows stay Kit only (#178)", function()
     local world = newWorld()
     world.state:AddStorage(200)
     world.state:SetStorageKeep(200, 10)
     world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 4 } }
     world.window:Show()
     world.state:Changed()
-    test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil, "no source: not a town action")
+    local badge = world.kitCheck.supplySwitch.storageBadge
+    test.assertEqual("0", badge.count.text, "no source: not a town job, not counted")
     world.state:SetSource(200, "gather")
-    test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil, "Gather: not a town action")
+    test.assertEqual("0", badge.count.text, "Gather: not a town job")
     world.state:SetSource(200, "ah")
-    test.assertContains(texts(world), "FOR STORAGE · 1")
+    test.assertEqual("1", badge.count.text)
+    test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil)
 end)
 
 test.test("the Storage tab lists every stored item with bank count, state and source", function()
@@ -3636,16 +3643,19 @@ test.test("the Storage tab lists every stored item with bank count, state and so
     test.assertFalse(world.kitCheck.storageTabModel[1].noSource)
 end)
 
-test.test("bank overage appears in For Storage as a Take only when the disposition sends it elsewhere", function()
+test.test("bank overage shows on the Storage tab as a Take only when the disposition sends it elsewhere (#178)", function()
     local world = newWorld()
     world.state:AddStorage(200)
     world.state:SetStorageKeep(200, 10)
     world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 25 } }
     world.window:Show()
+    world.kitCheck:SelectTab("storage")
     world.state:Changed()
     test.assertFalse(string.find(texts(world), "over storage", 1, true) ~= nil, "Bank disposition: stays in the bank")
     world.state:SetAction(200, "vendor")
     test.assertContains(texts(world), "Take 15 from bank · over storage")
+    world.kitCheck:SelectTab("kit")
+    test.assertFalse(string.find(texts(world), "over storage", 1, true) ~= nil, "not on the Kit tab")
 end)
 
 test.test("the Kit check's Leave behind row shows what is stashed beside what goes on, and a stash alone still shows", function()

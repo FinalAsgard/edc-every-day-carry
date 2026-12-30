@@ -727,7 +727,7 @@ function State:BuildSummary(applied, names, crafts)
     end
     overage = sent
     summary.overage = overage
-    summary.allSet = summary.allSet and #overage == 0
+    -- Bank overage is storage work: the Kit is complete without it.
     return summary
 end
 
@@ -1379,10 +1379,12 @@ function State:Jobs(bankCount)
     end
     -- What the bank holds over its keep amount is taken out, then goes by
     -- the item's disposition like any extra.
+    -- It is storage work, not Kit work: its own list, taken by its own
+    -- button on the Storage tab.
+    jobs.overage = {}
     for index = 1, #(summary.overage or {}) do
         local item = summary.overage[index]
-        table.insert(jobs.stillNeed, { itemID = item.itemID, shortfall = item.extra, inBank = item.extra,
-            overage = true })
+        table.insert(jobs.overage, { itemID = item.itemID, shortfall = item.extra, inBank = item.extra })
     end
     for index = 1, #summary.stillNeed do
         local item = summary.stillNeed[index]
@@ -1453,7 +1455,7 @@ function State:StorageNeeds(gross, own)
     return needs
 end
 
--- The Kit check's For Storage section: the storage shortfalls (kind "need",
+-- The storage jobs the Storage tab shows and counts: the storage shortfalls (kind "need",
 -- StorageNeeds) and what the bank holds over its keep amount that a
 -- disposition sends elsewhere (kind "take", summary.overage), by name.
 -- Rows: { kind, itemID, name, need (need), keep, bank, spare, line (need),
@@ -1488,7 +1490,7 @@ function State:ForStorage()
     return rows
 end
 
--- The Storage tab's rows: every stored item with its keep amount, the bank
+-- The Storage tab's rows (the bank jobs of ForStorage included): every stored item with its keep amount, the bank
 -- count as last seen, its state (StorageList.Rows) and its source line
 -- ("Source: Vendor", or "No source set"), by name.
 function State:StorageTab()
@@ -1497,9 +1499,26 @@ function State:StorageTab()
     end, function(itemID)
         return self:Routes(itemID).source
     end, self.nameOf)
+    -- The bank jobs ride on the rows they belong to: what is in the mail
+    -- on its way to the bank (inMail), and bank overage to take out (take).
+    local work = {}
+    local jobs = self:ForStorage()
     local index
+    for index = 1, #jobs do
+        local job = jobs[index]
+        work[job.itemID] = work[job.itemID] or {}
+        if job.kind == "need" then
+            work[job.itemID].need, work[job.itemID].inMail = true, job.inMail
+        else
+            work[job.itemID].take = job.extra
+        end
+    end
     for index = 1, #rows do
         rows[index].line = addon.RowRoutes.TagBlock(self:Routes(rows[index].itemID)) or "No source set"
+        local found = work[rows[index].itemID]
+        if found ~= nil then
+            rows[index].job, rows[index].inMail, rows[index].take = found.need, found.inMail, found.take
+        end
     end
     return rows
 end

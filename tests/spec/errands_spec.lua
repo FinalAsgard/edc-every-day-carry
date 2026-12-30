@@ -1233,7 +1233,9 @@ test.test("at a merchant a storage shortfall has its own Buy for storage button,
     world.api.goods[3] = { index = 2, price = 100, bundle = 1, maxStack = 20 }
     world.api.money = 100000
     world.places:Set("merchant")
-    test.assertEqual("Buy 6 · 6s*,Buy 6 for storage · 6s", buttonLabels(world))
+    test.assertEqual("Buy 6 · 6s*", buttonLabels(world), "the Kit tab has no storage button")
+    world.kitCheck:SelectTab("storage")
+    test.assertEqual("Buy 6 for storage · 6s", buttonLabels(world), "the Storage tab has only the storage buy")
     world.errands:Start("buyStorage")
     world.api:RunTimers()
     test.assertEqual("done", world.runner:State().status)
@@ -1274,7 +1276,29 @@ test.test("the bank's overage take leaves what the Supply withdrawal takes, so t
     world.places:Set("bank")
     world.errands:Start("take")
     world.api:RunTimers()
+    test.assertEqual(5, world.api:CountItem(9), "the Supply withdrawal is the Kit's Take")
+    world.state:SetCounts({ [1] = 1, [9] = 5 })
+    world.errands:Start("takeStorage")
+    world.api:RunTimers()
     test.assertEqual(15, world.api:CountItem(9), "15 over keep: 5 for the alt and 10 to sell, not 20")
+end)
+
+test.test("bank overage has its own Take on the Storage tab at the bank, apart from the Kit's Take (#178)", function()
+    local world = errandWorld({ carry(1, 1) })
+    world.api.sides.bags["0:1"] = { itemID = 1, count = 1 }
+    world.api.sides.bank["-1:1"] = { itemID = 9, count = 25 }
+    local record = world.state:Character()
+    record.storage = { [9] = 10 }
+    record.bank = { seenAt = 1, counts = { [9] = 25 } }
+    addon.CharacterRoutes.SetAction(record, 9, "vendor")
+    world.state:SetCounts({ [1] = 1 })
+    world.places:Set("bank")
+    test.assertEqual("", buttonLabels(world), "the Kit tab has nothing to take")
+    world.kitCheck:SelectTab("storage")
+    test.assertEqual("Take 15", buttonLabels(world), "not the accent button: it can be skipped")
+    world.errands:Start("takeStorage")
+    world.api:RunTimers()
+    test.assertEqual(15, world.api:CountItem(9))
 end)
 
 test.test("a split move tops up a partial stack with room before using an empty slot", function()

@@ -496,7 +496,21 @@ local function startInterface(database, characterKey, character)
             -- The open letter is credited (CarryState:CreditSupply) as the
             -- Supply view and Attach do, so the glow stops once Attach has
             -- nothing left.
-            return place ~= nil and next(carry:SupplyPulseItems(place)) ~= nil
+            if place == nil then
+                return false
+            end
+            if next(carry:SupplyPulseItems(place)) ~= nil then
+                return true
+            end
+            -- Storage work at the open place glows too, like Supply (it
+            -- never counts as short, so it never pulses elsewhere).
+            local jobs = carry:Jobs(function(itemID)
+                return addon.BankSnapshot.Count(bank, itemID)
+            end)
+            jobs.sells = function(itemID)
+                return places:Sells(itemID)
+            end
+            return addon.PlaceJobs.HasStorageJob(place, jobs)
         end,
         now = function()
             return client:GetTime()
