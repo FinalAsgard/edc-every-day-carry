@@ -1,7 +1,8 @@
 local _, addon = ...
 
 -- The in-game Field Manual: the guide the Field Manual page shows. Pure data,
--- no game calls. Each section has an id, a title and ordered blocks:
+-- no game calls. Each section has an id, a title, a short tab label and
+-- ordered blocks:
 --   { type = "paragraph", text }     { type = "heading", text }
 --   { type = "bullets", items }      { type = "numbered", items }
 --   { type = "table", columns, rows }
@@ -12,6 +13,7 @@ local FieldManual = {
     SECTIONS = {
         {
             id = "about",
+            tab = "About",
             title = "About",
             blocks = {
                 { type = "paragraph", text = "EDC (Everyday Carry) makes sure that you leave town with the correct items. It compares your bags with your lists. It tells you what is short and what to leave behind. This manual is for EDC 1.6.0 on WoW Forever and WoW Retail." },
@@ -27,9 +29,10 @@ local FieldManual = {
         },
         {
             id = "kit-check",
+            tab = "1. Kit Check",
             title = "1. The Kit Check",
             blocks = {
-                { type = "paragraph", text = "The Kit Check is the small window. It compares your bags and worn gear with your lists. It does not count the bank as carried." },
+                { type = "paragraph", text = "The Kit Check is the small window. It compares your bags and worn gear with your lists. Items in the bank do not count as On Hand." },
                 { type = "heading", text = "Read the Kit tab" },
                 { type = "table",
                     columns = { "Section", "What it shows" },
@@ -42,8 +45,8 @@ local FieldManual = {
                 },
                 { type = "heading", text = "Other tabs" },
                 { type = "bullets", items = {
-                    "Supply: items that your other characters asked you for. It shows only if one of them needs something from you.",
-                    "Storage: every item that you keep in the bank, with its amount and state. Yellow is short. Red is over.",
+                    "Supply: items that your other characters asked you for.",
+                    "Storage: every item that you intend to keep stockpiled in the bank, with its amount and state. Yellow is short. Red is over.",
                 } },
                 { type = "heading", text = "Colors" },
                 { type = "bullets", items = {
@@ -72,6 +75,7 @@ local FieldManual = {
         },
         {
             id = "items",
+            tab = "2. Your kit",
             title = "2. Change the items in your kit",
             blocks = {
                 { type = "paragraph", text = "The Base loadout is what you always carry. Click ✎, then Base loadout. It has two tabs:" },
@@ -114,6 +118,7 @@ local FieldManual = {
         },
         {
             id = "profiles",
+            tab = "3. Profiles",
             title = "3. Mission Profiles",
             blocks = {
                 { type = "paragraph", text = "A Mission Profile is a set of lists for one type of trip, for example Questing or Healing Dungeon. Each character has its own profiles. The profile adds its lists to your Base loadout." },
@@ -149,6 +154,7 @@ local FieldManual = {
         },
         {
             id = "storage",
+            tab = "4. Storage",
             title = "4. Manage Storage",
             blocks = {
                 { type = "paragraph", text = "Manage Storage is a list of items to keep in this character's bank. Each item has a storage amount (\"keep N\")." },
@@ -167,6 +173,7 @@ local FieldManual = {
                     "If the item has no disposition, the rest stays in your bags. The row shows in red under No disposition. You must set a disposition.",
                 } },
                 { type = "paragraph", text = "Example: keep 20, the bank has 15, you carry 30 extra. Stash 5 goes to the bank. The other 25 go by the disposition." },
+                { type = "paragraph", text = "Craft into is different: EDC counts the bank and your bags together. It can take items from the bank to complete a craft. See section 3." },
                 { type = "heading", text = "Short and over" },
                 { type = "bullets", items = {
                     "Short: the bank has less than the storage amount. EDC uses the item's source to fill it. Set a source for each stored item.",
@@ -178,6 +185,7 @@ local FieldManual = {
         },
         {
             id = "lists",
+            tab = "5. Lists",
             title = "5. My Lists and the Library",
             blocks = {
                 { type = "paragraph", text = "A list is a set of items for one need, for example a raid or an herb run. All lists are in the Library. My lists shows the lists that this character uses." },
@@ -209,6 +217,7 @@ local FieldManual = {
         },
         {
             id = "reference",
+            tab = "6. Reference",
             title = "6. Quick reference",
             blocks = {
                 { type = "heading", text = "Commands" },
@@ -237,7 +246,7 @@ local FieldManual = {
 }
 addon.FieldManual = FieldManual
 
--- The section titles, in order (the page's index).
+-- The section titles, in order.
 function FieldManual.Titles()
     local titles = {}
     local index
@@ -245,4 +254,14 @@ function FieldManual.Titles()
         titles[index] = FieldManual.SECTIONS[index].title
     end
     return titles
+end
+
+-- The sections' tab labels, in order (the page's tabs).
+function FieldManual.Tabs()
+    local tabs = {}
+    local index
+    for index = 1, #FieldManual.SECTIONS do
+        tabs[index] = FieldManual.SECTIONS[index].tab
+    end
+    return tabs
 end

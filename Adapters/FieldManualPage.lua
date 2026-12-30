@@ -1,8 +1,10 @@
 local _, addon = ...
 
--- The Field Manual page: the guide in Core/FieldManual, drawn top to bottom
--- in a scrolling view. A jump list of the sections sits at the top; headings,
--- paragraphs, bullet and numbered lists and tables (aligned rows) follow.
+-- The Field Manual page: the guide in Core/FieldManual, one section at a
+-- time. A row of tabs, one per section, sits under the title; the chosen
+-- section is drawn top to bottom below it (headings, paragraphs, bullet and
+-- numbered lists, tables as aligned rows) and scrolls when it is taller than
+-- the page.
 local Theme = addon.Theme
 
 local FieldManualPage = {
@@ -13,6 +15,10 @@ local FieldManualPage = {
     LINE = 15,
     BLOCK_GAP = 10,
     SECTION_GAP = 26,
+    -- The title and the tab row above the scrolling section.
+    TABS_TOP = 42,
+    TAB_HEIGHT = 26,
+    BODY_TOP = 80,
     INDENT = 18,
     -- Each table's column widths, as shares of the table's width.
     SHARES = {
@@ -61,15 +67,17 @@ end
 
 -- Puts `text` at (x, -y) in the content, `width` wide, wrapped. Returns its
 -- height. A later Layout reuses the same font strings, in the same order.
+-- Each section draws into its own pane (self.pane) with its own font strings.
 function Page:Text(text, x, y, width, style, size, color)
-    self.used = self.used + 1
-    local fontString = self.texts[self.used]
+    local pane = self.pane
+    pane.used = pane.used + 1
+    local fontString = pane.texts[pane.used]
     if fontString == nil then
-        fontString = Theme.Text(self.content, FieldManualPage.Inline(text, size or 12, color), style, size, color)
-        self.texts[self.used] = fontString
+        fontString = Theme.Text(pane, FieldManualPage.Inline(text, size or 12, color), style, size, color)
+        pane.texts[pane.used] = fontString
     end
     fontString:ClearAllPoints()
-    fontString:SetPoint("TOPLEFT", self.content, "TOPLEFT", x, -y)
+    fontString:SetPoint("TOPLEFT", pane, "TOPLEFT", x, -y)
     fontString:SetWidth(width)
     fontString:SetJustifyH("LEFT")
     fontString:SetWordWrap(true)
@@ -121,85 +129,120 @@ function Page:Table(block, x, y, width)
     return y - 6
 end
 
--- Draws every section into the content; records where each starts so the
--- jump list can scroll to it. Runs again each time the page shows, so the
--- heights are measured once the fonts have loaded.
+-- Section `index`'s pane: a frame on the scroll content, made the first time
+-- the section is shown.
+function Page:Pane(index)
+    local pane = self.panes[index]
+    if pane == nil then
+        pane = self.view:CreateFrame("Frame", self.content)
+        pane:SetPoint("TOPLEFT", self.content, "TOPLEFT", 0, 0)
+        pane:SetSize(FieldManualPage.WIDTH, 1)
+        pane.texts, pane.used = {}, 0
+        self.panes[index] = pane
+    end
+    return pane
+end
+
+-- Draws the chosen section into its pane and hides the others. Runs again
+-- each time the page shows, so the heights are measured once the fonts have
+-- loaded.
 function Page:Layout()
     local data = addon.FieldManual
     local width = FieldManualPage.WIDTH - FieldManualPage.MARGIN * 2
     local x = FieldManualPage.MARGIN
-    local y = 18
-    self.starts = {}
-    self.used = 0
-    y = y + self:Text(string.upper(data.TITLE), x, y, width, "semibold", 12, "label") + 8
-    -- The jump list.
+    local y = 14
+    local section = data.SECTIONS[self.selected]
     local index
-    for index = 1, #data.SECTIONS do
-        local link = self.links[index] or self:Link(index, data.SECTIONS[index].title, width)
-        link:ClearAllPoints()
-        link:SetPoint("TOPLEFT", self.content, "TOPLEFT", x, -y)
-        y = y + 20
-    end
-    y = y + FieldManualPage.SECTION_GAP
-    for index = 1, #data.SECTIONS do
-        local section = data.SECTIONS[index]
-        self.starts[index] = y
-        y = y + self:Text(section.title, x, y, width, "semibold", 16, "text") + FieldManualPage.BLOCK_GAP
-        local at
-        for at = 1, #section.blocks do
-            local block = section.blocks[at]
-            if block.type == "heading" then
-                y = y + 4
-                y = y + self:Text(block.text, x, y, width, "semibold", 13, "soft")
-            elseif block.type == "paragraph" then
-                y = y + self:Text(block.text, x, y, width, "regular", 12, "text")
-            elseif block.type == "bullets" then
-                y = self:List(block, x, y, width, false)
-            elseif block.type == "numbered" then
-                y = self:List(block, x, y, width, true)
-            elseif block.type == "table" then
-                y = self:Table(block, x, y, width)
-            end
-            y = y + FieldManualPage.BLOCK_GAP
+    for index, pane in pairs(self.panes) do
+        if index ~= self.selected then
+            pane:Hide()
         end
-        y = y + FieldManualPage.SECTION_GAP - FieldManualPage.BLOCK_GAP
     end
+    self.pane = self:Pane(self.selected)
+    self.pane.used = 0
+    self.pane:Show()
+    y = y + self:Text(section.title, x, y, width, "semibold", 16, "text") + FieldManualPage.BLOCK_GAP
+    local at
+    for at = 1, #section.blocks do
+        local block = section.blocks[at]
+        if block.type == "heading" then
+            y = y + 4
+            y = y + self:Text(block.text, x, y, width, "semibold", 13, "soft")
+        elseif block.type == "paragraph" then
+            y = y + self:Text(block.text, x, y, width, "regular", 12, "text")
+        elseif block.type == "bullets" then
+            y = self:List(block, x, y, width, false)
+        elseif block.type == "numbered" then
+            y = self:List(block, x, y, width, true)
+        elseif block.type == "table" then
+            y = self:Table(block, x, y, width)
+        end
+        y = y + FieldManualPage.BLOCK_GAP
+    end
+    y = y + FieldManualPage.SECTION_GAP - FieldManualPage.BLOCK_GAP
     self.height = y
+    self.pane:SetHeight(math.max(1, y))
     self.content:SetHeight(math.max(1, y))
     -- Still in range if the text got shorter.
     local offset = math.max(0, math.min(self.scroll.offset or 0, y - self:ViewHeight()))
     self.scroll.offset = offset
     self.scroll:SetVerticalScroll(offset)
+    self:RefreshTabs()
 end
 
--- One jump-list entry: section `index`'s title; a click scrolls to it.
-function Page:Link(index, title, width)
-    local link = self.view:CreateFrame("Button", self.content)
-    link:SetSize(width, 20)
-    link.label = Theme.Text(link, title, "regular", 12, "soft")
-    link.label:SetPoint("LEFT", link, "LEFT", 0, 0)
-    link:SetScript("OnEnter", function()
-        link.label:SetTextColor(Theme.Color("text"))
-    end)
-    link:SetScript("OnLeave", function()
-        link.label:SetTextColor(Theme.Color("soft"))
-    end)
-    link:SetScript("OnClick", function()
-        self:JumpTo(index)
-    end)
-    link.sectionIndex = index
-    self.links[index] = link
-    return link
+-- One tab per section, in a row under the title; the chosen one is filled.
+function Page:BuildTabs()
+    local data = addon.FieldManual
+    local width = FieldManualPage.WIDTH - FieldManualPage.MARGIN * 2
+    local strip = self.view:CreateFrame("Frame", self.frame)
+    strip:SetSize(width, FieldManualPage.TAB_HEIGHT + 4)
+    strip:SetPoint("TOPLEFT", self.frame, "TOPLEFT", FieldManualPage.MARGIN, -FieldManualPage.TABS_TOP)
+    Theme.Fill(strip, "raised")
+    Theme.Border(strip, "border")
+    local count = #data.SECTIONS
+    local tabWidth = math.floor((width - 4) / count)
+    local index
+    for index = 1, count do
+        local tab = self.view:CreateFrame("Button", strip)
+        tab:SetSize(tabWidth, FieldManualPage.TAB_HEIGHT)
+        tab:SetPoint("LEFT", strip, "LEFT", 2 + (index - 1) * tabWidth, 0)
+        tab.fill = Theme.Fill(tab, "primary")
+        tab.label = Theme.Text(tab, data.SECTIONS[index].tab, "semibold", 12, "label")
+        tab.label:SetPoint("LEFT", tab, "LEFT", 4, 0)
+        tab.label:SetPoint("RIGHT", tab, "RIGHT", -4, 0)
+        tab.label:SetJustifyH("CENTER")
+        tab.label:SetWordWrap(false)
+        tab.sectionIndex = index
+        tab:SetScript("OnClick", function()
+            self:Select(index)
+        end)
+        self.tabs[index] = tab
+    end
+    self.tabStrip = strip
 end
 
--- Scrolls so section `index` is at the top of the view.
-function Page:JumpTo(index)
-    local scroll = self.scroll
-    local view = self:ViewHeight()
-    local range = math.max(0, self.height - view)
-    local offset = math.max(0, math.min(range, (self.starts[index] or 0) - 10))
-    scroll.offset = offset
-    scroll:SetVerticalScroll(offset)
+function Page:RefreshTabs()
+    local index, tab
+    for index, tab in pairs(self.tabs) do
+        if index == self.selected then
+            tab.fill:Show()
+            tab.label:SetTextColor(Theme.Color("onPrimary"))
+        else
+            tab.fill:Hide()
+            tab.label:SetTextColor(Theme.Color("label"))
+        end
+    end
+end
+
+-- Shows section `index` from its top.
+function Page:Select(index)
+    if addon.FieldManual.SECTIONS[index] == nil or index == self.selected then
+        return
+    end
+    self.selected = index
+    self.scroll.offset = 0
+    self.scroll:SetVerticalScroll(0)
+    self:Layout()
 end
 
 function Page:ViewHeight()
@@ -212,15 +255,18 @@ end
 function FieldManualPage.Build(view, parent)
     local frame = view:CreateFrame("Frame", parent)
     frame:SetAllPoints(parent)
+    local title = Theme.Text(frame, string.upper(addon.FieldManual.TITLE), "semibold", 12, "label")
+    title:SetPoint("TOPLEFT", frame, "TOPLEFT", FieldManualPage.MARGIN, -18)
     local scroll = view:CreateFrame("ScrollFrame", frame)
-    scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+    scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -FieldManualPage.BODY_TOP)
     scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
     local content = view:CreateFrame("Frame", scroll)
     content:SetSize(FieldManualPage.WIDTH, 1)
     scroll:SetScrollChild(content)
     scroll:EnableMouseWheel(true)
     local page = setmetatable({ view = view, frame = frame, scroll = scroll, content = content,
-        texts = {}, links = {} }, Page)
+        title = title, panes = {}, tabs = {}, selected = 1 }, Page)
+    page:BuildTabs()
     scroll.offset = 0
     scroll:SetScript("OnMouseWheel", function(_, delta)
         local range = math.max(0, page.height - page:ViewHeight())
