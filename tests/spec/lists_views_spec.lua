@@ -441,6 +441,26 @@ local function kitRow(world, name)
     error("no Kit check row " .. name)
 end
 
+test.test("a pooled Kit check row wraps its source again after a clipped Craft shortfall line (PR #164)", function()
+    local world = newWorld({ carry(300, 1) })
+    table.insert(world.database.universalList, carry(100, 2))
+    world.window:Show()
+    local row = kitRow(world, "Morning Glory Dew")
+    row.source:SetWordWrap(false)
+    world.kitCheck:Refresh()
+    test.assertEqual(true, kitRow(world, "Morning Glory Dew").source.wordWrap)
+end)
+
+test.test("hiding the Kit check page closes an open row menu (PR #164)", function()
+    local world = newWorld({ carry(300, 1) })
+    table.insert(world.database.universalList, carry(100, 2))
+    world.window:Show()
+    click(kitRow(world, "Morning Glory Dew"), "RightButton")
+    test.assertTrue(world.kitCheck.rowCatcher:IsShown())
+    world.kitCheck.page.scripts.OnHide(world.kitCheck.page)
+    test.assertFalse(world.kitCheck.rowCatcher:IsShown())
+end)
+
 test.test("a Kit check row offers Ignore on this character, on the list that decided it", function()
     local world = newWorld({ carry(300, 1) })
     table.insert(world.database.universalList, carry(100, 2))
@@ -955,6 +975,22 @@ test.test("editing a row in the profile editor changes the list itself", functio
     click(editorRow(world, "Major Healing Potion").removeButton)
     test.assertEqual(0, #items, "removing takes it out of the list for everyone")
     test.assertEqual(nil, string.find(texts(world, world.profiles.page), "Major Healing Potion", 1, true))
+end)
+
+test.test("a profile editor row removed while its count box has focus saves nothing and does not error", function()
+    local world = newWorld()
+    local healer = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, healer, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+    local row = editorRow(world, "Major Healing Potion", "carry")
+    row.countBox:SetFocus()
+    row.countBox:SetText("9")
+    click(row.removeButton)
+    test.assertEqual(nil, row.listId, "the pooled row no longer belongs to a list")
+    row.countBox.scripts.OnEditFocusLost(row.countBox)
+    test.assertEqual(0, #world.database.lists[healer].items)
 end)
 
 test.test("the editor edits Universal and the character's own list too", function()
@@ -2450,7 +2486,7 @@ test.test("the editor's right-click sets an action on every row, with Mail to li
     row.scripts.OnMouseUp(row, "RightButton")
     test.assertEqual(nil, string.find(editorMenuLabels(editor), "Source", 1, true), "Limit rows have no source")
     chooseMenu(editor, "Set Disposition ›")
-    test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
+    test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft ›,Destroy", editorMenuLabels(editor))
     chooseMenu(editor, "Vendor")
     local actions = world.database.characters.aria.actions
     test.assertEqual("vendor", actions[300].kind)
@@ -2466,10 +2502,68 @@ test.test("the editor's right-click sets an action on every row, with Mail to li
 
     row.scripts.OnMouseUp(row, "RightButton")
     chooseMenu(editor, "Set Disposition ›")
-    test.assertEqual("Bank,Mail to ›✓,Vendor,AH,Craft,Destroy", editorMenuLabels(editor))
+    test.assertEqual("Bank,Mail to ›✓,Vendor,AH,Craft ›,Destroy", editorMenuLabels(editor))
     chooseMenu(editor, "Bank")
     test.assertEqual("bank", actions[300].kind, "Bank can be picked outright")
     test.assertFalse(row.routes:IsShown(), "and looks like no action")
+end)
+
+test.test("the Craft submenu has a search box and a scrollable list instead of More (#170)", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", { { itemID = 300, mode = "limit", count = 0 } })
+    local editor = editList(world, id)
+    local recipes = {}
+    local index
+    for index = 1, 30 do
+        table.insert(recipes, { recipeID = index, label = "Recipe " .. index })
+    end
+    table.insert(recipes, { recipeID = 99, label = "Heavy Armor Kit" })
+    local chosen
+    local function open(current)
+        editor:ShowMenu(addon.RouteMenus.CraftRecipes(current, recipes, function(_, _, _, recipeID)
+            chosen = recipeID
+        end), editor.rows[1])
+        return editor.menu.search
+    end
+    local search = open(99)
+    test.assertEqual("No recipe", editorMenuLabels(editor), "No recipe stays at the top, no More")
+    test.assertTrue(search.frame:IsShown())
+    test.assertTrue(search.box:HasFocus(), "typing starts right away")
+    local function listed()
+        local labels = {}
+        local row
+        for _, row in ipairs(search.rows) do
+            if row:IsShown() then
+                table.insert(labels, row.label.text .. (row.check:IsShown() and "✓" or ""))
+            end
+        end
+        return labels
+    end
+    test.assertEqual(31, #listed(), "every recipe is in the scroll list")
+    test.assertEqual("Craft into Heavy Armor Kit✓", listed()[31], "the saved recipe stays checked")
+
+    search.box:SetText("HEAVY")
+    search.box.scripts.OnTextChanged(search.box)
+    test.assertEqual("Craft into Heavy Armor Kit✓", table.concat(listed(), ","), "case-insensitive substring")
+    test.assertFalse(search.empty:IsShown())
+    local shown = search.rows[1]
+    shown.scripts.OnClick(shown, "LeftButton")
+    test.assertEqual(99, chosen, "choosing a filtered recipe saves it")
+    test.assertFalse(search.box:HasFocus(), "the box lets go of the keyboard once the menu closes")
+    test.assertFalse(editor.menuCatcher:IsShown())
+
+    search = open(nil)
+    search.box:SetText("zzz")
+    search.box.scripts.OnTextChanged(search.box)
+    test.assertEqual(0, #listed())
+    test.assertTrue(search.empty:IsShown())
+    test.assertEqual("No recipes match", search.empty.text)
+    search.box.scripts.OnEscapePressed(search.box)
+    test.assertFalse(editor.menuCatcher:IsShown(), "Esc closes the menu")
+    test.assertFalse(search.box:HasFocus())
+
+    editor:ShowMenu({ { "Plain", function() end } }, editor.rows[1])
+    test.assertFalse(editor.menu.search.frame:IsShown(), "other menus have no search box")
 end)
 
 test.test("a row naming a forgotten character keeps the name, dimmed", function()
@@ -2692,7 +2786,7 @@ test.test("right-clicking a Leave behind row on a shared list changes this chara
     click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
     test.assertEqual("Set Disposition ›,Edit,Set storage amount,Ignore on this character", rowMenuLabels(world))
     chooseRowMenu(world, "Set Disposition ›")
-    test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft,Destroy", rowMenuLabels(world))
+    test.assertEqual("Bank✓,Mail to ›,Vendor,AH,Craft ›,Destroy", rowMenuLabels(world))
     chooseRowMenu(world, "Mail to ›")
     test.assertEqual("Bank (me),Brin Hollowmere", rowMenuLabels(world))
     chooseRowMenu(world, "Brin Hollowmere")
@@ -2701,6 +2795,51 @@ test.test("right-clicking a Leave behind row on a shared list changes this chara
     test.assertEqual(nil, world.database.lists[id].items[1].action, "the shared list is untouched")
     test.assertEqual(nil, world.database.characters.bryn.actions[300], "Bryn's disposition is untouched")
     test.assertEqual("Mail to Brin Hollowmere", routeText(world, "Elixir of the Mongoose"))
+end)
+
+test.test("the Kit check row menu's Craft submenu has the search box and scroll list, not More (#172)", function()
+    local world = newWorld({ { itemID = 300, mode = "limit", count = 0 } })
+    local aria = world.database.characters.aria
+    local recipes = {}
+    local index
+    for index = 1, 30 do
+        table.insert(recipes, { itemID = 1000 + index, recipeID = index, minYield = 1,
+            reagents = { { itemIDs = { 300 }, count = 1 } } })
+    end
+    table.insert(recipes, { itemID = 100, recipeID = 99, minYield = 1,
+        reagents = { { itemIDs = { 300 }, count = 1 } } })
+    addon.RecipeBook.Record(aria.recipes, { key = "185", name = "Cooking", recipes = recipes }, 1)
+    world.state:SetCounts({ [300] = 4 })
+    world.window:Show()
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    chooseRowMenu(world, "Set Disposition ›")
+    chooseRowMenu(world, "Craft ›")
+    test.assertEqual("No recipe✓", rowMenuLabels(world), "No recipe stays on top, with no More")
+    local search = world.kitCheck.rowMenu.search
+    test.assertTrue(search.frame:IsShown())
+    test.assertTrue(search.box:HasFocus())
+    local function listed()
+        local count = 0
+        local row
+        for _, row in ipairs(search.rows) do
+            if row:IsShown() then
+                count = count + 1
+            end
+        end
+        return count
+    end
+    test.assertEqual(31, listed())
+    search.box:SetText("morning")
+    search.box.scripts.OnTextChanged(search.box)
+    test.assertEqual(1, listed(), "case-insensitive substring")
+    click(search.rows[1])
+    test.assertEqual(99, addon.CharacterRoutes.ActionRecipe(aria, 300), "choosing a filtered recipe saves it")
+    test.assertFalse(world.kitCheck.rowCatcher:IsShown())
+    test.assertFalse(search.box:HasFocus(), "the box lets go of the keyboard")
+
+    click(kitRow(world, "Elixir of the Mongoose"), "RightButton")
+    test.assertFalse(world.kitCheck.rowMenu.search.frame:IsShown(), "other menus have no search box")
 end)
 
 test.test("Universal and character list rows get the submenus too", function()
@@ -2991,6 +3130,18 @@ test.test("the Kit check's Lists dropdown is the shared ListsMenu widget", funct
     test.assertFalse(world.kitCheck.listsMenu:IsShown(), "the chip toggles it closed")
 end)
 
+-- Runs every waiting timer (the fake C_Timer keeps adding to the same table).
+local function runTimers(world)
+    local pending = {}
+    while #world.timers > 0 do
+        table.insert(pending, table.remove(world.timers, 1))
+    end
+    local index
+    for index = 1, #pending do
+        pending[index]()
+    end
+end
+
 local function openStorage(world)
     world.window:Show()
     world.window:ShowPage("storage")
@@ -3059,6 +3210,7 @@ test.test("the Manage Storage page takes drops from the bags and edits the keep 
     row.keepBox.scripts.OnEditFocusLost(row.keepBox)
     test.assertEqual(20, world.database.characters.aria.storage[200])
     row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    runTimers(world)
     test.assertEqual(21, world.database.characters.aria.storage[200])
 end)
 
@@ -3071,10 +3223,284 @@ test.test("the wheel on a focused keep box saves the typed amount, steps it, and
     row.keepBox:SetFocus()
     row.keepBox:SetText("20")
     row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    test.assertEqual(20, world.database.characters.aria.storage[200], "the typed 20 is saved at once")
+    runTimers(world)
     test.assertEqual(21, world.database.characters.aria.storage[200], "20 typed, then one step up")
     test.assertEqual("21", row.keepBox:GetText(), "the focused box shows the step")
     row.keepBox:ClearFocus()
     test.assertEqual(21, world.database.characters.aria.storage[200], "leaving the box doesn't undo the step")
+end)
+
+test.test("typing over a pending wheel step saves the typed keep amount, not the step (PR #164)", function()
+    local world = newWorld()
+    openStorage(world)
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 5)
+    local row = storageRows(world)[1]
+    row.keepBox:SetFocus()
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    test.assertEqual("6", row.keepBox:GetText())
+    row.keepBox:SetText("40")
+    row.keepBox:ClearFocus()
+    runTimers(world)
+    test.assertEqual(40, world.database.characters.aria.storage[200])
+    test.assertEqual("40", row.keepBox:GetText())
+end)
+
+test.test("a wheel save flushed for another item keeps the new item's displayed step (PR #164)", function()
+    local box = { text = "5" }
+    function box:GetText() return self.text end
+    function box:SetText(text) self.text = text end
+    local saved = {}
+    local environment = { C_Timer = { After = function() end } }
+    addon.Theme.DeferSave(box, environment, 1, 6, function()
+        saved[1] = true
+        box:SetText("6")
+    end)
+    box:SetText("9")
+    addon.Theme.DeferSave(box, environment, 2, 9, function() saved[2] = true end)
+    test.assertTrue(saved[1], "the earlier item's step is saved")
+    test.assertEqual("9", box:GetText(), "the new item's display is not redrawn over")
+end)
+
+test.test("scrolling Manage Storage only moves the list: no state change, recompute or redraw per wheel step (#174)", function()
+    local world = newWorld()
+    local clock = 100
+    world.environment.GetTime = function()
+        return clock
+    end
+    local index
+    for index = 1, 40 do
+        world.state:AddStorage(1000 + index)
+    end
+    openStorage(world)
+    world.storage.scroll:SetHeight(300)
+
+    local calls = { changed = 0, entries = 0, saves = 0, refresh = 0 }
+    local state = world.state
+    local changed, entries, saves = state.Changed, state.StorageEntries, state.SaveRequests
+    state.Changed = function(...)
+        calls.changed = calls.changed + 1
+        return changed(...)
+    end
+    state.StorageEntries = function(...)
+        calls.entries = calls.entries + 1
+        return entries(...)
+    end
+    state.SaveRequests = function(...)
+        calls.saves = calls.saves + 1
+        return saves(...)
+    end
+    local refresh = world.storage.Refresh
+    world.storage.Refresh = function(...)
+        calls.refresh = calls.refresh + 1
+        return refresh(...)
+    end
+    local before = {}
+    local itemID, keep
+    for itemID, keep in pairs(world.database.characters.aria.storage) do
+        before[itemID] = keep
+    end
+
+    local scroll = world.storage.scroll
+    local row = storageRows(world)[5]
+    for index = 1, 10 do
+        scroll.scripts.OnMouseWheel(scroll, -1)
+        clock = clock + 0.05
+        -- A keep box slides under the cursor mid-scroll: the step still scrolls.
+        row.keepBox.scripts.OnMouseWheel(row.keepBox, -1)
+        clock = clock + 0.05
+    end
+    test.assertTrue(scroll.offset > 0, "the list scrolled")
+    test.assertEqual(20 * (addon.StorageEditor.ROW_HEIGHT + addon.StorageEditor.ROW_GAP), scroll.offset,
+        "the keep box's steps scrolled the list too")
+    test.assertEqual(0, calls.changed, "no state change per wheel step")
+    test.assertEqual(0, calls.saves, "no requests recompute per wheel step")
+    test.assertEqual(0, calls.entries, "no storage list rebuild per wheel step")
+    test.assertEqual(0, calls.refresh, "no redraw per wheel step")
+    for itemID, keep in pairs(before) do
+        test.assertEqual(keep, world.database.characters.aria.storage[itemID], "keep amounts unchanged")
+    end
+
+    -- Once the list rests, the wheel on a keep box steps its amount again.
+    clock = clock + addon.Theme.SCROLL_LATCH_SECONDS + 0.1
+    local stepped = row.itemID
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    runTimers(world)
+    test.assertEqual(before[stepped] + 1, world.database.characters.aria.storage[stepped])
+    test.assertEqual(1, calls.changed)
+end)
+
+local function countChanges(world)
+    local calls = { changed = 0, saves = 0 }
+    local state = world.state
+    local changed, saves = state.Changed, state.SaveRequests
+    state.Changed = function(...)
+        calls.changed = calls.changed + 1
+        return changed(...)
+    end
+    state.SaveRequests = function(...)
+        calls.saves = calls.saves + 1
+        return saves(...)
+    end
+    return calls
+end
+
+test.test("rolling the wheel on a keep box shows each step at once and saves and recalculates once (#174)", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 5)
+    openStorage(world)
+    local row = storageRows(world)[1]
+    local calls = countChanges(world)
+    local index
+    for index = 1, 12 do
+        row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+        test.assertEqual(tostring(5 + index), row.keepBox:GetText(), "each step shows at once")
+    end
+    test.assertEqual(0, calls.changed, "no save or recalculation while the wheel rolls")
+    test.assertEqual(5, world.database.characters.aria.storage[200])
+    runTimers(world)
+    test.assertEqual(17, world.database.characters.aria.storage[200])
+    test.assertEqual(1, calls.changed, "one save for the whole roll")
+    test.assertEqual(1, calls.saves, "one requests recalculation for the whole roll")
+    test.assertEqual("17", row.keepBox:GetText())
+    runTimers(world)
+    test.assertEqual(1, calls.changed, "nothing left to save")
+end)
+
+test.test("a keep box's wheel steps save at once when the mouse leaves or the box loses focus (#174)", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 5)
+    openStorage(world)
+    local row = storageRows(world)[1]
+    local calls = countChanges(world)
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    row.keepBox.scripts.OnLeave(row.keepBox)
+    test.assertEqual(7, world.database.characters.aria.storage[200], "the mouse leaving saves")
+    test.assertEqual(1, calls.changed)
+    runTimers(world)
+    test.assertEqual(1, calls.changed, "the timer finds nothing left")
+
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, -1)
+    row.keepBox.scripts.OnEditFocusLost(row.keepBox)
+    test.assertEqual(6, world.database.characters.aria.storage[200], "losing focus saves")
+    test.assertEqual(2, calls.changed, "once, not again for the same text")
+
+    -- Typing and Enter still save at once.
+    row.keepBox:SetFocus()
+    row.keepBox:SetText("30")
+    row.keepBox.scripts.OnEnterPressed(row.keepBox)
+    row.keepBox.scripts.OnEditFocusLost(row.keepBox)
+    test.assertEqual(30, world.database.characters.aria.storage[200])
+end)
+
+test.test("a keep box's pending wheel steps still save to their item after the row is reused or the window closes (#174)", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 5)
+    world.state:AddStorage(300)
+    world.state:SetStorageKeep(300, 8)
+    openStorage(world)
+    local row = storageRows(world)[1]
+    local first = row.itemID
+    local other = first == 200 and 300 or 200
+    local before = world.database.characters.aria.storage[first]
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    -- Another change redraws the page mid-pause: the box keeps showing the steps.
+    world.state:Changed()
+    test.assertEqual(tostring(before + 2), row.keepBox:GetText())
+    -- The row is reused for the other item, and the window closes.
+    world.state:RemoveStorage(first)
+    test.assertEqual(other, row.itemID)
+    world.state:AddStorage(first)
+    world.state:SetStorageKeep(first, before)
+    world.window:Hide()
+    runTimers(world)
+    test.assertEqual(before + 2, world.database.characters.aria.storage[first], "saved to the item that was stepped")
+    test.assertEqual(other == 200 and 5 or 8, world.database.characters.aria.storage[other], "the other item is untouched")
+end)
+
+test.test("a reused keep box saves the earlier item's pending steps before stepping its new item (#174)", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 5)
+    world.state:AddStorage(300)
+    world.state:SetStorageKeep(300, 8)
+    openStorage(world)
+    local row = storageRows(world)[1]
+    local first = row.itemID
+    local other = first == 200 and 300 or 200
+    local storage = world.database.characters.aria.storage
+    local firstBefore, otherBefore = storage[first], storage[other]
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    -- The list re-sorts mid-pause and this row now shows the other item.
+    row.itemID = other
+    row.keepBox:SetText(tostring(otherBefore))
+    row.keepBox.scripts.OnMouseWheel(row.keepBox, 1)
+    test.assertEqual(firstBefore + 1, storage[first], "the first item's step is saved, not dropped")
+    runTimers(world)
+    test.assertEqual(otherBefore + 1, storage[other], "the new item's step saves once the wheel rests")
+end)
+
+test.test("rolling the wheel on a list editor's count box saves once (#174)", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    world.window:EditList(id)
+    local box = world.lists.editor.rows[1].countBox
+    local calls = countChanges(world)
+    local index
+    for index = 1, 10 do
+        box.scripts.OnMouseWheel(box, 1)
+    end
+    test.assertEqual("15", box:GetText())
+    test.assertEqual(5, world.database.lists[id].items[1].count)
+    test.assertEqual(0, calls.changed)
+    runTimers(world)
+    test.assertEqual(15, world.database.lists[id].items[1].count)
+    test.assertEqual(1, calls.changed, "one save for the whole roll")
+end)
+
+test.test("rolling the wheel on a Mission Profiles count box saves once (#174)", function()
+    local world = newWorld()
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    local trip = world.state:CreateProfile("Trip")
+    world.state:SetChecked(trip, id, true)
+    world.state:SelectProfile(trip)
+    openProfiles(world)
+    local row = editorRow(world, "Major Healing Potion", "carry")
+    local calls = countChanges(world)
+    local index
+    for index = 1, 10 do
+        row.countBox.scripts.OnMouseWheel(row.countBox, 1)
+    end
+    test.assertEqual("15", row.countBox:GetText())
+    test.assertEqual(0, calls.changed)
+    runTimers(world)
+    test.assertEqual(15, world.database.lists[id].items[1].count)
+    test.assertEqual(1, calls.changed, "one save for the whole roll")
+end)
+
+test.test("a list editor's count box passes the wheel to the list while it scrolls (#174)", function()
+    local world = newWorld()
+    local clock = 100
+    world.environment.GetTime = function()
+        return clock
+    end
+    local id = makeList(world, "Healer", "cat1", { carry(200, 5) })
+    world.window:EditList(id)
+    local editor = world.lists.editor
+    local box = editor.rows[1].countBox
+    editor.scroll.scripts.OnMouseWheel(editor.scroll, -1)
+    box.scripts.OnMouseWheel(box, 1)
+    test.assertEqual(5, world.database.lists[id].items[1].count, "mid-scroll: no step")
+    clock = clock + addon.Theme.SCROLL_LATCH_SECONDS + 0.1
+    box.scripts.OnMouseWheel(box, 1)
+    runTimers(world)
+    test.assertEqual(6, world.database.lists[id].items[1].count, "at rest: the wheel steps the count")
 end)
 
 test.test("Set storage amount on a Kit check row opens Manage Storage on that item, ready to type", function()
@@ -3113,6 +3539,7 @@ test.test("the Kit check's For Storage section lists storage shortfalls even whe
     local world = newWorld()
     world.state:AddStorage(200)
     world.state:SetStorageKeep(200, 10)
+    world.state:SetSource(200, "vendor")
     world.window:Show()
     test.assertContains(texts(world), "FOR STORAGE")
     test.assertContains(texts(world), "Open your bank once so EDC can count it.")
@@ -3128,6 +3555,85 @@ test.test("the Kit check's For Storage section lists storage shortfalls even whe
     world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 10 } }
     world.state:Changed()
     test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil, "nothing short: no section")
+end)
+
+test.test("the Kit tab's For Storage keeps only town actions; the rest wait on the Storage tab", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 10)
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 4 } }
+    world.window:Show()
+    world.state:Changed()
+    test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil, "no source: not a town action")
+    world.state:SetSource(200, "gather")
+    test.assertFalse(string.find(texts(world), "FOR STORAGE", 1, true) ~= nil, "Gather: not a town action")
+    world.state:SetSource(200, "ah")
+    test.assertContains(texts(world), "FOR STORAGE · 1")
+end)
+
+test.test("the Storage tab lists every stored item with bank count, state and source", function()
+    local world = newWorld()
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 10)
+    world.state:AddStorage(100)
+    world.state:SetStorageKeep(100, 5)
+    world.state:AddStorage(300)
+    world.state:SetStorageKeep(300, 2)
+    world.state:SetSource(100, "vendor")
+    world.state:SetAction(100, "vendor")
+    world.window:Show()
+    world.kitCheck:SelectTab("storage")
+    test.assertContains(texts(world), "Open your bank once so EDC can count it.")
+
+    world.database.characters.aria.bank = { seenAt = 1, counts = { [200] = 4, [100] = 5, [300] = 6 } }
+    world.state:Changed()
+    local rows = world.kitCheck.storageTabModel
+    test.assertEqual(3, #rows)
+    local byItem = {}
+    for _, row in ipairs(rows) do
+        byItem[row.itemID] = row
+    end
+    test.assertEqual("short", byItem[200].state)
+    test.assertEqual("full", byItem[100].state)
+    test.assertEqual("over", byItem[300].state)
+    test.assertTrue(byItem[200].noSource, "short with no source")
+    test.assertFalse(byItem[100].noSource)
+    test.assertEqual("Source: Vendor\nDisposition: Sell", byItem[100].line, "Source and Disposition on separate lines (#169)")
+    test.assertEqual("No source set", byItem[200].line)
+    for _, row in ipairs(world.kitCheck.storageTabRows) do
+        if row.itemID == 100 then
+            test.assertEqual("Source: Vendor\nDisposition: Sell", row.source.text)
+            test.assertTrue(row:GetHeight() > addon.KitCheck.ROW_HEIGHT, "the card grows for the second line")
+        elseif row.itemID == 200 then
+            test.assertEqual(addon.KitCheck.ROW_HEIGHT, row:GetHeight())
+        end
+    end
+
+    local shown
+    for _, row in ipairs(world.kitCheck.storageTabRows) do
+        if row.itemID == 200 then
+            shown = row
+        end
+    end
+    test.assertTrue(shown.warning:IsShown(), "the no-source warning shows")
+    test.assertEqual("No source set. Choose where this comes from.", shown.warning.lines[1])
+    test.assertContains(shown.count.text, "4")
+    test.assertContains(shown.count.text, "10")
+    for _, row in ipairs(world.kitCheck.storageTabRows) do
+        if row.itemID == 100 then
+            test.assertFalse(row.warning:IsShown())
+        end
+    end
+
+    click(shown, "RightButton")
+    local labels = rowMenuLabels(world)
+    test.assertContains(labels, "Set Source Location ›")
+    test.assertContains(labels, "Set Disposition ›")
+    test.assertContains(labels, "Set storage amount")
+    chooseRowMenu(world, "Set Source Location ›")
+    chooseRowMenu(world, "Vendor")
+    test.assertEqual("vendor", world.database.characters.aria.sources[200].kind)
+    test.assertFalse(world.kitCheck.storageTabModel[1].noSource)
 end)
 
 test.test("bank overage appears in For Storage as a Take only when the disposition sends it elsewhere", function()
@@ -3194,4 +3700,53 @@ test.test("a keep amount typed while the rows re-sort saves to the item whose bo
     row.keepBox:ClearFocus()
     test.assertEqual(7, world.database.characters.aria.storage[200])
     test.assertEqual(1, world.database.characters.aria.storage[300], "the item now in that row is untouched")
+end)
+
+-- #171: a Craft into whose other reagents the bags and bank can't cover shows
+-- the red "Need N more X to craft" on the Kit check row, next to the
+-- storage alert. Major Healing Potion (200) crafts Morning Glory Dew (100)
+-- with 2 x 200 and 1 x Elixir of the Mongoose (300) each.
+test.test("a Craft into short of another reagent says in red what it needs on the Kit check row (#171)", function()
+    local world = newWorld({ { itemID = 200, mode = "limit", count = 0, allowExtras = false, anyRank = false } })
+    local aria = world.database.characters.aria
+    addon.RecipeBook.Record(aria.recipes, { key = "185", name = "Cooking", recipes = {
+        { itemID = 100, recipeID = 1, minYield = 1,
+            reagents = { { itemIDs = { 200 }, count = 2 }, { itemIDs = { 300 }, count = 1 } } },
+    } }, 1)
+    world.state:SetAction(200, "craft", nil, nil, 1)
+    world.state:AddStorage(200)
+    world.state:SetStorageKeep(200, 4)
+    -- 5 over, bank 4 of 4: 3 crafts, 3 Elixirs; bags 1, bank 0: 2 short.
+    addon.BankSnapshot.Record(aria.bank, { [200] = 4 }, 1000)
+    world.state:SetCounts({ [200] = 5, [300] = 1 })
+    world.window:Show()
+
+    local row = kitRow(world, "Major Healing Potion")
+    local red = addon.Theme.ColorCode("over") .. "Need 2 more Elixir of the Mongoose to craft|r"
+    test.assertContains(row.source.text, red)
+    test.assertEqual(addon.KitCheck.STORAGE_SOURCE_ROOM, row.source.width, "the long line is bounded, not run under the count (PR #164)")
+    test.assertEqual(addon.RowRoutes.CRAFT_UNCOVERED, routeText(world, "Major Healing Potion"))
+    test.assertTrue(row.warning:IsShown())
+end)
+
+test.test("a menu row rebound under the pointer hides the tooltip of its old clipped label (PR #164)", function()
+    local world = newWorld()
+    local tooltip = {}
+    function tooltip:SetOwner() end
+    function tooltip:SetText(text) self.title = text end
+    function tooltip:Show() self.shown = true end
+    function tooltip:Hide() self.shown = false end
+    world.environment.GameTooltip = tooltip
+    local id = makeList(world, "Healer", "cat1", { { itemID = 300, mode = "limit", count = 0 } })
+    local editor = editList(world, id)
+    local item = addon.BaseEditor.NewMenuItem(editor, editor.frame)
+    item.fullText = "A very long recipe label that was clipped"
+    item.scripts.OnEnter(item)
+    test.assertTrue(tooltip.shown, "the clipped label's tooltip is up")
+
+    -- A filter puts a short label in the same row, which clears fullText.
+    addon.BaseEditor.SetMenuItem(item, { "Short", function() end })
+    test.assertFalse(tooltip.shown, "the old tooltip is gone")
+    item.scripts.OnLeave(item)
+    test.assertFalse(tooltip.shown)
 end)

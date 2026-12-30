@@ -209,6 +209,7 @@ function View:Retarget()
     local index
     for index = 1, #self.rows do
         local box = self.rows[index].countBox
+        Theme.FlushSave(box)
         if box:HasFocus() then
             box:ClearFocus()
         end
@@ -485,6 +486,7 @@ function View:Build(parent)
         local offset = math.max(0, math.min(range, (scroll.offset or 0) - delta * (BaseEditor.ROW_HEIGHT + BaseEditor.ROW_GAP)))
         scroll.offset = offset
         scroll:SetVerticalScroll(offset)
+        Theme.MarkScroll(scroll, self.environment)
     end)
     self.scroll, self.list = scroll, list
     -- The list's empty space takes drops too.
@@ -514,11 +516,15 @@ end
 
 -- Saves what's in a count box, or puts the saved count back.
 function View:CommitCount(row)
+    -- Unsaved wheel steps first; nothing more to save if the box still shows them.
+    local typed = row.countBox:GetText()
+    local flushed = Theme.SettleSave(row.countBox, row.itemID, typed)
     -- A row removed while its box had focus has nothing to save.
-    if row.itemID == nil or addon.ListEditing.Find(self:Entries(), row.itemID) == nil then
+    local index = row.itemID ~= nil and addon.ListEditing.Find(self:Entries(), row.itemID) or nil
+    if index == nil or (flushed and tostring(self:Entries()[index].count) == typed) then
         return
     end
-    local ok = self:Target():SetCount(row.itemID, row.countBox:GetText())
+    local ok = self:Target():SetCount(row.itemID, typed)
     if not ok then
         local index = addon.ListEditing.Find(self:Entries(), row.itemID)
         if index ~= nil then
@@ -529,17 +535,28 @@ function View:CommitCount(row)
 end
 
 -- One mouse-wheel notch on a row's count box. Starts from what's typed
--- there when it's a valid count, else from the saved count.
+-- there when it's a valid count, else from the saved count. The box shows
+-- the new count at once; it is saved once the wheel rests (Theme.DeferSave).
 function View:StepCount(row, delta)
-    local index = row.itemID and addon.ListEditing.Find(self:Entries(), row.itemID)
+    local itemID = row.itemID
+    local index = itemID and addon.ListEditing.Find(self:Entries(), itemID)
     if index == nil then
         return
     end
     local current = addon.ListEditing.ParseCount(row.countBox:GetText()) or self:Entries()[index].count
     local count = addon.ListEditing.StepCount(current, delta, self:Entries()[index].mode)
     row.countBox:SetText(tostring(count))
+    local target = self:Target()
     if count ~= self:Entries()[index].count then
-        self:Target():SetCount(row.itemID, count)
+        Theme.DeferSave(row.countBox, self.environment, itemID, count, function()
+            local at = addon.ListEditing.Find(target.entries, itemID)
+            if at ~= nil and target.entries[at].count ~= count then
+                target:SetCount(itemID, count)
+            end
+        end)
+    elseif Theme.PendingValue(row.countBox, itemID) ~= nil then
+        -- Stepped back to the saved count: nothing left to save.
+        row.countBox.pendingSave = nil
     end
 end
 
@@ -678,8 +695,7 @@ function View:Row(index)
     end)
     -- The mouse wheel steps the count (down stops at 1 on Carry rows, 0 on
     -- Limit rows) and saves it.
-    countBox:EnableMouseWheel(true)
-    countBox:SetScript("OnMouseWheel", function(_, delta)
+    Theme.AmountWheel(countBox, self.scroll, self.environment, function(delta)
         self:StepCount(row, delta)
     end)
     countBox:SetScript("OnEditFocusLost", function()
@@ -762,7 +778,7 @@ function View:Section(heading, hint, title, entries, y, rowIndex)
         row.name:SetWidth(math.min(type(width) == "number" and width + 2 or nameLimit, nameLimit))
         -- Never overwrite what the player is typing.
         if not row.countBox:HasFocus() then
-            row.countBox:SetText(tostring(entry.count))
+            row.countBox:SetText(tostring(Theme.PendingValue(row.countBox, entry.itemID) or entry.count))
         end
         row.allowExtras = entry.mode ~= "limit" and entry.allowExtras == true
         if row.allowExtras then
@@ -870,6 +886,277 @@ function View:Refresh()
     Theme.ClampScroll(self.scroll, y, tonumber(height) or 0)
 end
 
+-- Menu layout shared by the list editors and Mission profiles -------------
+
+BaseEditor.MENU_MAX_WIDTH = 340
+BaseEditor.MENU_ROW = 26
+BaseEditor.MENU_SEARCH_HEIGHT = 30
+BaseEditor.MENU_LIST_ROWS = 10
+-- Pixels a label's room loses to the menu's edges, the row's inner margins
+-- and the check.
+BaseEditor.MENU_LABEL_PADDING = 46
+BaseEditor.SEARCH_HINT = "Search recipes"
+
+-- One menu row: a label cut off at the right with "…" when too long (its
+-- full text then shows in a tooltip), and the check.
+function BaseEditor.NewMenuItem(view, parent)
+    local item = view:CreateFrame("Button", parent)
+    item:SetHeight(BaseEditor.MENU_ROW)
+    item.fill = Theme.Fill(item, "selected")
+    item.fill:Hide()
+    item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "text")
+    item.check:SetSize(12, 12)
+    item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
+    item.label = Theme.Text(item, "", "regular", 12, "text")
+    item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
+    item.label:SetPoint("RIGHT", item, "RIGHT", -28, 0)
+    item.label:SetJustifyH("LEFT")
+    item.label:SetWordWrap(false)
+    -- Hides the tooltip this row put up (the row may be rebound under the
+    -- pointer to a label with no tooltip of its own).
+    function item:HideOwnedTooltip()
+        local tooltip = view.environment.GameTooltip
+        if self.tooltipOwned and type(tooltip) == "table" and type(tooltip.Hide) == "function" then
+            tooltip:Hide()
+        end
+        self.tooltipOwned = nil
+    end
+    item:SetScript("OnEnter", function()
+        item.fill:Show()
+        local tooltip = view.environment.GameTooltip
+        if item.fullText ~= nil and type(tooltip) == "table" and type(tooltip.SetOwner) == "function" then
+            tooltip:SetOwner(item, "ANCHOR_RIGHT")
+            tooltip:SetText(item.fullText, 1, 1, 1)
+            tooltip:Show()
+            item.tooltipOwned = true
+        end
+    end)
+    item:SetScript("OnLeave", function()
+        item.fill:Hide()
+        item:HideOwnedTooltip()
+    end)
+    item:SetScript("OnClick", function()
+        -- A submenu ("Source ›") opens in the same panel, where it is.
+        if item.submenu ~= nil then
+            view:ShowMenu(item.submenu(), nil, true)
+            return
+        end
+        local action = item.action
+        view:CloseMenu()
+        if action ~= nil then
+            action()
+        end
+    end)
+    return item
+end
+
+-- Puts one action ({ label, function, checked, submenu = }) on a menu row.
+function BaseEditor.SetMenuItem(item, action)
+    -- A row reused under the pointer may still own the last label's tooltip.
+    if item.HideOwnedTooltip ~= nil then
+        item:HideOwnedTooltip()
+    end
+    item.label:SetText(action[1])
+    item.action = action[2]
+    item.submenu = action.submenu
+    item.checked = action[3] == true
+    if item.checked then
+        item.check:Show()
+    else
+        item.check:Hide()
+    end
+    item.fullText = nil
+    item:Show()
+end
+
+-- The label's full width: the label is anchored at both ends, so where the
+-- client has it, the unbounded width (GetStringWidth may report the cut-off
+-- width there).
+local function textWidth(fontString)
+    local width
+    if type(fontString.GetUnboundedStringWidth) == "function" then
+        width = fontString:GetUnboundedStringWidth()
+    else
+        width = fontString:GetStringWidth()
+    end
+    return type(width) == "number" and width or 0
+end
+
+-- Marks the rows whose label is wider than `width` allows: their full text
+-- shows in a tooltip.
+local function markCutOff(items, count, width)
+    local room = width - BaseEditor.MENU_LABEL_PADDING
+    local index
+    for index = 1, count do
+        local item = items[index]
+        item.fullText = textWidth(item.label) > room and item.label:GetText() or nil
+    end
+end
+
+local function hideSearch(view)
+    local search = view.menu.search
+    if search ~= nil then
+        search.frame:Hide()
+        search.box:ClearFocus()
+    end
+end
+
+-- Takes the keyboard off the search box (when the menu closes or changes).
+function BaseEditor.ReleaseMenuSearch(view)
+    if view.menu ~= nil and view.menu.search ~= nil then
+        view.menu.search.box:ClearFocus()
+    end
+end
+
+-- Builds the search box and the scrollable recipe list inside the menu.
+local function buildSearch(view)
+    local menu = view.menu
+    local frame = view:CreateFrame("Frame", menu)
+    frame:SetAllPoints(menu)
+    local box = view:CreateFrame("EditBox", frame)
+    box:SetHeight(24)
+    box:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -6)
+    box:SetPoint("RIGHT", frame, "RIGHT", -6, 0)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(60)
+    Theme.Font(box, "regular", 12, "text")
+    Theme.Fill(box, "input")
+    Theme.Border(box, "inputEdge")
+    local hint = Theme.Text(box, BaseEditor.SEARCH_HINT, "regular", 12, "faint")
+    hint:SetPoint("LEFT", box, "LEFT", 6, 0)
+    local search = { frame = frame, box = box, hint = hint, rows = {} }
+    search.scroll = Theme.Scroller(function(kind, parent)
+        return view:CreateFrame(kind, parent)
+    end, frame, BaseEditor.MENU_WIDTH, BaseEditor.MENU_ROW)
+    search.empty = Theme.Text(search.scroll.content, "", "regular", 12, "muted")
+    search.empty:SetPoint("TOPLEFT", search.scroll.content, "TOPLEFT", 10, -6)
+    box:SetScript("OnTextChanged", function()
+        if box:GetText() == "" then
+            hint:Show()
+        else
+            hint:Hide()
+        end
+        if search.model ~= nil then
+            BaseEditor.FillMenuList(view)
+        end
+    end)
+    box:SetScript("OnEscapePressed", function()
+        view:CloseMenu()
+    end)
+    box:SetScript("OnEnterPressed", function()
+        box:ClearFocus()
+    end)
+    menu.search = search
+    return search
+end
+
+-- The search list: the entries that match the box, in the scroll area.
+function BaseEditor.FillMenuList(view)
+    local menu = view.menu
+    local search = menu.search
+    local model = search.model
+    local scroll = search.scroll
+    local content = scroll.content
+    local entries = addon.RouteMenus.Filter(model.entries, search.box:GetText())
+    local y = 0
+    local index
+    for index = 1, #entries do
+        local item = search.rows[index]
+        if item == nil then
+            item = BaseEditor.NewMenuItem(view, content)
+            search.rows[index] = item
+        end
+        BaseEditor.SetMenuItem(item, entries[index])
+        item:ClearAllPoints()
+        item:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        item:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+        y = y + BaseEditor.MENU_ROW
+    end
+    for index = #entries + 1, #search.rows do
+        search.rows[index].action = nil
+        search.rows[index]:Hide()
+    end
+    markCutOff(search.rows, #entries, search.width)
+    if #entries == 0 then
+        search.empty:SetText(model.emptyText or addon.RouteMenus.NO_MATCH)
+        search.empty:Show()
+        y = BaseEditor.MENU_ROW
+    else
+        search.empty:Hide()
+    end
+    scroll.offset = 0
+    scroll:SetVerticalScroll(0)
+    local listHeight = Theme.FitScroll(scroll, y, BaseEditor.MENU_LIST_ROWS * BaseEditor.MENU_ROW)
+    menu:SetHeight(search.listTop + listHeight + 4)
+end
+
+-- Lays `actions` out in the menu: it is as wide as its widest label (up to
+-- MENU_MAX_WIDTH; a longer label is cut off, its full text in a tooltip).
+-- A Craft submenu (actions.search) gets a search box and a scrollable list.
+function BaseEditor.FillMenu(view, actions)
+    local menu = view.menu
+    local search = actions.search
+    local count = search ~= nil and #search.top or #actions
+    local shown = search ~= nil and search.top or actions
+    local widest = 0
+    local index
+    for index = 1, count do
+        local item = view:MenuItem(index)
+        BaseEditor.SetMenuItem(item, shown[index])
+        widest = math.max(widest, textWidth(item.label))
+    end
+    for index = count + 1, #menu.items do
+        menu.items[index].action = nil
+        menu.items[index].submenu = nil
+        menu.items[index]:Hide()
+    end
+    if search ~= nil then
+        -- Every recipe counts toward the width, so it doesn't jump while
+        -- typing.
+        local probe = view:MenuItem(count + 1)
+        for index = 1, #search.entries do
+            probe.label:SetText(search.entries[index][1])
+            widest = math.max(widest, textWidth(probe.label))
+        end
+        probe.label:SetText("")
+        probe:Hide()
+    end
+    local width = addon.RouteMenus.MenuWidth(widest, BaseEditor.MENU_LABEL_PADDING + 8, BaseEditor.MENU_WIDTH,
+        BaseEditor.MENU_MAX_WIDTH)
+    menu:SetWidth(width)
+    markCutOff(menu.items, count, width)
+    if search == nil then
+        hideSearch(view)
+        for index = 1, count do
+            local item = menu.items[index]
+            item:ClearAllPoints()
+            item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (index - 1) * BaseEditor.MENU_ROW)
+            item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
+        end
+        menu:SetHeight(count * BaseEditor.MENU_ROW + 8)
+        return
+    end
+    local box = menu.search or buildSearch(view)
+    box.model, box.width = search, width
+    for index = 1, count do
+        local item = menu.items[index]
+        item:ClearAllPoints()
+        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -BaseEditor.MENU_SEARCH_HEIGHT - 6 - (index - 1) * BaseEditor.MENU_ROW)
+        item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
+        item:SetFrameLevel((menu:GetFrameLevel() or 1) + 2)
+    end
+    box.listTop = BaseEditor.MENU_SEARCH_HEIGHT + 6 + count * BaseEditor.MENU_ROW
+    box.scroll:ClearAllPoints()
+    box.scroll:SetPoint("TOPLEFT", box.frame, "TOPLEFT", 4, -box.listTop)
+    box.scroll:SetPoint("RIGHT", box.frame, "RIGHT", -4, 0)
+    box.scroll.content:SetWidth(width - 8)
+    box.box:SetText("")
+    box.hint:Show()
+    box.frame:Show()
+    BaseEditor.FillMenuList(view)
+    box.box:SetFocus()
+end
+
 -- The right-click menu: a small panel by the cursor with the row's actions,
 -- closed by choosing, clicking anywhere else, or Escape.
 function View:BuildMenu()
@@ -903,35 +1190,7 @@ function View:MenuItem(index)
     local menu = self.menu
     local item = menu.items[index]
     if item == nil then
-        item = self:CreateFrame("Button", menu)
-        item:SetHeight(26)
-        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (index - 1) * 26)
-        item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
-        item.fill = Theme.Fill(item, "selected")
-        item.fill:Hide()
-        item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "text")
-        item.check:SetSize(12, 12)
-        item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
-        item.label = Theme.Text(item, "", "regular", 12, "text")
-        item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
-        item:SetScript("OnEnter", function()
-            item.fill:Show()
-        end)
-        item:SetScript("OnLeave", function()
-            item.fill:Hide()
-        end)
-        item:SetScript("OnClick", function()
-            -- A submenu ("Source ›") opens in the same panel, where it is.
-            if item.submenu ~= nil then
-                self:ShowMenu(item.submenu(), nil, true)
-                return
-            end
-            local action = item.action
-            self:CloseMenu()
-            if action ~= nil then
-                action()
-            end
-        end)
+        item = BaseEditor.NewMenuItem(self, menu)
         menu.items[index] = item
     end
     return item
@@ -1015,9 +1274,9 @@ end
 
 function View:ActionActions(itemID)
     local _, _, characters = self.state:RouteCharacters()
-    return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters, function(kind, key, name)
-        self.state:SetAction(itemID, kind, key, name)
-    end)
+    return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters, function(kind, key, name, recipeID)
+        self.state:SetAction(itemID, kind, key, name, recipeID)
+    end, self.state:CraftMenuRecipes(itemID))
 end
 
 function View:OpenMenu(row)
@@ -1051,27 +1310,7 @@ function View:ShowMenu(actions, anchor, inPlace)
     if self.menu == nil then
         self:BuildMenu()
     end
-    local index
-    for index = 1, #actions do
-        local item = self:MenuItem(index)
-        item.label:SetText(actions[index][1])
-        item.action = actions[index][2]
-        item.submenu = actions[index].submenu
-        -- A toggle shows a check while it's on.
-        item.checked = actions[index][3] == true
-        if item.checked then
-            item.check:Show()
-        else
-            item.check:Hide()
-        end
-        item:Show()
-    end
-    for index = #actions + 1, #self.menu.items do
-        self.menu.items[index].action = nil
-        self.menu.items[index].submenu = nil
-        self.menu.items[index]:Hide()
-    end
-    self.menu:SetHeight(#actions * 26 + 8)
+    BaseEditor.FillMenu(self, actions)
     local menu = self.menu
     if inPlace then
         menu:Show()
@@ -1095,6 +1334,7 @@ function View:ShowMenu(actions, anchor, inPlace)
 end
 
 function View:CloseMenu()
+    BaseEditor.ReleaseMenuSearch(self)
     if self.menuCatcher ~= nil then
         self.menuCatcher:Hide()
     end

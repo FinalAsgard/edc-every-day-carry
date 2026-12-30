@@ -112,6 +112,9 @@ end
 --                    extras allowed, or under its Limit, still reaches it.
 --                    Without it, only the Leave behind surplus does.
 --   nameOf(itemID)
+--   earmarked(itemID) whether the item's surplus is set aside for a craft:
+--                    none of it is stashed (a tracked item only when it
+--                    has a Leave behind surplus)
 -- Stored items on no carry list have no maximum: their bag stock tops up
 -- the bank, and anything above that is Leave behind with the item's
 -- disposition. Mutates and returns the summary.
@@ -146,6 +149,13 @@ function StorageList.Split(summary, storage, bankCount, options)
             spare = row ~= nil and row.extra or 0
         end
         local held = math.min(spare, StorageList.Wanted(storage[itemID], bankCount(itemID)))
+        -- Only a real Leave behind surplus is set aside for a craft: under
+        -- a Limit (or with extras allowed) the stock still tops up the bank.
+        if options ~= nil and options.earmarked ~= nil and row ~= nil and row.extra > 0
+            and options.earmarked(itemID)
+        then
+            held = 0
+        end
         if held > 0 then
             local stored = {}
             if row ~= nil then
@@ -171,6 +181,9 @@ function StorageList.Split(summary, storage, bankCount, options)
             itemID = untracked[index]
             local have = options.have(itemID)
             local held = math.min(have, StorageList.Wanted(storage[itemID], bankCount(itemID)))
+            if options.earmarked ~= nil and options.earmarked(itemID) then
+                held = 0
+            end
             local name = nameOf(itemID)
             if held > 0 then
                 table.insert(storing, { itemID = itemID, have = have, max = 0, extra = held, mode = "limit",
@@ -226,13 +239,15 @@ function StorageList.Draws(summary, bankCount, gross)
     return draws
 end
 
-function StorageList.Overage(summary, storage, bankCount, nameOf, bagLimits)
+-- minimum (optional): function(itemID) -> true when the keep amount is only
+-- a floor (an explicit Bank disposition), so the bank has no overage there.
+function StorageList.Overage(summary, storage, bankCount, nameOf, bagLimits, minimum)
     local draws = StorageList.Draws(summary, bankCount)
     local overage = {}
     local itemID, keep
     for itemID, keep in pairs(storage) do
         local bank = bankCount(itemID)
-        if bank ~= nil then
+        if bank ~= nil and not (minimum ~= nil and minimum(itemID)) then
             local extra = bank - (draws[itemID] or 0) - keep
             local have, max
             if bagLimits ~= nil then
@@ -258,12 +273,17 @@ end
 
 -- The storage shortfalls: stored items where keep exceeds the bank as last
 -- seen, less what this character's own Kit draws from it (Draws), plus the
--- bag stock on its way there (summary.storing). Only for a bank that has
+-- bag stock on its way there (summary.storing, and stash: itemID -> count a
+-- Craft row will stash). Only for a bank that has
 -- been seen. Returns { { itemID, name, keep, bank (after the Kit's draw),
 -- spare, need } } by name. gross: the Kit's draw leaves its mail out
 -- (Draws).
-function StorageList.Needs(summary, storage, bankCount, nameOf, gross)
+function StorageList.Needs(summary, storage, bankCount, nameOf, gross, stash)
     local spare = {}
+    local itemID, extra
+    for itemID, extra in pairs(stash or {}) do
+        spare[itemID] = extra
+    end
     local index
     for index = 1, #(summary.storing or {}) do
         spare[summary.storing[index].itemID] = (spare[summary.storing[index].itemID] or 0)
@@ -271,7 +291,7 @@ function StorageList.Needs(summary, storage, bankCount, nameOf, gross)
     end
     local draws = StorageList.Draws(summary, bankCount, gross)
     local needs = {}
-    local itemID, keep
+    local keep
     for itemID, keep in pairs(storage) do
         local bank = bankCount(itemID)
         if bank ~= nil then
@@ -290,4 +310,52 @@ function StorageList.Needs(summary, storage, bankCount, nameOf, gross)
         return a.itemID < b.itemID
     end)
     return needs
+end
+
+-- Whether a storage shortfall has something to do in town (the Kit tab's
+-- For Storage keeps only these): a Vendor, AH or known-recipe Craft (self)
+-- source, or stock already in the mail. Gather, From, Craft on and no
+-- source leave the Kit tab. need: { inMail }; source: the item's resolved
+-- source kind; recipeKnown: whether this character knows the recipe.
+function StorageList.TownAction(need, source, recipeKnown)
+    if need.inMail ~= nil then
+        return true
+    end
+    if source == "vendor" or source == "ah" then
+        return true
+    end
+    return source == "craft" and recipeKnown == true
+end
+
+-- The state of a stored item against its bank count as last seen: "short"
+-- (bank under the keep amount), "full" (exactly it) or "over" (more), or
+-- nil when the bank has not been seen.
+function StorageList.Status(keep, bank)
+    if bank == nil then
+        return nil
+    end
+    if bank < keep then
+        return "short"
+    elseif bank > keep then
+        return "over"
+    end
+    return "full"
+end
+
+-- The Storage tab's rows: one per entry (Entries), in its order, as
+-- { itemID, name, keep, bank (nil: unseen), state, source (kind or nil),
+-- noSource (short with no source) }.
+function StorageList.Rows(entries, bankCount, sourceOf, nameOf)
+    local rows = {}
+    local index
+    for index = 1, #entries do
+        local entry = entries[index]
+        local bank = bankCount(entry.itemID)
+        local state = StorageList.Status(entry.keep, bank)
+        local source = sourceOf(entry.itemID)
+        table.insert(rows, { itemID = entry.itemID, name = nameOf ~= nil and nameOf(entry.itemID) or "",
+            keep = entry.keep, bank = bank, state = state, source = source,
+            noSource = state == "short" and source == nil })
+    end
+    return rows
 end

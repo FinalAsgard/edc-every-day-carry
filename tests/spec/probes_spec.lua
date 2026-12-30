@@ -469,3 +469,26 @@ test.test("tradeskill craft fields survive a failing GetRecipeInfo", function()
     broken.C_TradeSkillUI.GetRecipeInfo = function() error("boom") end
     test.assertContains(joined(Probes.TradeSkill(broken)), "Craftable fields: no recipe info")
 end)
+
+test.test("tradeskill dumps each sampled recipe's requirements, and reports a missing or failing call", function()
+    local environment = tradeSkillEnvironment()
+    test.assertContains(joined(Probes.TradeSkill(environment)), "GetRecipeRequirements missing")
+    environment = tradeSkillEnvironment()
+    environment.C_TradeSkillUI.GetRecipeRequirements = function(id)
+        if id == 11 then
+            return { { name = "Flint and Tinder", type = "tool" }, { name = "Anvil" } }
+        end
+        error("boom")
+    end
+    local lines = joined(Probes.TradeSkill(environment))
+    test.assertContains(lines, "Requirements: {name=Flint and Tinder, type=tool} {name=Anvil}")
+    test.assertContains(lines, "Requirements: call failed")
+end)
+
+test.test("tradeskill requirement fields with numeric keys show their values", function()
+    local environment = tradeSkillEnvironment()
+    environment.C_TradeSkillUI.GetRecipeRequirements = function()
+        return { { [1] = "Hammer", [2] = "tool" } }
+    end
+    test.assertContains(joined(Probes.TradeSkill(environment)), "Requirements: {1=Hammer, 2=tool}")
+end)

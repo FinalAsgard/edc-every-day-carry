@@ -183,11 +183,173 @@ function State:RecipeStatus(itemID)
     return addon.RecipeBook.Lookup(record ~= nil and record.recipes or nil, itemID, professions, available)
 end
 
+-- The recipes this character knows that use itemID as a reagent
+-- (RecipeBook.ByReagent), for the Craft into submenu.
+function State:CraftRecipes(itemID)
+    local record = self:Character()
+    return addon.RecipeBook.ByReagent(record ~= nil and record.recipes or nil, itemID)
+end
+
+-- CraftRecipes shaped for RouteMenus.Action: { { recipeID, label } ... },
+-- labelled with the crafted item's name.
+function State:CraftMenuRecipes(itemID)
+    local recipes = self:CraftRecipes(itemID)
+    local menu = {}
+    local index
+    for index = 1, #recipes do
+        local name = self.nameOf ~= nil and self.nameOf(recipes[index].itemID) or nil
+        table.insert(menu, { recipeID = recipes[index].recipeID,
+            label = name or ("item " .. tostring(recipes[index].itemID)) })
+    end
+    return menu
+end
+
+-- The craft this character's Craft disposition for itemID asks for with
+-- `extra` surplus: { recipeID, itemID (the output), perCraft, count }, with
+-- count rounded up (RecipeBook.CraftCount). Nil without a saved recipe, or
+-- one the character no longer knows.
+function State:CraftOffer(itemID, extra)
+    local record = self:Character()
+    local recipeID = addon.CharacterRoutes.ActionRecipe(record, itemID)
+    if recipeID == nil then
+        return nil
+    end
+    local recipes = self:CraftRecipes(itemID)
+    local index
+    for index = 1, #recipes do
+        if recipes[index].recipeID == recipeID then
+            return { recipeID = recipeID, itemID = recipes[index].itemID, perCraft = recipes[index].perCraft,
+                count = addon.RecipeBook.CraftCount(extra, recipes[index].perCraft),
+                tools = recipes[index].tools, places = recipes[index].places, reagents = recipes[index].reagents }
+        end
+    end
+    return nil
+end
+
+-- A function itemID -> the bag + bank items already spoken for: the Kit's
+-- need (Requirements min), the storage amount, and what the alts' Supply
+-- sends. A Craft into's other reagents come only from what is left.
+function State:SpokenFor()
+    local requirements = self:Requirements()
+    local storage = self:Storage()
+    local sent = addon.SupplyPlan ~= nil and addon.SupplyPlan.Sent(self:CreditSupply(self:SupplyRows())) or {}
+    return function(itemID)
+        local requirement = requirements[itemID]
+        return (requirement ~= nil and requirement.min or 0) + (storage[itemID] or 0) + (sent[itemID] or 0)
+    end
+end
+
+-- CraftOffer plus whether the bank can cover the round-up borrow
+-- (RecipeBook.Borrow): { offer, plan }, plan.covered false means nothing is
+-- crafted and the surplus stays in the bags with an alert. Nil without an
+-- offer.
+-- ledger (optional): what earlier plans of the same pass already use,
+-- itemID -> count. Plans share one ledger so a reagent two recipes both need
+-- is allocated once; a plan that no longer fits is uncovered (nothing is
+-- crafted, shown in red). The ledger takes this plan's primary reagent and
+-- holds when it is covered.
+function State:CraftPlan(itemID, extra, ledger)
+    local offer = self:CraftOffer(itemID, extra)
+    if offer == nil then
+        return nil
+    end
+    local plan = addon.RecipeBook.Borrow(extra, offer.perCraft, self:Storage()[itemID], self:BankCount(itemID))
+    -- The recipe's other reagents: the bags cover them, or the bank tops up
+    -- the shortfall (plan.holds, held like a tool in the Kit); when the two
+    -- together fall short nothing is crafted (plan.missing, shown in red).
+    if plan.covered and plan.count > 0 then
+        local record = self:Character()
+        local others = addon.RecipeBook.OtherReagents(offer.reagents, itemID, plan.count, function(reagentID)
+            return Ignores.IsIgnored(record, Ignores.RECIPES, reagentID)
+        end)
+        -- Bags and bank first: what the Kit needs, the bank's storage
+        -- amount and what the alts' Supply sends are not the craft's to use.
+        local spoken
+        local holds, missing = addon.RecipeBook.CoverOthers(others, function(reagentID)
+            return self.counts[reagentID] or 0
+        end, function(reagentID)
+            return self:BankCount(reagentID) or 0
+        end, function(reagentID)
+            spoken = spoken or self:SpokenFor()
+            return spoken(reagentID) + (ledger ~= nil and ledger[reagentID] or 0)
+        end)
+        plan.others = others
+        if #missing > 0 then
+            plan.covered = false
+            plan.missing = missing
+        else
+            plan.holds = holds
+        end
+    end
+    if ledger ~= nil and plan.covered and plan.count > 0 then
+        local at
+        for at = 1, #(plan.holds or {}) do
+            local hold = plan.holds[at]
+            ledger[hold.itemID] = (ledger[hold.itemID] or 0) + hold.count
+        end
+        ledger[itemID] = (ledger[itemID] or 0) + plan.count * offer.perCraft
+    end
+    return { offer = offer, plan = plan }
+end
+
+-- The Craft into plans of a summary's Leave behind rows, itemID -> CraftPlan
+-- result, worked out in row order over one shared ledger. Kept on the summary
+-- so every reader of it sees the same plans.
+function State:CraftPlans(summary)
+    if summary.craftPlans ~= nil then
+        return summary.craftPlans
+    end
+    local plans, ledger = {}, {}
+    local index
+    for index = 1, #(summary.leaveBehind or {}) do
+        local row = summary.leaveBehind[index]
+        if plans[row.itemID] == nil then
+            local routes = self:Routes(row.itemID)
+            if routes.action == "craft" and not routes.undecided then
+                plans[row.itemID] = self:CraftPlan(row.itemID, row.extra, ledger) or false
+            end
+        end
+    end
+    summary.craftPlans = plans
+    return plans
+end
+
+-- One row's plan from CraftPlans (nil when it has none).
+function State:CraftPlanFor(summary, itemID, extra)
+    local plans = self:CraftPlans(summary)
+    local plan = plans[itemID]
+    if plan == nil then
+        return self:CraftPlan(itemID, extra)
+    end
+    return plan or nil
+end
+
 -- This character's own count of itemID: bags plus its last-seen bank.
 function State:OwnStock(itemID)
     local record = self:Character()
     local bank = record ~= nil and addon.BankSnapshot ~= nil and addon.BankSnapshot.Count(record.bank, itemID) or 0
     return (self.counts[itemID] or 0) + (bank or 0)
+end
+
+-- The ID of an item in this character's bags or last-seen bank whose name
+-- is `name`, or nil (a craft tool scanned without an item ID).
+function State:OwnItemNamed(name)
+    if self.nameOf == nil or type(name) ~= "string" then
+        return nil
+    end
+    local record = self:Character()
+    local bank = record ~= nil and type(record.bank) == "table" and record.bank.counts or nil
+    local found
+    local _, counts
+    for _, counts in ipairs({ self.counts or {}, type(bank) == "table" and bank or {} }) do
+        local itemID, count
+        for itemID, count in pairs(counts) do
+            if (count or 0) > 0 and self.nameOf(itemID) == name and (found == nil or itemID < found) then
+                found = itemID
+            end
+        end
+    end
+    return found
 end
 
 -- Whether this character crafts itemID for the alts: its own source is Craft
@@ -316,9 +478,60 @@ function State:AnnotateMail(summary)
     end
 end
 
+-- The crafts planned right now, for what they need besides reagents
+-- (CraftTools.Plan): { { itemID (crafted), recipe } ... }. A Craft source need
+-- with crafts to make, a Craft into row whose borrow the bank covers, and a
+-- storage shortfall sourced Craft (self).
+function State:PlannedCrafts(summary, crafts)
+    local planned = {}
+    local ids = {}
+    local itemID
+    for itemID in pairs(crafts or {}) do
+        table.insert(ids, itemID)
+    end
+    table.sort(ids)
+    local index
+    for index = 1, #ids do
+        local craft = crafts[ids[index]]
+        if craft.status == "known" and (craft.crafts or 0) > 0 then
+            local status, recipe = self:RecipeStatus(ids[index])
+            if status == "known" then
+                table.insert(planned, { itemID = ids[index], recipe = recipe })
+            end
+        end
+    end
+    for index = 1, #summary.leaveBehind do
+        local row = summary.leaveBehind[index]
+        local routes = self:Routes(row.itemID)
+        if routes.action == "craft" and not routes.undecided then
+            local into = self:CraftPlanFor(summary, row.itemID, row.extra)
+            if into ~= nil and into.plan.covered and into.plan.count > 0 then
+                table.insert(planned, { itemID = into.offer.itemID,
+                    recipe = { tools = into.offer.tools, places = into.offer.places },
+                    reagents = into.plan.holds, crafts = into.plan.count })
+            end
+        end
+    end
+    local needs = self:StorageNeeds()
+    for index = 1, #needs do
+        local need = needs[index]
+        local uncovered = need.need - (need.inMail ~= nil and need.inMail.count or 0)
+        if uncovered > 0 and self:Routes(need.itemID).source == "craft" then
+            local status, recipe = self:RecipeStatus(need.itemID)
+            if status == "known" then
+                table.insert(planned, { itemID = need.itemID, recipe = recipe })
+            end
+        end
+    end
+    return planned
+end
+
 -- own (optional): OwnRequirements already worked out, to measure by this
 -- character's own needs alone (no alts' crafts): what its requests' storage
 -- part is worked out from, so a supplier's demand is never passed on.
+-- A tool a planned craft needs is held like a need of 1 (CraftTools): the
+-- plan is worked out from a first summary, which is then rebuilt with the
+-- holds. `craftNotes` (crafted item -> missing tools and places) rides along.
 function State:Summary(own)
     local applied, names, crafts
     if own ~= nil then
@@ -329,6 +542,101 @@ function State:Summary(own)
         applied = addon.DerivedNeeds.Apply(requirements, derivation.derived, self.nameOf)
         crafts = derivation.crafts
     end
+    local summary = self:BuildSummary(applied, names, crafts)
+    if own ~= nil or addon.CraftTools == nil or self.planningTools then
+        return summary
+    end
+    local plan
+    self.planningTools = true
+    local ok, result = pcall(function()
+        return addon.CraftTools.Plan(self:PlannedCrafts(summary, crafts), function(itemID)
+            return self:OwnStock(itemID)
+        end, function(name)
+            return self:OwnItemNamed(name)
+        end)
+    end)
+    self.planningTools = nil
+    if not ok then
+        error(result, 0)
+    end
+    plan = result
+    if next(plan.holds) ~= nil then
+        local held = self:CoveredIntos(summary)
+        summary = self:BuildSummary(addon.CraftTools.Hold(applied, plan.holds, self.nameOf), names, crafts)
+        summary, plan = self:SettleCraftHolds(summary, applied, names, crafts, held, plan)
+    end
+    summary.craftNotes = plan.notes
+    return summary
+end
+
+-- The Craft into plans that will run: itemID -> their craft count.
+function State:CoveredIntos(summary)
+    local covered = {}
+    local at
+    for at = 1, #(summary.leaveBehind or {}) do
+        local row = summary.leaveBehind[at]
+        local routes = self:Routes(row.itemID)
+        if routes.action == "craft" and not routes.undecided then
+            local into = self:CraftPlanFor(summary, row.itemID, row.extra)
+            if into ~= nil and into.plan.covered and into.plan.count > 0 then
+                covered[row.itemID] = into.plan.count
+            end
+        end
+    end
+    return covered
+end
+
+-- The holds were worked out from the first summary. Holding them can shrink
+-- a surplus enough that a plan once uncovered now crafts, with no hold of
+-- its own: plan again from the rebuilt summary, a few times. If the plans
+-- still keep moving, the ones that were never held craft nothing (when
+-- unsure, craft nothing and alert). `held` is what the holds were made for
+-- (CoveredIntos): a plan that now crafts more than it was held for (another
+-- plan's hold on its surplus went) is not held enough either.
+function State:SettleCraftHolds(summary, applied, names, crafts, held, plan)
+    local function unheld(covered, itemID)
+        return covered[itemID] > (held[itemID] or 0)
+    end
+    local itemID
+    local pass
+    for pass = 1, 3 do
+        local covered = self:CoveredIntos(summary)
+        local fresh = false
+        for itemID in pairs(covered) do
+            if unheld(covered, itemID) then
+                fresh = true
+            end
+        end
+        if not fresh then
+            return summary, plan
+        end
+        self.planningTools = true
+        local ok, result = pcall(function()
+            return addon.CraftTools.Plan(self:PlannedCrafts(summary, crafts), function(id)
+                return self:OwnStock(id)
+            end, function(name)
+                return self:OwnItemNamed(name)
+            end)
+        end)
+        self.planningTools = nil
+        if not ok then
+            error(result, 0)
+        end
+        plan, held = result, covered
+        summary = self:BuildSummary(addon.CraftTools.Hold(applied, plan.holds, self.nameOf), names, crafts)
+    end
+    local covered = self:CoveredIntos(summary)
+    for itemID in pairs(covered) do
+        if unheld(covered, itemID) then
+            local into = summary.craftPlans[itemID]
+            into.plan.covered = false
+            into.plan.missing = into.plan.missing or {}
+        end
+    end
+    return summary, plan
+end
+
+function State:BuildSummary(applied, names, crafts)
     local summary = CarrySummary.Build({
         requirements = applied,
         carried = self.counts,
@@ -347,24 +655,37 @@ function State:Summary(own)
     local function bagStock(itemID)
         return math.max(0, (self.counts[itemID] or 0) - ((self.worn or {})[itemID] or 0))
     end
+    -- An explicit Bank on a stored item banks everything: its keep amount is
+    -- a minimum, so the bank holding more is not overage.
+    local bankMinimum = {}
+    local storedID
+    for storedID in pairs(self:Storage()) do
+        local routes = self:Routes(storedID)
+        if routes.actionSet and routes.action == "bank" and not routes.actionForgotten then
+            bankMinimum[storedID] = true
+        end
+    end
     local overage, draws = addon.StorageList.Overage(summary, self:Storage(), bankCount, self.nameOf,
         function(itemID)
             if applied[itemID] == nil then
                 return nil
             end
             return self.counts[itemID] or 0, applied[itemID].max
+        end, function(itemID)
+            return bankMinimum[itemID] == true
         end)
     -- A Bank disposition leaves the overage where it is (its stacks still
     -- show red): only a disposition that sends it elsewhere takes it out.
     local sent = {}
     local at
     for at = 1, #overage do
-        if self:Routes(overage[at].itemID).action ~= "bank" then
+        local routes = self:Routes(overage[at].itemID)
+        if routes.action ~= "bank" and not routes.undecided then
             table.insert(sent, overage[at])
         end
     end
     overage = sent
-    summary.overage, summary.bankDraws = overage, draws
+    summary.overage, summary.bankDraws, summary.bankMinimum = overage, draws, bankMinimum
     summary = addon.StorageList.Split(summary, self:Storage(), bankCount, {
         tracked = function(itemID)
             return applied[itemID] ~= nil
@@ -377,7 +698,35 @@ function State:Summary(own)
             return math.max(0, math.min(bagStock(itemID), above))
         end,
         nameOf = self.nameOf,
+        -- Surplus set aside for a craft stays in the bags: the Stash errand
+        -- leaves it alone.
+        earmarked = function(itemID)
+            local routes = self:Routes(itemID)
+            return routes.action == "craft" and not routes.undecided and self:CraftOffer(itemID, 1) ~= nil
+        end,
     })
+    -- A planned Craft into counts the bank in its pool (RecipeBook.Borrow):
+    -- its Take already brings the bank under its storage amount, so the
+    -- overage is not taken out a second time.
+    local planned = {}
+    for at = 1, #summary.leaveBehind do
+        local row = summary.leaveBehind[at]
+        local routes = self:Routes(row.itemID)
+        if routes.action == "craft" and not routes.undecided then
+            local into = self:CraftPlanFor(summary, row.itemID, row.extra)
+            if into ~= nil and into.plan.covered and into.plan.count > 0 then
+                planned[row.itemID] = true
+            end
+        end
+    end
+    sent = {}
+    for at = 1, #overage do
+        if not planned[overage[at].itemID] then
+            table.insert(sent, overage[at])
+        end
+    end
+    overage = sent
+    summary.overage = overage
     summary.allSet = summary.allSet and #overage == 0
     return summary
 end
@@ -906,9 +1255,18 @@ end
 
 -- What this character's source and disposition for itemID mean here
 -- (CharacterRoutes.Resolve).
+-- A stored item with no disposition set, once its bank has been seen, is
+-- `undecided`: the bank only takes up to its storage amount, so the rest
+-- is not Bank by default (Stash leaves it in the bags for the player to
+-- place).
 function State:Routes(itemID)
     local key, names = self:RouteCharacters()
-    return addon.CharacterRoutes.Resolve(self:Character(), itemID, key, names)
+    local routes = addon.CharacterRoutes.Resolve(self:Character(), itemID, key, names)
+    if not routes.actionSet and addon.BankSnapshot ~= nil and self:Storage()[itemID] ~= nil
+        and self:BankCount(itemID) ~= nil then
+        routes.undecided = true
+    end
+    return routes
 end
 
 -- This character's stored choice for itemID ({ kind, character,
@@ -936,12 +1294,13 @@ function State:SetSource(itemID, kind, key, name)
 end
 
 -- Sets this character's disposition for itemID (kind nil: back to Bank).
-function State:SetAction(itemID, kind, key, name)
+-- Craft may carry a recipe ID.
+function State:SetAction(itemID, kind, key, name, recipeID)
     local record = self:Character()
     if record == nil then
         return nil, "no character"
     end
-    return changedIf(self, addon.CharacterRoutes.SetAction(record, itemID, kind, key, name))
+    return changedIf(self, addon.CharacterRoutes.SetAction(record, itemID, kind, key, name, recipeID))
 end
 
 -- What character `key` has of `itemID` from its last snapshots: bank
@@ -970,9 +1329,38 @@ function State:Jobs(bankCount)
     for index = 1, #summary.leaveBehind do
         local item = summary.leaveBehind[index]
         local routes = self:Routes(item.itemID)
-        table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra, action = routes.action,
+        table.insert(jobs.leaveBehind, { itemID = item.itemID, extra = item.extra,
+            action = routes.undecided and "undecided" or routes.action,
             recipient = routes.action == "mail" and routes.actionCharacter or nil,
             recipientName = routes.action == "mail" and routes.actionName or nil })
+    end
+    -- A Craft with a recipe rounds up by borrowing from the bank's storage
+    -- amount; the Take errand withdraws the borrow.
+    jobs.borrows = {}
+    for index = 1, #jobs.leaveBehind do
+        local row = jobs.leaveBehind[index]
+        if row.action == "craft" then
+            local offer = self:CraftOffer(row.itemID, row.extra)
+            if offer ~= nil then
+                local plan = addon.RecipeBook.Borrow(row.extra, offer.perCraft, self:Storage()[row.itemID],
+                    bankCount ~= nil and bankCount(row.itemID) or nil)
+                -- The recipe's other reagents the bags and bank can't cover:
+                -- nothing is crafted.
+                local full = plan.covered and plan.count > 0 and self:CraftPlanFor(summary, row.itemID, row.extra) or nil
+                if full ~= nil and full.plan.missing ~= nil then
+                    plan.covered, plan.missing = false, full.plan.missing
+                end
+                row.craft = plan
+                if plan.covered and plan.borrow > 0 then
+                    table.insert(jobs.borrows, { itemID = row.itemID, count = plan.borrow })
+                end
+                -- Stash or Take, never both: bag stock beyond the crafts
+                -- tops up the bank.
+                if plan.covered and plan.stash > 0 then
+                    table.insert(jobs.leaveBehind, { itemID = row.itemID, extra = plan.stash, action = "bank" })
+                end
+            end
+        end
     end
     -- What tops up the bank is stashed, whatever the item's disposition.
     for index = 1, #(summary.storing or {}) do
@@ -1029,9 +1417,23 @@ function State:StorageNeeds(gross, own)
         return {}
     end
     local summary = self:Summary(own)
+    -- Stock a Craft row will stash (Jobs) tops up the bank like summary.storing.
+    local stash = {}
+    local at
+    for at = 1, #summary.leaveBehind do
+        local row = summary.leaveBehind[at]
+        local routes = self:Routes(row.itemID)
+        local into = (not routes.undecided and routes.action == "craft") and self:CraftPlanFor(summary, row.itemID, row.extra) or nil
+        if into ~= nil then
+            local plan = into.plan
+            if plan.covered and plan.stash > 0 then
+                stash[row.itemID] = (stash[row.itemID] or 0) + plan.stash
+            end
+        end
+    end
     local needs = addon.StorageList.Needs(summary, self:Storage(), function(itemID)
         return self:BankCount(itemID)
-    end, self.nameOf, gross)
+    end, self.nameOf, gross, stash)
     -- What is in the mail covers the Kit's shortfall first; the rest is on
     -- its way to the bank.
     local kit = {}
@@ -1042,7 +1444,7 @@ function State:StorageNeeds(gross, own)
     end
     for index = 1, #needs do
         local need = needs[index]
-        need.line = addon.RowRoutes.Tag(self:Routes(need.itemID)) or "No source set"
+        need.line = addon.RowRoutes.TagBlock(self:Routes(need.itemID)) or "No source set"
         local mail = self:MailFor(need.itemID)
         if mail ~= nil and mail.count > (kit[need.itemID] or 0) then
             need.inMail = { count = mail.count - (kit[need.itemID] or 0), from = mail.from }
@@ -1063,8 +1465,14 @@ function State:ForStorage()
     local index
     for index = 1, #needs do
         local need = needs[index]
-        table.insert(rows, { kind = "need", itemID = need.itemID, name = need.name, need = need.need,
-            keep = need.keep, bank = need.bank, spare = need.spare, line = need.line, inMail = need.inMail })
+        -- Only what can be done in town: Gather, From, Craft on and no
+        -- source live on the Storage tab (and in the requests).
+        local source = self:Routes(need.itemID).source
+        local known = source == "craft" and self:RecipeStatus(need.itemID) == "known"
+        if addon.StorageList.TownAction(need, source, known) then
+            table.insert(rows, { kind = "need", itemID = need.itemID, name = need.name, need = need.need,
+                keep = need.keep, bank = need.bank, spare = need.spare, line = need.line, inMail = need.inMail })
+        end
     end
     local overage = self:Summary().overage or {}
     for index = 1, #overage do
@@ -1077,6 +1485,22 @@ function State:ForStorage()
         end
         return a.kind < b.kind
     end)
+    return rows
+end
+
+-- The Storage tab's rows: every stored item with its keep amount, the bank
+-- count as last seen, its state (StorageList.Rows) and its source line
+-- ("Source: Vendor", or "No source set"), by name.
+function State:StorageTab()
+    local rows = addon.StorageList.Rows(self:StorageEntries(), function(itemID)
+        return self:BankCount(itemID)
+    end, function(itemID)
+        return self:Routes(itemID).source
+    end, self.nameOf)
+    local index
+    for index = 1, #rows do
+        rows[index].line = addon.RowRoutes.TagBlock(self:Routes(rows[index].itemID)) or "No source set"
+    end
     return rows
 end
 
@@ -1318,7 +1742,8 @@ end
 -- on no carry list pulses where its excess goes).
 function State:PulseItems(place)
     local function actionOf(itemID)
-        return self:Routes(itemID).action
+        local routes = self:Routes(itemID)
+        return not routes.undecided and routes.action or nil
     end
     local requirements = self:Requirements()
     local items = addon.PlaceJobs.PulseItems(place, requirements, actionOf)

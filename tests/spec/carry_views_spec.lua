@@ -883,19 +883,38 @@ test.test("the mouse wheel over a count box steps the count and saves it", funct
     local box = world.editor.rows[1].countBox
 
     box.scripts.OnMouseWheel(box, 1)
+    test.assertEqual("3", box.text, "the box shows the step at once")
+    test.assertEqual(2, base[1].count, "saved once the wheel rests")
+    runTimers(world)
     test.assertEqual(3, base[1].count)
     test.assertEqual("3", box.text)
     box.scripts.OnMouseWheel(box, -1)
     box.scripts.OnMouseWheel(box, -1)
     box.scripts.OnMouseWheel(box, -1)
+    runTimers(world)
     test.assertEqual(1, base[1].count, "floors at 1")
     test.assertEqual("1", box.text)
 
     box:SetFocus()
     box:SetText("40")
     box.scripts.OnMouseWheel(box, 1)
+    runTimers(world)
     test.assertEqual(41, base[1].count, "steps from what's typed")
     test.assertEqual("41", box.text)
+end)
+
+test.test("typing over a pending wheel step saves the typed count (PR #164)", function()
+    local base = { carry(100, 5) }
+    local world = newWorld(base)
+    openEditor(world)
+    local box = world.editor.rows[1].countBox
+    box:SetFocus()
+    box.scripts.OnMouseWheel(box, 1)
+    box:SetText("40")
+    box:ClearFocus()
+    runTimers(world)
+    test.assertEqual(40, base[1].count)
+    test.assertEqual("40", box.text)
 end)
 
 test.test("the mouse wheel takes a Limit row down to Never", function()
@@ -906,6 +925,7 @@ test.test("the mouse wheel takes a Limit row down to Never", function()
 
     row.countBox.scripts.OnMouseWheel(row.countBox, -1)
     row.countBox.scripts.OnMouseWheel(row.countBox, -1)
+    runTimers(world)
 
     test.assertEqual(0, base[1].count)
     test.assertEqual("0", row.countBox.text)
@@ -1110,4 +1130,12 @@ test.test("bank first split: the banked part shows under Bank, the remainder und
     local elixir = rowsOf("Elixir of the Mongoose")
     test.assertEqual(1, #elixir, "nothing banked: the source alone")
     test.assertEqual("Vendor", elixir[1].group)
+end)
+
+test.test("an uncovered Craft's Leave behind row warns: Storage is covered, not enough to craft", function()
+    local lines = addon.KitCheck.WarningLines({ extra = 5 }, { action = "craft" }, true)
+    test.assertEqual(addon.RowRoutes.CRAFT_UNCOVERED, lines[1])
+    test.assertEqual("Storage is covered, not enough to craft", lines[1])
+    test.assertEqual(0, #addon.KitCheck.WarningLines({ extra = 0 }, { action = "craft" }, true))
+    test.assertEqual(0, #addon.KitCheck.WarningLines({ extra = 5 }, { action = "craft" }, false))
 end)

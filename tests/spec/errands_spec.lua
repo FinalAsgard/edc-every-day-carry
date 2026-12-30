@@ -82,6 +82,18 @@ local function fakeApi(options)
         end)
         return slots
     end
+    function api:PartialStack(side, itemID)
+        if self.maxStack == nil then
+            return nil
+        end
+        local slots = self:Slots(side)
+        local index
+        for index = 1, #slots do
+            if slots[index].itemID == itemID and slots[index].count < self.maxStack then
+                return slots[index].bag, slots[index].slot, self.maxStack - slots[index].count
+            end
+        end
+    end
     function api:EmptySlot(side)
         local bag, size
         for bag, size in pairs(self.sizes[side]) do
@@ -129,7 +141,12 @@ local function fakeApi(options)
         table.insert(self.timers, function()
             local item = self.sides[fromSide][fromKey]
             item.count = item.count - held.count
-            self.sides[toSide][bag .. ":" .. slot] = { itemID = item.itemID, count = held.count }
+            local target = self.sides[toSide][bag .. ":" .. slot]
+            if target ~= nil and target.itemID == item.itemID then
+                target.count = target.count + held.count
+            else
+                self.sides[toSide][bag .. ":" .. slot] = { itemID = item.itemID, count = held.count }
+            end
         end)
     end
     function api:MerchantAvailable()
@@ -1258,4 +1275,187 @@ test.test("the bank's overage take leaves what the Supply withdrawal takes, so t
     world.errands:Start("take")
     world.api:RunTimers()
     test.assertEqual(15, world.api:CountItem(9), "15 over keep: 5 for the alt and 10 to sell, not 20")
+end)
+
+test.test("a split move tops up a partial stack with room before using an empty slot", function()
+    local api = fakeApi()
+    api.maxStack = 20
+    api.sides.bags["0:1"] = { itemID = 1, count = 17 }
+    api.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local runner = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 3, split = true } }, 3)
+    api:RunTimers()
+    test.assertEqual("done", runner:State().status)
+    test.assertEqual(20, api.sides.bags["0:1"].count, "the 17 is topped up to 20")
+    test.assertEqual(37, api.sides.bank["-1:1"].count)
+    test.assertEqual("split -1:1×3,place 0:1", table.concat(api.calls, ","))
+end)
+
+test.test("room smaller than the move: fill it, then the rest to the next partial stack or an empty slot", function()
+    local api = fakeApi()
+    api.maxStack = 20
+    api.sides.bags["0:1"] = { itemID = 1, count = 18 }
+    api.sides.bags["0:2"] = { itemID = 1, count = 15 }
+    api.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local runner = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 9, split = true } }, 9)
+    api:RunTimers()
+    api:RunTimers()
+    api:RunTimers()
+    test.assertEqual("done", runner:State().status)
+    test.assertEqual(9, runner:State().done)
+    test.assertEqual(20, api.sides.bags["0:1"].count, "filled with exactly the room (2)")
+    test.assertEqual(20, api.sides.bags["0:2"].count, "next partial stack gets 5")
+    test.assertEqual(2, api.sides.bags["0:3"].count, "the last 2 go to an empty slot")
+    test.assertEqual(31, api.sides.bank["-1:1"].count)
+end)
+
+test.test("no partial stack, or an unknown max stack size, uses an empty slot as before; a full side is full", function()
+    local api = fakeApi()
+    api.maxStack = 20
+    api.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local runner = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 3, split = true } }, 3)
+    api:RunTimers()
+    test.assertEqual("done", runner:State().status)
+    test.assertEqual(3, api.sides.bags["0:1"].count)
+
+    local unknown = fakeApi()
+    unknown.sides.bags["0:1"] = { itemID = 1, count = 17 }
+    unknown.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local second = newRunner(unknown, "bank")
+    second:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 3, split = true } }, 3)
+    unknown:RunTimers()
+    test.assertEqual(17, unknown.sides.bags["0:1"].count, "max unknown: today's empty slot")
+    test.assertEqual(3, unknown.sides.bags["0:2"].count)
+
+    local full = fakeApi()
+    full.maxStack = 20
+    full.sizes.bags = { [0] = 1 }
+    full.sides.bags["0:1"] = { itemID = 9, count = 1 }
+    full.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local third = newRunner(full, "bank")
+    third:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 3, split = true } }, 3)
+    test.assertEqual("full", third:State().status)
+end)
+
+test.test("a two-step fill with no empty slot for the rest is full, counting the piece that went", function()
+    local api = fakeApi()
+    api.maxStack = 20
+    api.sizes.bags = { [0] = 1 }
+    api.sides.bags["0:1"] = { itemID = 1, count = 18 }
+    api.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local runner = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 5, split = true } }, 5)
+    api:RunTimers()
+    test.assertEqual("full", runner:State().status)
+    test.assertEqual(2, runner:State().done, "the 2 that topped up the stack went")
+    test.assertEqual(20, api.sides.bags["0:1"].count)
+    test.assertEqual(38, api.sides.bank["-1:1"].count)
+end)
+
+test.test("between the pieces of a two-step fill the runner still stops when the window closes or the stack changed", function()
+    local api = fakeApi()
+    api.maxStack = 20
+    api.sides.bags["0:1"] = { itemID = 1, count = 18 }
+    api.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local runner, where = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 5, split = true } }, 5)
+    table.insert(api.timers, 2, function()
+        where.place = nil
+    end)
+    api:RunTimers()
+    test.assertEqual("stopped", runner:State().status)
+    test.assertEqual("closed", runner:State().reason)
+    test.assertEqual(2, runner:State().done)
+    test.assertEqual(nil, api.sides.bags["0:2"], "the rest was not split off")
+
+    local changed = fakeApi()
+    changed.maxStack = 20
+    changed.sides.bags["0:1"] = { itemID = 1, count = 18 }
+    changed.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    local second = newRunner(changed, "bank")
+    second:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 5, split = true } }, 5)
+    table.insert(changed.timers, 2, function()
+        changed.sides.bank["-1:1"].count = 3
+    end)
+    changed:RunTimers()
+    test.assertEqual("stopped", second:State().status)
+    test.assertEqual("bags changed", second:State().reason)
+    test.assertEqual(2, second:State().done)
+end)
+
+-- PR #164 review: the early exits of a two-step fill count the pieces that
+-- went, and the incoming ceiling is checked again between the pieces.
+
+local function twoStepApi()
+    local api = fakeApi()
+    api.maxStack = 20
+    api.sides.bags["0:1"] = { itemID = 1, count = 18 }
+    api.sides.bank["-1:1"] = { itemID = 1, count = 40 }
+    return api
+end
+
+test.test("a later piece that moves nothing finishes full, counting the piece that went", function()
+    local api = twoStepApi()
+    local place, placed = api.Place, 0
+    function api:Place(bag, slot)
+        placed = placed + 1
+        if placed == 1 then
+            return place(self, bag, slot)
+        end
+        -- The second piece goes nowhere: the source stack keeps its count.
+        table.insert(self.calls, "place " .. bag .. ":" .. slot)
+        self.held = nil
+    end
+    local runner = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 5, split = true } }, 5)
+    api:RunTimers()
+    test.assertEqual("full", runner:State().status)
+    test.assertEqual(2, runner:State().done, "the 2 that topped up the stack went")
+end)
+
+test.test("a later piece whose stack stays locked stops on the server, counting the piece that went", function()
+    local api = twoStepApi()
+    local place, placed = api.Place, 0
+    function api:Place(bag, slot)
+        placed = placed + 1
+        if placed == 1 then
+            return place(self, bag, slot)
+        end
+        table.insert(self.calls, "place " .. bag .. ":" .. slot)
+        self.held = nil
+        self.sides.bank["-1:1"].locked = true
+    end
+    local runner = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags", { { itemID = 1, bag = -1, slot = 1, count = 5, split = true } }, 5)
+    api:RunTimers()
+    test.assertEqual("stopped", runner:State().status)
+    test.assertEqual("server", runner:State().reason)
+    test.assertEqual(2, runner:State().done)
+end)
+
+test.test("between the pieces of a Take, bags already past the ceiling stop the run", function()
+    local api = twoStepApi()
+    local runner = newRunner(api, "bank")
+    runner:Run("take", "bank", "bags",
+        { { itemID = 1, bag = -1, slot = 1, count = 5, split = true, ceiling = 18 } }, 5)
+    -- After the first piece (2), 3 more arrive from elsewhere: 23 > 18 + 2.
+    table.insert(api.timers, 2, function()
+        api.sides.bags["0:3"] = { itemID = 1, count = 3 }
+    end)
+    api:RunTimers()
+    test.assertEqual("stopped", runner:State().status)
+    test.assertEqual("bags changed", runner:State().reason)
+    test.assertEqual(2, runner:State().done)
+    test.assertEqual(38, api.sides.bank["-1:1"].count, "the rest was not withdrawn")
+
+    -- The runner's own pieces don't trip the ceiling.
+    local own = twoStepApi()
+    local second = newRunner(own, "bank")
+    second:Run("take", "bank", "bags",
+        { { itemID = 1, bag = -1, slot = 1, count = 5, split = true, ceiling = 18 } }, 5)
+    own:RunTimers()
+    test.assertEqual("done", second:State().status)
+    test.assertEqual(5, second:State().done)
 end)

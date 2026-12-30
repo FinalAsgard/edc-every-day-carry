@@ -85,8 +85,9 @@ end
 -- amount has every stack gold; otherwise stacks are kept largest-first
 -- while they fit within keep + draws and the rest are red (the overage).
 -- Returns key ("bag:slot") -> "gold" | "red"; stacks that are just right
--- get nothing.
-function OutlineAllocation.AllocateBank(storage, draws, slots)
+-- get nothing. minimum (optional): itemID -> true when the keep amount is
+-- only a floor (explicit Bank): such an item is never red.
+function OutlineAllocation.AllocateBank(storage, draws, slots, minimum)
     local byItem = {}
     local index
     for index = 1, #(slots or {}) do
@@ -108,7 +109,7 @@ function OutlineAllocation.AllocateBank(storage, draws, slots)
             for index = 1, #stacks do
                 outlines[OutlineAllocation.Key(stacks[index].bag, stacks[index].slot)] = OutlineAllocation.GOLD
             end
-        else
+        elseif not (minimum ~= nil and minimum[itemID]) then
             local allowed = keep + ((draws or {})[itemID] or 0)
             table.sort(stacks, function(a, b)
                 if a.count ~= b.count then

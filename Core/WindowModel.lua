@@ -5,13 +5,14 @@ local _, addon = ...
 -- title for that, and where the frame goes so its round header icon sits on
 -- the saved spot.
 local WindowModel = {
-    -- The side panel's pages, top to bottom; Settings sits at the bottom.
+    -- The side panel's pages, top to bottom; the Field Manual and Settings sit at the bottom, Settings last.
     PAGES = {
         { id = "base", label = "Base loadout" },
         { id = "profiles", label = "Mission profiles" },
         { id = "lists", label = "My lists" },
         { id = "library", label = "Library" },
         { id = "storage", label = "Manage storage" },
+        { id = "manual", label = "Field Manual", bottom = true },
         { id = "settings", label = "Settings", bottom = true },
     },
     -- The round icon's center, in the frame's units from its top-left.
@@ -67,6 +68,8 @@ function Model:Title()
         name = "Kit check"
     elseif self.page == "settings" then
         name = "Settings"
+    elseif self.page == "manual" then
+        name = "Field Manual"
     else
         name = "Loadouts"
     end

@@ -118,6 +118,10 @@ function methods:StopMovingOrSizing()
     self.moving = false
 end
 
+function methods:SetWordWrap(wrap)
+    self.wordWrap = wrap
+end
+
 function methods:SetText(text)
     self.text = text
 end

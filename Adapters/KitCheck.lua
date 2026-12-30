@@ -39,6 +39,9 @@ local KitCheck = {
     IGNORED_MAX = 6,
     -- Kit | Supply: the switch on a character who crafts for others.
     SUPPLY_TAB_WIDTH = 78,
+    -- The Storage tab's lines.
+    STORAGE_TAB_EMPTY = "Nothing on your storage list yet. Manage Storage adds items.",
+    NO_SOURCE_TIP = "No source set. Choose where this comes from.",
     -- The switch's own row under the header.
     SUPPLY_SWITCH_ROW = 38,
     -- The errand strip's usable width: buttons wrap onto more rows past it.
@@ -95,6 +98,7 @@ function KitCheck.Create(options)
         now = options.now,
         tab = "kit",
         supplyRows = {},
+        storageTabRows = {},
         errandButtons = {},
         errandHeight = 0,
         rows = {},
@@ -553,12 +557,18 @@ function View:Build(parent)
     local page = self:CreateFrame("Frame", parent)
     page:SetAllPoints(parent)
     self.page = page
+    -- Hiding the page, or its window, lets go of an open row menu and its
+    -- search box's keyboard focus.
+    page:SetScript("OnHide", function()
+        self:CloseRowMenu()
+    end)
     self:BuildChips(page)
     self:BuildErrands(page)
     self:BuildSupplySwitch(page)
     self:BuildSquaredAway(page)
     self:BuildNeed(page)
     self:BuildSupply(page)
+    self:BuildStorageTab(page)
     self:BuildIgnored(page)
     self:BuildNote(page)
     if self.onMovingOut ~= nil then
@@ -568,20 +578,22 @@ function View:Build(parent)
     return page
 end
 
--- Kit | Supply: a segmented switch at the right of the header, styled
+KitCheck.TAB_LABELS = { kit = "Kit", storage = "Storage", supply = "Supply" }
+
+-- Kit | Storage | Supply: a segmented switch at the right of the header, styled
 -- like the Base loadout's, with a gray count badge on Supply (never red:
 -- alt needs aren't this character's problem). Shown only when the Supply
 -- plan isn't empty.
 function View:BuildSupplySwitch(page)
     local switch = self:CreateFrame("Frame", page)
-    switch:SetSize(KitCheck.SUPPLY_TAB_WIDTH * 2 + 4, 28)
+    switch:SetSize(KitCheck.SUPPLY_TAB_WIDTH * 3 + 4, 28)
     -- Its own row under the header, clear of the Mission picker and the
     -- Lists chip.
     switch:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 8)
     Theme.Fill(switch, "raised")
     Theme.Border(switch, "border")
     switch.buttons = {}
-    local keys = { "kit", "supply" }
+    local keys = { "kit", "storage", "supply" }
     local index
     for index = 1, #keys do
         local key = keys[index]
@@ -589,7 +601,7 @@ function View:BuildSupplySwitch(page)
         button:SetSize(KitCheck.SUPPLY_TAB_WIDTH, 24)
         button:SetPoint("LEFT", switch, "LEFT", 2 + (index - 1) * KitCheck.SUPPLY_TAB_WIDTH, 0)
         button.fill = Theme.Fill(button, "primary")
-        button.label = Theme.Text(button, key == "kit" and "Kit" or "Supply", "semibold", 12, "label")
+        button.label = Theme.Text(button, KitCheck.TAB_LABELS[key], "semibold", 12, "label")
         button.label:SetPoint("LEFT", button, "LEFT", 10, 0)
         button.key = key
         button:SetScript("OnClick", function()
@@ -754,14 +766,22 @@ end
 -- wrapped detail (many recipients or reagents) need more, so the whole
 -- detail shows and the next card starts below it.
 function KitCheck.SupplyRowHeight(row)
+    return KitCheck.CardHeight(row, row.detail)
+end
+
+-- A card's height for its name and a second text (the detail, or Source and
+-- Disposition on lines of their own). Measured when the client can; else
+-- estimated from the text's lines.
+function KitCheck.CardHeight(row, text)
     local nameHeight = type(row.name.GetStringHeight) == "function" and row.name:GetStringHeight() or nil
-    local detailHeight = type(row.detail.GetStringHeight) == "function" and row.detail:GetStringHeight() or nil
-    if type(nameHeight) ~= "number" or type(detailHeight) ~= "number" then
-        return KitCheck.ROW_HEIGHT
+    local textHeight = type(text.GetStringHeight) == "function" and text:GetStringHeight() or nil
+    if type(nameHeight) ~= "number" or type(textHeight) ~= "number" then
+        local _, newlines = tostring(text.text or ""):gsub("\n", "")
+        return math.max(KitCheck.ROW_HEIGHT, 8 + 14 + 3 + 13 * (newlines + 1) + 8 - 2)
     end
-    -- The name starts 8 from the top, the detail 3 below it, and 8 more
-    -- pad the bottom.
-    return math.max(KitCheck.ROW_HEIGHT, math.ceil(8 + nameHeight + 3 + detailHeight + 8))
+    -- The name starts 8 from the top, the text 3 below it, and 8 more pad
+    -- the bottom.
+    return math.max(KitCheck.ROW_HEIGHT, math.ceil(8 + nameHeight + 3 + textHeight + 8))
 end
 
 -- Draws the Supply list, grouped Bank / Mail to <name> / Craft / Waiting; returns its
@@ -834,6 +854,143 @@ function View:RefreshSupply(groups)
     -- Only the viewport counts toward the window's height.
     local view = Theme.FitScroll(self.supply.scroll, y, KitCheck.MAX_HEIGHT)
     self.supply:SetHeight(math.max(1, view))
+    return view
+end
+
+-- The Storage tab: every stored item with its amount, the bank count as
+-- last seen, its state and its source. Like the Supply list, it scrolls
+-- past MAX_HEIGHT.
+function View:BuildStorageTab(page)
+    local tab = self:CreateFrame("Frame", page)
+    tab:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -KitCheck.CHIPS_HEIGHT - 12)
+    tab:SetPoint("RIGHT", page, "RIGHT", -16, 0)
+    tab:SetHeight(1)
+    tab.scroll = Theme.Scroller(function(kind, parent)
+        return self:CreateFrame(kind, parent)
+    end, tab, 348, KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP)
+    tab.scroll:SetPoint("TOPLEFT", tab, "TOPLEFT", 0, 0)
+    tab.scroll:SetPoint("RIGHT", tab, "RIGHT", 0, 0)
+    tab:Hide()
+    self.storageTab = tab
+end
+
+function View:StorageTabHeading()
+    if self.storageTabHeading == nil then
+        self.storageTabHeading = Theme.Text(self.storageTab.scroll.content, "", "semibold", 11, "muted")
+    end
+    return self.storageTabHeading
+end
+
+-- One Storage tab row: icon tile, name with the no-source warning, the
+-- source line, and the bank / amount count (colored by state).
+function View:StorageTabRow(index)
+    local row = self.storageTabRows[index]
+    if row ~= nil then
+        return row
+    end
+    row = self:CreateFrame("Button", self.storageTab.scroll.content)
+    row:SetHeight(KitCheck.ROW_HEIGHT)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    row:SetScript("OnClick", function(_, mouseButton)
+        if mouseButton == "RightButton" then
+            self:OpenRowMenu(row)
+        end
+    end)
+    Theme.Fill(row, "surface")
+    Theme.Border(row, "divider")
+    row.storageTab = true
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(30, 30)
+    row.icon:SetPoint("LEFT", row, "LEFT", 8, 0)
+    row.name = Theme.Text(row, "", "semibold", 12, "text")
+    row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -1)
+    row.name:SetPoint("RIGHT", row, "RIGHT", -96, 0)
+    row.name:SetJustifyH("LEFT")
+    if row.name.SetWordWrap ~= nil then
+        row.name:SetWordWrap(false)
+    end
+    row.source = Theme.Text(row, "", "regular", 11, "label")
+    row.source:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
+    row.source:SetPoint("RIGHT", row, "RIGHT", -96, 0)
+    row.source:SetJustifyH("LEFT")
+    row.count = Theme.Text(row, "", "regular", 13, "label")
+    row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+    row.warning = self:IconButton(row, KitCheck.WARNING_ICON)
+    row:SetScript("OnEnter", function()
+        addon.ItemTooltip.Show(self.environment, row, row.itemID)
+    end)
+    row:SetScript("OnLeave", function()
+        addon.ItemTooltip.Hide(self.environment)
+    end)
+    self.storageTabRows[index] = row
+    return row
+end
+
+-- "8 / 10" in the state's color: short (gold), full (muted), over (red).
+function KitCheck.StorageCountText(row)
+    if row.bank == nil then
+        return Theme.ColorCode("label") .. "? / " .. tostring(row.keep) .. "|r"
+    end
+    local color = row.state == "short" and "gold" or (row.state == "over" and "over" or "label")
+    return Theme.ColorCode(color) .. tostring(row.bank) .. "|r" .. Theme.ColorCode("label") .. " / "
+        .. tostring(row.keep) .. "|r"
+end
+
+-- Draws the Storage tab; returns its height.
+function View:RefreshStorageTab()
+    local top = self:HeaderHeight() + 12
+    local tab = self.storageTab
+    tab:ClearAllPoints()
+    tab:SetPoint("TOPLEFT", self.page, "TOPLEFT", 16, -top)
+    tab:SetPoint("RIGHT", self.page, "RIGHT", -16, 0)
+    local content = tab.scroll.content
+    local rows = self.state.StorageTab ~= nil and self.state:StorageTab() or {}
+    self.storageTabModel = rows
+    local y = 0
+    local message
+    if #rows == 0 then
+        message = KitCheck.STORAGE_TAB_EMPTY
+    elseif self.state.StorageUnseen ~= nil and self.state:StorageUnseen() then
+        message = KitCheck.OPEN_BANK_TEXT
+    end
+    local heading = self:StorageTabHeading()
+    if message ~= nil then
+        heading:SetText(message)
+        heading:ClearAllPoints()
+        heading:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -y)
+        heading:Show()
+        y = y + KitCheck.GROUP_HEADING
+    else
+        heading:Hide()
+    end
+    local index
+    for index = 1, #rows do
+        local entry = rows[index]
+        local row = self:StorageTabRow(index)
+        local name, icon = self.itemInfo:Get(entry.itemID)
+        row.icon:SetTexture(icon)
+        row.name:SetText(name or entry.name)
+        row.source:SetText(entry.line or "")
+        row.count:SetText(KitCheck.StorageCountText(entry))
+        row.itemID = entry.itemID
+        View.PlaceIcon(row, row.warning, entry.noSource and { KitCheck.NO_SOURCE_TIP } or {}, name or entry.name, 0)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+        local height = KitCheck.CardHeight(row, row.source)
+        row:SetHeight(height)
+        row:Show()
+        y = y + height + KitCheck.ROW_GAP
+    end
+    for index = #rows + 1, #self.storageTabRows do
+        local row = self.storageTabRows[index]
+        row.itemID = nil
+        row.warning.lines = nil
+        row.warning:Hide()
+        row:Hide()
+    end
+    local view = Theme.FitScroll(tab.scroll, y, KitCheck.MAX_HEIGHT)
+    tab:SetHeight(math.max(1, view))
     return view
 end
 
@@ -912,7 +1069,8 @@ function View:CraftSpec()
         return nil
     end
     local seen = {}
-    local function spec(itemID, offer, wanted, fallback)
+    -- recipeID (optional): the saved Craft into recipe, crafted as chosen.
+    local function spec(itemID, offer, wanted, fallback, recipeID)
         local name = self.itemInfo:Get(itemID) or fallback or tostring(itemID)
         return {
             job = "craft",
@@ -921,6 +1079,7 @@ function View:CraftSpec()
             itemID = itemID,
             count = offer.count,
             wanted = wanted,
+            recipeID = recipeID,
             onClick = function()
                 self:CraftClick(itemID, offer.count)
             end,
@@ -984,6 +1143,36 @@ function View:CraftSpec()
             or nil
         if offer ~= nil then
             return spec(item.itemID, offer, wanted, item.name)
+        end
+    end
+    -- A Craft disposition's Leave behind row: the craft the surplus rounds
+    -- up to, capped by what the client says is craftable.
+    local leaveReserved
+    for index = 1, #(self.summary.leaveBehind or {}) do
+        local row = self.summary.leaveBehind[index]
+        local routes = self.state:Routes(row.itemID)
+        if routes.action == "craft" and not routes.undecided and self.state.CraftOffer ~= nil then
+            local planned = self.state:CraftPlanFor(self.summary, row.itemID, row.extra)
+            local craft = planned ~= nil and planned.plan.covered and planned.plan.count > 0 and planned.offer or nil
+            if craft ~= nil then
+                craft = { itemID = craft.itemID, count = planned.plan.count, recipeID = craft.recipeID }
+                if leaveReserved == nil then
+                    leaveReserved = {}
+                    local itemID, requirement
+                    for itemID, requirement in pairs(self.state:Requirements()) do
+                        if (requirement.min or 0) > 0 then
+                            leaveReserved[itemID] = requirement.min
+                        end
+                    end
+                end
+                -- What the Kit needs stays in the bags, the recipe's other
+                -- reagents included: the craft uses only what is left over
+                -- (CraftPlan takes its share out of the bank on top).
+                local offer = self.crafter:Offer(craft.itemID, craft.count, leaveReserved, craft.recipeID)
+                if offer ~= nil then
+                    return spec(craft.itemID, offer, craft.count, row.name, craft.recipeID)
+                end
+            end
         end
     end
     local groups = self:BuildSupplyGroups(plan)
@@ -1071,7 +1260,7 @@ function View:CraftClick(itemID, shown)
         self:Refresh()
         return
     end
-    self.crafter:Craft(itemID, current.wanted, math.min(shown, current.count))
+    self.crafter:Craft(itemID, current.wanted, math.min(shown, current.count), current.recipeID)
 end
 
 -- Draws the errand buttons; sets errandHeight (0 with none).
@@ -1390,14 +1579,14 @@ end
 -- A Leave behind row's count when part of it tops up the bank: "Stash 5 ·
 -- Sell 25", or "Stash 30" when it all goes to the bank (a Bank disposition
 -- stashes the rest too).
-function KitCheck.StashText(stash, extra, routes)
+function KitCheck.StashText(stash, extra, routes, label)
     local text
     if (extra or 0) <= 0 then
         text = "Stash " .. tostring(stash)
-    elseif routes.action == nil or routes.action == "bank" then
+    elseif not routes.undecided and (routes.action == nil or routes.action == "bank") then
         text = "Stash " .. tostring(stash + extra)
     else
-        text = "Stash " .. tostring(stash) .. " · " .. addon.RowRoutes.ActionLabel(routes) .. " " .. tostring(extra)
+        text = "Stash " .. tostring(stash) .. " · " .. (label or addon.RowRoutes.ActionLabel(routes)) .. " " .. tostring(extra)
     end
     return Theme.ColorCode("over") .. text .. "|r"
 end
@@ -1409,7 +1598,13 @@ KitCheck.INFO_ICON = "Interface\\FriendsFrame\\InformationIcon"
 
 -- The warning icon's tooltip on an unscanned Craft (self) row: what to do,
 -- then the professions not read yet. Empty when there's no warning.
-function View.WarningLines(item)
+function View.WarningLines(item, routes, uncovered)
+    if uncovered and (item.extra or 0) > 0 then
+        return { addon.RowRoutes.CRAFT_UNCOVERED }
+    end
+    if routes ~= nil and routes.undecided and (item.extra or 0) > 0 then
+        return { addon.RowRoutes.UNDECIDED_TIP }
+    end
     if item.craft == nil or item.craft.status ~= "unscanned" then
         return {}
     end
@@ -1454,6 +1649,69 @@ function View.TooltipLines(item, nameOf)
     return lines
 end
 
+KitCheck.WarningLines = View.WarningLines
+
+-- A Leave behind row's action label: "Craft N x <output>" when the Craft
+-- disposition has a known recipe, else ActionLabel.
+function View:LeaveLabel(item, routes)
+    if routes.action == "craft" and routes.actionRecipe ~= nil and not routes.undecided then
+        local planned = self.state:CraftPlanFor(self.summary, item.itemID, item.extra)
+        if planned ~= nil and not planned.plan.covered and (item.extra or 0) > 0 then
+            return addon.RowRoutes.CRAFT_UNCOVERED
+        end
+        local offer = planned ~= nil and planned.offer or nil
+        if planned ~= nil and planned.plan.count == 0 and planned.plan.stash > 0 then
+            -- Under the storage amount: nothing to craft, it all tops up the bank.
+            return addon.RowRoutes.ActionLabel({ action = "bank" })
+        end
+        if offer ~= nil and planned.plan.count > 0 then
+            local name = self.state.nameOf ~= nil and self.state.nameOf(offer.itemID) or nil
+            local label = addon.RowRoutes.CraftLabel(planned.plan.count, name or ("item " .. tostring(offer.itemID)))
+            if planned.plan.stash > 0 then
+                label = label .. " · Stash " .. tostring(planned.plan.stash)
+            end
+            return label
+        end
+    end
+    return addon.RowRoutes.ActionLabel(routes)
+end
+
+-- "Need 2 more Heavy Silk Thread to craft" for a Craft into Leave behind row
+-- whose other reagents the bags and bank can't cover, else nil.
+function View:CraftShortText(item)
+    local routes = self.state:Routes(item.itemID)
+    if routes.action ~= "craft" or routes.undecided or (item.extra or 0) <= 0 then
+        return nil
+    end
+    local planned = self.state:CraftPlanFor(self.summary, item.itemID, item.extra)
+    if planned == nil then
+        return nil
+    end
+    return addon.RecipeBook.MissingText(planned.plan.missing, self.state.nameOf)
+end
+
+-- The tools a craft is missing and the places it stands at (CraftTools),
+-- for the craft row: a Craft source need's own row, or a Craft into Leave
+-- behind row (the crafted item's). Nil for any other row.
+function View:CraftNote(section, item)
+    local notes = self.summary ~= nil and self.summary.craftNotes or nil
+    if notes == nil then
+        return nil
+    end
+    local routes = self.state:Routes(item.itemID)
+    if section == "leave" then
+        if routes.action == "craft" and not routes.undecided and self.state.CraftOffer ~= nil then
+            local offer = self.state:CraftOffer(item.itemID, item.extra)
+            return offer ~= nil and notes[offer.itemID] or nil
+        end
+        return nil
+    end
+    if routes.source == "craft" and item.craft ~= nil then
+        return notes[item.itemID]
+    end
+    return nil
+end
+
 -- The quiet label under a row's count: the source on Still need ("Vendor",
 -- "Craft", "Thrall · 2 in bank, 10 on hand"), unless this character's own
 -- bank covers it; the action on Leave behind ("Bank", "Mail to Thrall").
@@ -1467,7 +1725,7 @@ function View:RouteLabel(section, item, covered)
         if routes.actionForgotten then
             return "Bank · " .. tostring(routes.actionName) .. " " .. RowRoutes.FORGOTTEN, true
         end
-        return RowRoutes.ActionLabel(routes), false
+        return self:LeaveLabel(item, routes), false
     end
     if covered then
         return nil, false
@@ -1525,6 +1783,9 @@ end
 -- The widest a row's hint pill grows, so it never reaches the count and
 -- route column; longer text is cut short.
 KitCheck.HINT_MAX_WIDTH = 120
+-- Width a For Storage card leaves its Source / Disposition text: the list
+-- (348) less the icon and name inset (48) and the count (96).
+KitCheck.STORAGE_SOURCE_ROOM = 204
 
 -- Shows `hint` in a row's pill after its source (hovering shows `tip`), or
 -- hides the pill when hint is nil.
@@ -1637,6 +1898,13 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.icon:SetTexture(icon)
             row.name:SetText(name)
             row.source:SetText(View.SourceText(item, self.state.nameOf))
+            -- Rows are pooled: undo a For Storage card's width and height.
+            row.source:SetWidth(0)
+            -- ...and the clip a Craft shortfall line put on it.
+            if row.source.SetWordWrap ~= nil then
+                row.source:SetWordWrap(true)
+            end
+            row:SetHeight(KitCheck.ROW_HEIGHT)
             if entry.countNeed ~= nil then
                 row.count:SetText(KitCheck.CountText(entry.countHave, entry.countNeed))
             else
@@ -1657,7 +1925,33 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.routeForgotten = forgotten
             row.sourceAge = nil
             row.tooltipLines = View.TooltipLines(item, self.state.nameOf)
-            local offset = View.PlaceIcon(row, row.warning, covered and {} or View.WarningLines(item), name, 0)
+            local note = not covered and self:CraftNote(section, item) or nil
+            local placeText = addon.CraftTools ~= nil and addon.CraftTools.PlaceText(note) or nil
+            if placeText ~= nil and route ~= addon.RowRoutes.CRAFT_UNCOVERED then
+                route = route ~= nil and (route .. " · " .. placeText) or placeText
+            end
+            local warnings = covered and {} or View.WarningLines(item, section == "leave" and self.state:Routes(item.itemID) or nil, section == "leave" and route == addon.RowRoutes.CRAFT_UNCOVERED)
+            local missingText = addon.CraftTools ~= nil and addon.CraftTools.MissingText(note) or nil
+            if missingText ~= nil then
+                table.insert(warnings, 1, missingText)
+            end
+            -- A Craft into the bags and bank can't supply the recipe's other
+            -- reagents for: nothing is crafted, and the red line says why.
+            local short = section == "leave" and not covered and self:CraftShortText(item) or nil
+            if short ~= nil then
+                table.insert(warnings, 1, short)
+                row.source:SetText(row.source:GetText() .. (row.source:GetText() ~= "" and " · " or "")
+                    .. Theme.ColorCode("over") .. short .. "|r")
+                -- Bounded to one clipped line so it cannot run under the
+                -- count and route; the warning tooltip keeps the full text.
+                if row.source.SetWordWrap ~= nil then
+                    row.source:SetWordWrap(false)
+                end
+                local shown = row.source:GetStringWidth()
+                row.source:SetWidth(math.min(type(shown) == "number" and shown + 2 or KitCheck.STORAGE_SOURCE_ROOM,
+                    KitCheck.STORAGE_SOURCE_ROOM))
+            end
+            local offset = View.PlaceIcon(row, row.warning, warnings, name, 0)
             View.PlaceIcon(row, row.info, self:InfoLines(row.section, item, covered), name, offset)
             if not covered and section == "need" then
                 local routes = self.state:Routes(item.itemID)
@@ -1668,7 +1962,8 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.count:ClearAllPoints()
             if route ~= nil then
                 row.route:SetText(route)
-                row.route:SetTextColor(Theme.Color(row.routeForgotten and "faint" or "label"))
+                row.route:SetTextColor(Theme.Color(route == addon.RowRoutes.CRAFT_UNCOVERED and "over"
+                    or (row.routeForgotten and "faint" or "label")))
                 row.route:Show()
                 row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
             else
@@ -1728,6 +2023,11 @@ function View:StorageSection(rows, unseen, y, rowIndex)
         row.icon:SetTexture(icon)
         row.name:SetText(name)
         row.source:SetText("")
+        row.source:SetWidth(0)
+        -- A pooled row may still carry a Craft shortfall line's clip.
+        if row.source.SetWordWrap ~= nil then
+            row.source:SetWordWrap(true)
+        end
         row.tooltipLines, row.sourceAge, row.listName, row.group = nil, nil, nil, nil
         View.PlaceIcon(row, row.warning, {}, name, 0)
         View.PlaceIcon(row, row.info, {}, name, 0)
@@ -1740,22 +2040,41 @@ function View:StorageSection(rows, unseen, y, rowIndex)
         local route
         if entry.kind == "need" then
             row.count:SetText(KitCheck.CountText(entry.bank + entry.spare, entry.keep))
-            route = entry.line
+            -- Source, then Disposition on the line below, under the name.
+            route = nil
+            row.source:SetText(entry.line or "")
+            local width = row.source:GetStringWidth()
+            local measured = type(width) == "number" and width or 0
+            local room = KitCheck.STORAGE_SOURCE_ROOM
+                - (entry.inMail ~= nil and (KitCheck.HINT_MAX_WIDTH + 6) or 0)
+            if measured > 0 then
+                row.source:SetWidth(math.min(measured + 2, room))
+            end
         else
             row.count:SetText("+" .. entry.extra)
             route = "Take " .. entry.extra .. " from bank · over storage"
         end
         row.routeForgotten = false
-        row.route:SetText(route)
+        row.route:SetText(route or "")
         row.route:SetTextColor(Theme.Color("label"))
-        row.route:Show()
+        if route ~= nil then
+            row.route:Show()
+        else
+            row.route:Hide()
+        end
         row.count:ClearAllPoints()
-        row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
+        if route ~= nil then
+            row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
+        else
+            row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+        end
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
         row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
+        local height = KitCheck.CardHeight(row, row.source)
+        row:SetHeight(height)
         row:Show()
-        y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
+        y = y + height + KitCheck.ROW_GAP
         rowIndex = rowIndex + 1
     end
     return y, rowIndex
@@ -1782,10 +2101,18 @@ function View:Refresh()
     if self.tab == "supply" then
         need:Hide()
         self.squared:Hide()
+        self.storageTab:Hide()
         self.supply:Show()
         self.contentHeight = self:RefreshSupply(supplyGroups)
+    elseif self.tab == "storage" then
+        need:Hide()
+        self.squared:Hide()
+        self.supply:Hide()
+        self.storageTab:Show()
+        self.contentHeight = self:RefreshStorageTab()
     elseif self.squaredAway then
         self.supply:Hide()
+        self.storageTab:Hide()
         need:Hide()
         self.squared:Show()
         if #summary.activeLists > 0 then
@@ -1798,6 +2125,7 @@ function View:Refresh()
         self.contentHeight = 0
     else
         self.supply:Hide()
+        self.storageTab:Hide()
         self.squared:Hide()
         need:Show()
         local y, rowIndex, groupIndex = self:Section(need.needHeading, "STILL NEED", summary.stillNeed,
@@ -1807,7 +2135,8 @@ function View:Refresh()
         y, rowIndex, groupIndex = self:Section(need.leaveHeading, "LEAVE BEHIND", KitCheck.LeaveRows(summary),
             function(item)
                 if (item.stash or 0) > 0 then
-                    return KitCheck.StashText(item.stash, item.extra, self.state:Routes(item.itemID))
+                    local routes = self.state:Routes(item.itemID)
+                    return KitCheck.StashText(item.stash, item.extra, routes, self:LeaveLabel(item, routes))
                 end
                 return KitCheck.LeaveText(item.extra, item.mode, item.max)
             end, y, rowIndex, groupIndex)
@@ -1898,7 +2227,7 @@ end
 
 -- The header and the items (or Squared away), above the ignored line.
 function View:ItemsHeight()
-    if self.summary == nil or (self.squaredAway and self.tab ~= "supply") then
+    if self.summary == nil or (self.squaredAway and self.tab ~= "supply" and self.tab ~= "storage") then
         return self:HeaderHeight() + KitCheck.SQUARED_HEIGHT
     end
     return self:HeaderHeight() + 12 + self.contentHeight + 6
@@ -1911,6 +2240,31 @@ end
 function View:RowMenuActions(row)
     local actions = {}
     local listId, itemID = row.sourceId, row.itemID
+    -- The Storage tab: the source and disposition menus, and the amount;
+    -- full editing stays in Manage Storage.
+    if row.storageTab == true then
+        if self.state:Character() ~= nil then
+            local _, _, characters = self.state:RouteCharacters()
+            table.insert(actions, { addon.RowRoutes.SOURCE_MENU .. " ›", nil, submenu = function()
+                return addon.RouteMenus.Source(self.state:SourceChoice(itemID), characters,
+                    function(kind, key, name)
+                        self.state:SetSource(itemID, kind, key, name)
+                    end)
+            end })
+            table.insert(actions, { addon.RowRoutes.DISPOSITION_MENU .. " ›", nil, submenu = function()
+                return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters,
+                    function(kind, key, name, recipeID)
+                        self.state:SetAction(itemID, kind, key, name, recipeID)
+                    end, self.state:CraftMenuRecipes(itemID))
+            end })
+        end
+        if self.onSetStorage ~= nil and itemID ~= nil then
+            table.insert(actions, { KitCheck.SET_STORAGE, function()
+                self.onSetStorage(itemID)
+            end })
+        end
+        return actions
+    end
     local editor = self.state:EditorFor(listId)
     if (editor ~= nil and row.entry ~= nil) or ((row.derived ~= nil or row.storage == true) and self.state:Character() ~= nil) then
         local _, _, characters = self.state:RouteCharacters()
@@ -1924,9 +2278,9 @@ function View:RowMenuActions(row)
         else
             table.insert(actions, { addon.RowRoutes.DISPOSITION_MENU .. " ›", nil, submenu = function()
                 return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters,
-                    function(kind, key, name)
-                        self.state:SetAction(itemID, kind, key, name)
-                    end)
+                    function(kind, key, name, recipeID)
+                        self.state:SetAction(itemID, kind, key, name, recipeID)
+                    end, self.state:CraftMenuRecipes(itemID))
             end })
         end
     end
@@ -1985,31 +2339,37 @@ function View:BuildRowMenu()
     self.rowMenu, self.rowCatcher = menu, catcher
 end
 
+-- The row menu's rows and Craft search are the editors' (BaseEditor.FillMenu):
+-- this stands in for the editor view they expect, over the row menu's frame.
+function View:RowMenuHost()
+    if self.rowMenuHost == nil then
+        local owner = self
+        self.rowMenuHost = {
+            menu = self.rowMenu,
+            environment = self.environment,
+            CreateFrame = function(_, frameType, parent)
+                return owner:CreateFrame(frameType, parent)
+            end,
+            MenuItem = function(_, index)
+                return owner:RowMenuItem(index)
+            end,
+            -- A submenu opens in the same panel, where it is.
+            ShowMenu = function(_, actions)
+                owner:FillRowMenu(actions)
+            end,
+            CloseMenu = function()
+                owner:CloseRowMenu()
+            end,
+        }
+    end
+    return self.rowMenuHost
+end
+
 function View:RowMenuItem(index)
     local menu = self.rowMenu
     local item = menu.items[index]
     if item == nil then
-        item = self:MenuButton(menu)
-        item.box:Hide()
-        item.label:ClearAllPoints()
-        item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
-        item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "text")
-        item.check:SetSize(12, 12)
-        item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
-        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (index - 1) * KitCheck.MENU_ROW)
-        item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
-        item:SetScript("OnClick", function()
-            -- A submenu opens in the same panel, where it is.
-            if item.submenu ~= nil then
-                self:FillRowMenu(item.submenu())
-                return
-            end
-            local action = item.action
-            self:CloseRowMenu()
-            if action ~= nil then
-                action()
-            end
-        end)
+        item = addon.BaseEditor.NewMenuItem(self:RowMenuHost(), menu)
         menu.items[index] = item
     end
     return item
@@ -2018,28 +2378,13 @@ end
 function View:FillRowMenu(actions)
     local menu = self.rowMenu
     menu.ignore = nil
+    addon.BaseEditor.FillMenu(self:RowMenuHost(), actions)
     local index
     for index = 1, #actions do
-        local item = self:RowMenuItem(index)
-        item.label:SetText(actions[index][1])
-        item.action = actions[index][2]
-        item.submenu = actions[index].submenu
-        if actions[index][3] == true then
-            item.check:Show()
-        else
-            item.check:Hide()
-        end
         if actions[index].ignore then
-            menu.ignore = item
+            menu.ignore = menu.items[index]
         end
-        item:Show()
     end
-    for index = #actions + 1, #menu.items do
-        menu.items[index].action = nil
-        menu.items[index].submenu = nil
-        menu.items[index]:Hide()
-    end
-    menu:SetHeight(#actions * KitCheck.MENU_ROW + 8)
 end
 
 function View:OpenRowMenu(row)
@@ -2061,6 +2406,9 @@ function View:OpenRowMenu(row)
 end
 
 function View:CloseRowMenu()
+    if self.rowMenu ~= nil then
+        addon.BaseEditor.ReleaseMenuSearch(self:RowMenuHost())
+    end
     if self.rowCatcher ~= nil then
         self.rowCatcher:Hide()
     end

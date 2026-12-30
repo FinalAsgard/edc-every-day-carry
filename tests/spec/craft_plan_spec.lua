@@ -165,6 +165,11 @@ local function fakeButton(options)
     end
     local counts = options.counts or { [FISH] = 6, [SPICE] = 10 }
     local record = { recipes = { ["185"] = { name = "Cooking", recipes = { [10] = recipe() } } } }
+    if options.second then
+        local other = recipe()
+        other.recipeID = 901
+        record.recipes["333"] = { name = "Other", recipes = { [10] = other } }
+    end
     local scanner = {
         IsOpen = function()
             return options.windowOpen ~= false
@@ -314,4 +319,15 @@ test.test("Offer keeps reserved bag stock out of the cap, even over the client's
     test.assertEqual(nil, CraftPlan.Offer(options), "every Raw Fish is spoken for")
     options.reserved = { [99] = 10 }
     test.assertEqual(5, CraftPlan.Offer(options).count, "a reagent the recipe doesn't use changes nothing")
+end)
+
+test.test("a saved Craft into recipe is offered and crafted as chosen, not the one picked by output", function()
+    local button, calls = fakeButton({ second = true, openKey = "333" })
+    local offer = button:Offer(10, 5, nil, 901)
+    test.assertEqual(901, offer.recipeID)
+    test.assertTrue(button:Craft(10, 5, nil, 901))
+    test.assertEqual(901, calls[1][1])
+    test.assertEqual(nil, button:Offer(10, 5), "the output's own pick (900) is not in the open profession")
+    local other = fakeButton({ second = true, openKey = "185" })
+    test.assertEqual(nil, other:Offer(10, 5, nil, 901), "the chosen recipe's profession is not open")
 end)

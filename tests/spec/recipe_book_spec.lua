@@ -139,3 +139,92 @@ test.test("Clear empties a recipe cache in place and ClearAll touches only recip
     test.assertEqual(1, characters.a.characterList[1], "other data stays")
     test.assertEqual(1, characters.b.ignores.x)
 end)
+
+test.test("ByReagent lists the recipes that use an item, with the count per craft", function()
+    local cache = {}
+    RecipeBook.Record(cache, scan("165", "Leatherworking", {
+        recipe(900, 31, 1, { { itemIDs = { 700 }, count = 5 }, { itemIDs = { 701 }, count = 1 } }),
+        recipe(901, 32, 1, { { itemIDs = { 702 }, count = 2 } }),
+        recipe(899, 33, 1, { { itemIDs = { 700, 703 }, count = 3 } }),
+    }), 1)
+    local found = RecipeBook.ByReagent(cache, 700)
+    test.assertEqual(2, #found)
+    test.assertEqual(899, found[1].itemID, "by crafted item ID")
+    test.assertEqual(3, found[1].perCraft, "a slot accepting several ranks counts")
+    test.assertEqual(900, found[2].itemID)
+    test.assertEqual(5, found[2].perCraft)
+    test.assertEqual(31, found[2].recipeID)
+    test.assertEqual("Leatherworking", found[2].profession)
+    test.assertEqual(0, #RecipeBook.ByReagent(cache, 999), "no recipe uses it")
+    test.assertEqual(0, #RecipeBook.ByReagent(nil, 700))
+end)
+
+test.test("CraftCount rounds up", function()
+    test.assertEqual(3, RecipeBook.CraftCount(12, 5))
+    test.assertEqual(2, RecipeBook.CraftCount(10, 5))
+    test.assertEqual(1, RecipeBook.CraftCount(1, 5))
+    test.assertEqual(0, RecipeBook.CraftCount(0, 5))
+    test.assertEqual(0, RecipeBook.CraftCount(5, 0))
+end)
+
+test.test("Borrow rounds up and lends only from the bank's storage amount", function()
+    -- 12 surplus, 5 per craft, storage 40, bank 40: 3 crafts, 3 borrowed
+    local plan = RecipeBook.Borrow(12, 5, 40, 40)
+    test.assertEqual(3, plan.count)
+    test.assertEqual(3, plan.borrow)
+    test.assertEqual(true, plan.covered)
+    test.assertEqual(0, RecipeBook.Borrow(10, 5, 40, 40).borrow, "exact multiple borrows nothing")
+    test.assertEqual(true, RecipeBook.Borrow(10, 5, nil, nil).covered, "nothing to borrow needs no bank")
+end)
+
+test.test("Borrow plans on the pool: Take or Stash, never both (perCraft 5, storage 40)", function()
+    local a = RecipeBook.Borrow(12, 5, 40, 40)
+    test.assertEqual(3, a.count, "pool 52, over 12")
+    test.assertEqual(3, a.borrow, "Take 3, bank ends 37")
+    test.assertEqual(0, a.stash)
+    local b = RecipeBook.Borrow(12, 5, 40, 37)
+    test.assertEqual(2, b.count, "pool 49, over 9")
+    test.assertEqual(2, b.stash, "Stash 2, bank ends 39")
+    test.assertEqual(0, b.borrow)
+    local c = RecipeBook.Borrow(3, 5, 40, 36)
+    test.assertEqual(0, c.count, "pool 39, over -1: no craft")
+    test.assertEqual(3, c.stash)
+    test.assertEqual(true, c.covered)
+    local bank, surplus
+    for bank = 0, 60, 3 do
+        for surplus = 1, 30 do
+            local plan = RecipeBook.Borrow(surplus, 5, 40, bank)
+            test.assertEqual(true, plan.borrow == 0 or plan.stash == 0, "never both")
+        end
+    end
+end)
+
+test.test("Borrow is not covered when the bank can't lend the Take", function()
+    test.assertEqual(false, RecipeBook.Borrow(12, 5, 2, 50).covered, "Take 48 from a bank holding 2 of its storage amount")
+    test.assertEqual(false, RecipeBook.Borrow(12, 5, nil, 40).covered, "no storage amount, a borrow needed")
+    test.assertEqual(false, RecipeBook.Borrow(12, 5, 40, nil).covered, "bank never seen, a borrow needed")
+    test.assertEqual(true, RecipeBook.Borrow(10, 5, nil, nil).covered, "exact multiple needs nothing")
+    test.assertEqual(2, RecipeBook.Borrow(10, 5, 40, nil).count)
+    test.assertEqual(0, RecipeBook.Borrow(0, 5, 40, 40).count)
+end)
+
+test.test("recipe requirements are kept, cleaned, exposed, and old entries without them still load", function()
+    local cache = {}
+    RecipeBook.Record(cache, { key = "185", name = "Cooking", recipes = { { itemID = 500, recipeID = 11, minYield = 1,
+        reagents = { { itemIDs = { 700 }, count = 1 } },
+        tools = { { name = "Flint and Tinder", itemID = 800 }, { name = "" }, { itemID = 5 } },
+        places = { "Anvil", 7 } } } }, 1)
+    local recipe = cache["185"].recipes[500]
+    test.assertEqual(1, #recipe.tools)
+    test.assertEqual(800, recipe.tools[1].itemID)
+    test.assertEqual("Anvil", recipe.places[1])
+    local tools, places = RecipeBook.Requirements(recipe)
+    test.assertEqual("Flint and Tinder", tools[1].name)
+    test.assertEqual(1, #places)
+    local repaired = RecipeBook.Repair(cache)
+    test.assertEqual("Anvil", repaired["185"].recipes[500].places[1], "survives repair")
+    local old = { recipeID = 12, minYield = 1, reagents = { { itemIDs = { 700 }, count = 1 } } }
+    local oldTools, oldPlaces = RecipeBook.Requirements(RecipeBook.Repair({ ["1"] = { recipes = { [501] = old } } })["1"].recipes[501])
+    test.assertEqual(0, #oldTools)
+    test.assertEqual(0, #oldPlaces)
+end)

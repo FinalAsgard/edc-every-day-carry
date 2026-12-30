@@ -30,14 +30,16 @@ test.test("showing a page expands the window on it", function()
     test.assertEqual("library", model.page)
 end)
 
-test.test("the side panel lists its pages with Settings at the bottom", function()
+test.test("the side panel lists its pages with Field Manual and Settings at the bottom", function()
     local labels = {}
     local index
     for index = 1, #WindowModel.PAGES do
         table.insert(labels, WindowModel.PAGES[index].label)
     end
-    test.assertEqual("Base loadout,Mission profiles,My lists,Library,Manage storage,Settings", table.concat(labels, ","))
+    test.assertEqual("Base loadout,Mission profiles,My lists,Library,Manage storage,Field Manual,Settings", table.concat(labels, ","))
     test.assertTrue(WindowModel.PAGES[6].bottom)
+    test.assertTrue(WindowModel.PAGES[7].bottom)
+    test.assertEqual("Settings", WindowModel.PAGES[7].label, "the Field Manual sits directly above Settings (#173)")
 end)
 
 test.test("the Dev build's titles carry its own short name", function()

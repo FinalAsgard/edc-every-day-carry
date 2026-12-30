@@ -38,6 +38,7 @@ require("tests.spec.starter_kit_spec")
 require("tests.spec.active_requirements_spec")
 require("tests.spec.carry_state_spec")
 require("tests.spec.craft_self_spec")
+require("tests.spec.craft_tools_spec")
 require("tests.spec.craft_plan_spec")
 require("tests.spec.command_router_spec")
 require("tests.spec.probe_spec")
@@ -53,6 +54,8 @@ require("tests.spec.lists_views_spec")
 require("tests.spec.minimap_button_spec")
 require("tests.spec.addon_options_spec")
 require("tests.spec.bootstrap_spec")
+
+require("tests.spec.field_manual_spec")
 
 if not test.run() then
     os.exit(1)

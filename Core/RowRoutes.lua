@@ -27,6 +27,11 @@ local RowRoutes = {
     SOURCE_MENU = "Set Source Location",
     DISPOSITION_MENU = "Set Disposition",
     DEFAULT_ACTION = "bank",
+    -- A stored item's surplus the bank can't take, with no disposition set.
+    -- A Craft the bank can't round up for: nothing is crafted.
+    CRAFT_UNCOVERED = "Storage is covered, not enough to craft",
+    UNDECIDED_LABEL = "No disposition",
+    UNDECIDED_TIP = "The bank already has its storage amount. Choose what happens to the rest.",
 }
 addon.RowRoutes = RowRoutes
 
@@ -58,6 +63,26 @@ end
 -- (self) reads "Source: Craft"; a forgotten character adds "(forgotten)".
 -- Returns the text, and true when it names a forgotten character.
 function RowRoutes.Tag(routes)
+    local parts, forgotten = RowRoutes.TagParts(routes)
+    if #parts == 0 then
+        return nil
+    end
+    return table.concat(parts, " · "), forgotten
+end
+
+-- The same tag for a card: Source on one line, Disposition on the next
+-- ("Source: Vendor\nDisposition: Mail to Brin"), or nil on the defaults.
+function RowRoutes.TagBlock(routes)
+    local parts, forgotten = RowRoutes.TagParts(routes)
+    if #parts == 0 then
+        return nil
+    end
+    return table.concat(parts, "\n"), forgotten
+end
+
+-- The tag's parts: { "Source: ...", "Disposition: ..." } (either may be
+-- missing), and true when one names a forgotten character.
+function RowRoutes.TagParts(routes)
     local parts = {}
     local forgotten = false
     routes = routes or {}
@@ -83,10 +108,7 @@ function RowRoutes.Tag(routes)
     elseif RowRoutes.ACTION_TAGS[routes.action] ~= nil then
         table.insert(parts, RowRoutes.DISPOSITION_TAG .. RowRoutes.ACTION_TAGS[routes.action])
     end
-    if #parts == 0 then
-        return nil
-    end
-    return table.concat(parts, " · "), forgotten
+    return parts, forgotten
 end
 
 -- The characters a picker lists ("Craft on ›", "Mail to ›"): this one
@@ -146,6 +168,9 @@ function RowRoutes.NeedGroup(routes, covered)
 end
 
 function RowRoutes.LeaveGroup(routes)
+    if routes.undecided then
+        return "undecided", RowRoutes.UNDECIDED_LABEL, 0.5
+    end
     if routes.action == "mail" then
         return "mail:" .. tostring(routes.actionCharacter), "Mail to " .. tostring(routes.actionName), 2
     end
@@ -199,9 +224,18 @@ function RowRoutes.SourceLabel(routes)
     return nil
 end
 
+-- "Craft 3 x Heavy Armor Kit": what a Leave behind row with a Craft recipe
+-- says to do.
+function RowRoutes.CraftLabel(count, outputName)
+    return "Craft " .. tostring(count) .. " x " .. tostring(outputName)
+end
+
 -- What a Leave behind row says to do with the extra, from Resolve's
 -- result: "Bank", "Mail to Thrall", "Sell", "AH", "Craft" or "Destroy".
 function RowRoutes.ActionLabel(routes)
+    if routes.undecided then
+        return RowRoutes.UNDECIDED_LABEL
+    end
     if routes.action == "mail" then
         return "Mail to " .. tostring(routes.actionName)
     end

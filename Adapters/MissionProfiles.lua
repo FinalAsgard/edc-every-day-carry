@@ -184,6 +184,7 @@ function View:Build(parent)
             (scroll.offset or 0) - delta * (MissionProfiles.ROW_HEIGHT + MissionProfiles.ROW_GAP)))
         scroll.offset = offset
         scroll:SetVerticalScroll(offset)
+        Theme.MarkScroll(scroll, self.environment)
     end)
     self.scroll, self.list = scroll, list
     self.empty = Theme.Text(list, "", "regular", 12, "muted")
@@ -659,11 +660,17 @@ end
 
 -- Saves what's in a count box, or puts the saved count back.
 function View:CommitCount(row)
+    -- Unsaved wheel steps first; nothing more to save if the box still shows them.
+    local typed = row.countBox:GetText()
+    -- A row removed while its box had focus has no list (its key is nil).
+    local key = row.listId ~= nil and (row.listId .. "/" .. tostring(row.itemID)) or nil
+    local flushed = Theme.SettleSave(row.countBox, key, typed)
     local editor = row.listId ~= nil and self:EditorFor(row.listId) or nil
-    if row.itemID == nil or editor == nil or ListEditing.Find(editor.entries, row.itemID) == nil then
+    local index = editor ~= nil and row.itemID ~= nil and ListEditing.Find(editor.entries, row.itemID) or nil
+    if index == nil or (flushed and tostring(editor.entries[index].count) == typed) then
         return
     end
-    if not editor:SetCount(row.itemID, row.countBox:GetText()) then
+    if not editor:SetCount(row.itemID, typed) then
         local index = ListEditing.Find(editor.entries, row.itemID)
         row.countBox:SetText(tostring(editor.entries[index].count))
     end
@@ -679,8 +686,17 @@ function View:StepCount(row, delta)
     local current = ListEditing.ParseCount(row.countBox:GetText()) or entry.count
     local count = ListEditing.StepCount(current, delta, entry.mode)
     row.countBox:SetText(tostring(count))
+    -- Shown at once, saved once the wheel rests (Theme.DeferSave).
+    local itemID, key = row.itemID, row.listId .. "/" .. tostring(row.itemID)
     if count ~= entry.count then
-        editor:SetCount(row.itemID, count)
+        Theme.DeferSave(row.countBox, self.environment, key, count, function()
+            local at = ListEditing.Find(editor.entries, itemID)
+            if at ~= nil and editor.entries[at].count ~= count then
+                editor:SetCount(itemID, count)
+            end
+        end)
+    elseif Theme.PendingValue(row.countBox, key) ~= nil then
+        row.countBox.pendingSave = nil
     end
 end
 
@@ -905,8 +921,7 @@ function View:Row(index)
     countBox:SetScript("OnEnterPressed", function()
         countBox:ClearFocus()
     end)
-    countBox:EnableMouseWheel(true)
-    countBox:SetScript("OnMouseWheel", function(_, delta)
+    Theme.AmountWheel(countBox, self.scroll, self.environment, function(delta)
         self:StepCount(row, delta)
     end)
     countBox:SetScript("OnEditFocusLost", function()
@@ -965,7 +980,8 @@ function View:FillRow(row, listId, entry)
     local width = row.name:GetStringWidth()
     row.name:SetWidth(math.min(type(width) == "number" and width + 2 or nameLimit, nameLimit))
     if not row.countBox:HasFocus() then
-        row.countBox:SetText(tostring(entry.count))
+        row.countBox:SetText(tostring(Theme.PendingValue(row.countBox, listId .. "/" .. tostring(entry.itemID))
+            or entry.count))
     end
     local edge = (self.highlighted ~= nil and self.highlighted.listId == listId
         and self.highlighted.itemID == entry.itemID) and "highlight" or "divider"
@@ -1026,9 +1042,9 @@ function View:RowActions(row)
     end
     table.insert(actions, { addon.RowRoutes.DISPOSITION_MENU .. " ›", nil, submenu = function()
         local _, _, characters = self.state:RouteCharacters()
-        return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters, function(kind, key, name)
-            self.state:SetAction(itemID, kind, key, name)
-        end)
+        return addon.RouteMenus.Action(self.state:ActionChoice(itemID), characters, function(kind, key, name, recipeID)
+            self.state:SetAction(itemID, kind, key, name, recipeID)
+        end, self.state:CraftMenuRecipes(itemID))
     end })
     if self.onSetStorage ~= nil then
         table.insert(actions, { addon.KitCheck.SET_STORAGE, function()
@@ -1086,34 +1102,7 @@ function View:MenuItem(index)
     local menu = self.menu
     local item = menu.items[index]
     if item == nil then
-        item = self:CreateFrame("Button", menu)
-        item:SetHeight(26)
-        item:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (index - 1) * 26)
-        item:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
-        item.fill = Theme.Fill(item, "selected")
-        item.fill:Hide()
-        item.check = Theme.Texture(item, "ARTWORK", Theme.TEXTURES.check, "text")
-        item.check:SetSize(12, 12)
-        item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
-        item.label = Theme.Text(item, "", "regular", 12, "text")
-        item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
-        item:SetScript("OnEnter", function()
-            item.fill:Show()
-        end)
-        item:SetScript("OnLeave", function()
-            item.fill:Hide()
-        end)
-        item:SetScript("OnClick", function()
-            if item.submenu ~= nil then
-                self:ShowMenu(item.submenu(), nil, true)
-                return
-            end
-            local action = item.action
-            self:CloseMenu()
-            if action ~= nil then
-                action()
-            end
-        end)
+        item = addon.BaseEditor.NewMenuItem(self, menu)
         menu.items[index] = item
     end
     return item
@@ -1125,26 +1114,7 @@ function View:ShowMenu(actions, anchor, inPlace)
     if self.menu == nil then
         self:BuildMenu()
     end
-    local index
-    for index = 1, #actions do
-        local item = self:MenuItem(index)
-        item.label:SetText(actions[index][1])
-        item.action = actions[index][2]
-        item.submenu = actions[index].submenu
-        item.checked = actions[index][3] == true
-        if item.checked then
-            item.check:Show()
-        else
-            item.check:Hide()
-        end
-        item:Show()
-    end
-    for index = #actions + 1, #self.menu.items do
-        self.menu.items[index].action = nil
-        self.menu.items[index].submenu = nil
-        self.menu.items[index]:Hide()
-    end
-    self.menu:SetHeight(#actions * 26 + 8)
+    addon.BaseEditor.FillMenu(self, actions)
     local menu = self.menu
     if inPlace then
         menu:Show()
@@ -1168,6 +1138,7 @@ function View:ShowMenu(actions, anchor, inPlace)
 end
 
 function View:CloseMenu()
+    addon.BaseEditor.ReleaseMenuSearch(self)
     if self.menuCatcher ~= nil then
         self.menuCatcher:Hide()
     end

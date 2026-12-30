@@ -74,3 +74,24 @@ test.test("take adds withdrawals for the alts' letters to the same item's shortf
     test.assertEqual(19, plan.take.count)
     test.assertEqual("-1:1×15s,-1:2×4s", movesText(plan.take.moves))
 end)
+
+test.test("take withdraws a craft's borrow from the bank; stash leaves craft surplus", function()
+    local plan = ErrandPlan.Bank({
+        extras = { { itemID = 1, extra = 12, action = "craft" } },
+        borrows = { { itemID = 1, count = 3 } },
+        bagSlots = { stack(0, 1, 1, 12) },
+        bankSlots = { stack(-1, 1, 1, 40) },
+    })
+    test.assertEqual(0, plan.stash.count, "earmarked surplus is not stashed")
+    test.assertEqual(3, plan.take.count)
+    test.assertEqual("-1:1×3s", movesText(plan.take.moves))
+end)
+
+test.test("a borrow adds to the same item's shortfall", function()
+    local plan = ErrandPlan.Bank({
+        shortfalls = { { itemID = 1, shortfall = 2 } },
+        borrows = { { itemID = 1, count = 3 } },
+        bankSlots = { stack(-1, 1, 1, 40) },
+    })
+    test.assertEqual(5, plan.take.count)
+end)

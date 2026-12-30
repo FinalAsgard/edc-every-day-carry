@@ -9,7 +9,7 @@ local addon = test.newAddon("Core/Profiles.lua", "Core/Ignores.lua", "Core/RowRo
     "Core/StorageList.lua", "Core/SupplyRequests.lua", "Core/Persistence.lua", "Core/Requirement.lua", "Core/ListEditing.lua", "Core/EditableList.lua",
     "Core/CarrySummary.lua", "Core/Library.lua", "Core/ActiveRequirements.lua", "Core/CarryState.lua",
     "Core/SupplyPlan.lua", "Core/SupplyGroups.lua", "Core/BankSnapshot.lua", "Core/CharacterSnapshot.lua", "Core/PlaceJobs.lua",
-    "Core/ErrandPlan.lua", "Core/OutlineAllocation.lua", "Core/TooltipLine.lua")
+    "Core/ErrandPlan.lua", "Core/OutlineAllocation.lua", "Core/TooltipLine.lua", "Core/CraftTools.lua")
 
 local COOKED, RAW, SPICE, BREAD, FLOUR = 10, 20, 30, 40, 50
 local NAMES = { [COOKED] = "Cooked Fish", [RAW] = "Raw Fish", [SPICE] = "Mild Spices", [BREAD] = "Spiced Bread",
@@ -689,4 +689,520 @@ test.test("Supply glow items read the state's letter credit when none is passed"
     test.assertTrue(world.state:SupplyPulseItems("mailbox")[LINEN], "no credit: still a send")
     world.state:SetSupplyCredit(letterCredits)
     test.assertEqual(nil, next(world.state:SupplyPulseItems("mailbox")), "the shared credit holds it all")
+end)
+
+test.test("Craft into: CraftOffer rounds the count up from the saved recipe", function()
+    local world = newWorld()
+    local recipes = world.state:CraftRecipes(RAW)
+    test.assertEqual(1, #recipes)
+    test.assertEqual(COOKED, recipes[1].itemID)
+    test.assertEqual(2, recipes[1].perCraft)
+    test.assertEqual(COOKED, #world.state:CraftMenuRecipes(RAW) == 1 and recipes[1].itemID)
+    test.assertEqual(nil, world.state:CraftOffer(RAW, 5), "no recipe saved: label only")
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    local offer = world.state:CraftOffer(RAW, 5)
+    test.assertEqual(3, offer.count)
+    test.assertEqual(COOKED, offer.itemID)
+    test.assertEqual(1, world.state:Routes(RAW).actionRecipe)
+    world.state:SetAction(RAW, "craft", nil, nil, 99)
+    test.assertEqual(nil, world.state:CraftOffer(RAW, 5), "a recipe no longer known")
+end)
+
+test.test("Craft into: the shortfall is borrowed from the bank's storage amount and taken, not stashed", function()
+    local world = newWorld()
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 5, [SPICE] = 20 })
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 4)
+    bank(world, { [RAW] = 4 })
+    local jobs = world.state:Jobs(bankCount(world))
+    test.assertEqual(1, #jobs.leaveBehind, "nothing is stashed to the keep amount")
+    test.assertEqual("craft", jobs.leaveBehind[1].action)
+    test.assertEqual(5, jobs.leaveBehind[1].extra)
+    test.assertEqual(3, jobs.leaveBehind[1].craft.count)
+    test.assertEqual(1, #jobs.borrows)
+    test.assertEqual(1, jobs.borrows[1].count, "3 crafts x 2 - 5 surplus")
+    test.assertEqual(0, #world.state:Summary().storing)
+end)
+
+test.test("Craft into: a bank that can't lend the borrow borrows nothing", function()
+    local world = newWorld()
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 5, [SPICE] = 20 })
+    local jobs = world.state:Jobs(bankCount(world))
+    test.assertEqual(0, #jobs.borrows, "no storage amount")
+    test.assertEqual(false, jobs.leaveBehind[1].craft.covered)
+end)
+
+test.test("Craft into: CraftPlan is not covered with no storage amount or a short bank, so nothing is crafted", function()
+    local world = newWorld()
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 5, [SPICE] = 20 })
+    local planned = world.state:CraftPlan(RAW, 5)
+    test.assertEqual(false, planned.plan.covered, "no storage amount: nothing to borrow from")
+    test.assertEqual(1, planned.plan.borrow)
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 4)
+    bank(world, { [RAW] = 0 })
+    local low = world.state:CraftPlan(RAW, 5).plan
+    test.assertEqual(1, low.count, "pool 5 is over storage 4 by 1: one craft")
+    test.assertEqual(3, low.stash, "the other 3 top up the bank")
+    test.assertEqual(0, low.borrow)
+    bank(world, { [RAW] = 4 })
+    test.assertEqual(true, world.state:CraftPlan(RAW, 5).plan.covered)
+    world.state:SetStorageKeep(RAW, 1)
+    bank(world, { [RAW] = 50 })
+    test.assertEqual(false, world.state:CraftPlan(RAW, 5).plan.covered, "the Take is more than the bank holds of its storage amount")
+    test.assertEqual(nil, world.state:CraftPlan(COOKED, 5), "no recipe saved for this item")
+end)
+
+test.test("Craft into: an uncovered craft keeps the surplus in the bags, no Take, no Stash", function()
+    local world = newWorld()
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 5, [SPICE] = 20 })
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 1)
+    bank(world, { [RAW] = 50 })
+    local jobs = world.state:Jobs(bankCount(world))
+    test.assertEqual(0, #jobs.borrows)
+    test.assertEqual(5, jobs.leaveBehind[1].extra, "the surplus stays in the bags")
+    test.assertEqual(false, jobs.leaveBehind[1].craft.covered)
+    test.assertEqual(0, #world.state:Summary().storing)
+end)
+
+test.test("Craft into pool rule: Take or Stash the net, never both, in the plan", function()
+    local world = newWorld()
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 40)
+    -- COOKED takes 2 RAW per craft here; surplus 5, bank 40: pool 45, over 5, N 3, used 6: Take 1
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 5, [SPICE] = 20 })
+    bank(world, { [RAW] = 40 })
+    local jobs = world.state:Jobs(bankCount(world))
+    test.assertEqual(1, #jobs.borrows)
+    test.assertEqual(1, jobs.borrows[1].count)
+    local stashed = 0
+    for _, row in ipairs(jobs.leaveBehind) do
+        if row.itemID == RAW and row.action == "bank" then
+            stashed = stashed + row.extra
+        end
+    end
+    test.assertEqual(0, stashed, "a Take means no Stash")
+    -- bank 38: pool 43, over 3, N 2, used 4: Stash 1
+    bank(world, { [RAW] = 38 })
+    jobs = world.state:Jobs(bankCount(world))
+    test.assertEqual(0, #jobs.borrows)
+    stashed = 0
+    for _, row in ipairs(jobs.leaveBehind) do
+        if row.itemID == RAW and row.action == "bank" then
+            stashed = stashed + row.extra
+        end
+    end
+    test.assertEqual(1, stashed)
+    -- bank 30: pool 35 under storage: no craft, Stash all 5
+    bank(world, { [RAW] = 30 })
+    test.assertEqual(0, world.state:CraftPlan(RAW, 5).plan.count)
+    test.assertEqual(5, world.state:CraftPlan(RAW, 5).plan.stash)
+end)
+
+test.test("Craft into pool rule: the bank's overage is in the pool, so it is not taken a second time", function()
+    local world = newWorld()
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 40)
+    -- 2 RAW per craft; surplus 5, bank 44: pool 49, over 9, N 5, used 10: Take 5, the bank ends at 39
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 5, [SPICE] = 20 })
+    bank(world, { [RAW] = 44 })
+    local jobs = world.state:Jobs(bankCount(world))
+    test.assertEqual(1, #jobs.borrows)
+    test.assertEqual(5, jobs.borrows[1].count)
+    local taken = 0
+    for _, row in ipairs(jobs.stillNeed) do
+        if row.itemID == RAW and row.overage then
+            taken = taken + row.shortfall
+        end
+    end
+    test.assertEqual(0, taken, "the pool's Take already brings the bank under its storage amount")
+    test.assertEqual(0, #(world.state:Summary().overage or {}))
+end)
+
+test.test("Craft into: an item under its Limit has no surplus to set aside, so its stock still tops up the bank", function()
+    local world = newWorld({ junk = { limit(RAW, 20) } })
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 5)
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 10 })
+    bank(world, { [RAW] = 0 })
+    local summary = world.state:Summary()
+    test.assertEqual(nil, leaveRow(summary, RAW), "under the Limit: no surplus")
+    local stored = 0
+    for _, row in ipairs(summary.storing) do
+        if row.itemID == RAW then
+            stored = stored + row.extra
+        end
+    end
+    test.assertEqual(5, stored, "the storage top-up is not cancelled")
+end)
+
+test.test("Craft into: a long recipe list pages with More, like the character pickers", function()
+    local recipes = {}
+    for index = 1, 30 do
+        table.insert(recipes, { recipeID = index, label = "R" .. index })
+    end
+    local chosen
+    local page = addon.RouteMenus.CraftRecipes(nil, recipes, function(_, _, _, recipeID)
+        chosen = recipeID
+    end)
+    local pageSize = addon.RouteMenus.PAGE
+    test.assertEqual(pageSize + 2, #page, "No recipe, a page of recipes, then More")
+    test.assertEqual("More ›", page[#page][1])
+    local second = page[#page].submenu()
+    test.assertEqual("Craft into R" .. (pageSize + 1), second[1][1])
+    second[1][2]()
+    test.assertEqual(pageSize + 1, chosen)
+    local third = second[#second].submenu()
+    test.assertEqual(30 - 2 * pageSize, #third, "the last page has no More")
+end)
+
+-- #171: Craft into accounts for the recipe's other reagents ----------------
+
+local function otherReagentWorld(bags, bankCounts, options)
+    local world = newWorld(options)
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 4)
+    -- 5 RAW over, bank 4 of 4: 3 crafts of 2 RAW, 1 SPICE each.
+    local counts = { [COOKED] = 5, [RAW] = 5 }
+    local item, count
+    for item, count in pairs(bags) do
+        counts[item] = count
+    end
+    world.state:SetCounts(counts)
+    local held = { [RAW] = 4 }
+    for item, count in pairs(bankCounts) do
+        held[item] = count
+    end
+    bank(world, held)
+    return world
+end
+
+test.test("Craft into other reagents: covered by the bags needs nothing more", function()
+    local world = otherReagentWorld({ [SPICE] = 3 }, {})
+    local planned = world.state:CraftPlan(RAW, 5)
+    test.assertTrue(planned.plan.covered)
+    test.assertEqual(3, planned.plan.count)
+    test.assertEqual(nil, planned.plan.missing)
+    test.assertEqual(nil, needRow(world.state:Summary(), SPICE), "no Take for what the bags hold")
+    local jobs = world.state:Jobs(bankCount(world))
+    test.assertEqual(3, jobs.leaveBehind[1].craft.count)
+end)
+
+test.test("Craft into other reagents: the bank's share tops up the bags as a Take", function()
+    local world = otherReagentWorld({ [SPICE] = 1 }, { [SPICE] = 5 })
+    local planned = world.state:CraftPlan(RAW, 5)
+    test.assertTrue(planned.plan.covered)
+    test.assertEqual(3, planned.plan.count)
+    local row = needRow(world.state:Summary(), SPICE)
+    test.assertTrue(row ~= nil, "the shortfall is a Still need row, taken from the bank")
+    test.assertEqual(3, row.need)
+    test.assertEqual(1, row.have)
+    local taken
+    for _, job in ipairs(world.state:Jobs(bankCount(world)).stillNeed) do
+        if job.itemID == SPICE then
+            taken = job
+        end
+    end
+    test.assertEqual(2, taken.shortfall)
+    test.assertEqual(5, taken.inBank)
+    local stashed = 0
+    for _, job in ipairs(world.state:Jobs(bankCount(world)).leaveBehind) do
+        if job.itemID == SPICE then
+            stashed = stashed + job.extra
+        end
+    end
+    test.assertEqual(0, stashed, "what was taken is not stashed back")
+    test.assertEqual(0, #(world.state:Summary().overage or {}))
+end)
+
+test.test("Craft into other reagents: more than bags and bank hold crafts nothing and names what is missing", function()
+    local world = otherReagentWorld({ [SPICE] = 1 }, { [SPICE] = 0 })
+    local planned = world.state:CraftPlan(RAW, 5)
+    test.assertFalse(planned.plan.covered)
+    test.assertEqual(1, #planned.plan.missing)
+    test.assertEqual(SPICE, planned.plan.missing[1].itemID)
+    test.assertEqual(2, planned.plan.missing[1].short)
+    test.assertEqual("Need 2 more " .. NAMES[SPICE] .. " to craft",
+        addon.RecipeBook.MissingText(planned.plan.missing, function(itemID)
+            return NAMES[itemID]
+        end))
+    local jobs = world.state:Jobs(bankCount(world))
+    test.assertEqual(0, #jobs.borrows, "no Take for a craft that is not made")
+    test.assertFalse(jobs.leaveBehind[1].craft.covered)
+    test.assertEqual(nil, needRow(world.state:Summary(), SPICE), "nothing to shop for")
+    test.assertEqual(0, #world.state:Summary().storing)
+end)
+
+test.test("Craft into other reagents: a reagent ignored on recipes is not needed", function()
+    local world = otherReagentWorld({}, {})
+    addon.Ignores.Ignore(world.record, addon.Ignores.RECIPES, SPICE, 0)
+    local planned = world.state:CraftPlan(RAW, 5)
+    test.assertTrue(planned.plan.covered)
+    test.assertEqual(0, #planned.plan.others)
+end)
+
+test.test("Craft into other reagents: a Kit need is held on top, the craft only takes what is left", function()
+    local requirements = { [SPICE] = { itemID = SPICE, min = 3, max = 3, extrasAllowed = false, maxMode = "carry" } }
+    local held = addon.CraftTools.Hold(requirements, { [SPICE] = { from = { { craftedItemID = COOKED, crafts = 3,
+        perCraft = 1, need = 3, reagent = true } } } }, function(itemID)
+        return NAMES[itemID]
+    end)
+    test.assertEqual(6, held[SPICE].min, "the Kit's 3 plus the craft's 3")
+    test.assertEqual(6, held[SPICE].max)
+end)
+
+test.test("Craft into other reagents: the Kit's own reagent stock is not the craft's to use", function()
+    local base = { carry(COOKED, 5), carry(SPICE, 3) }
+    -- Bags 3 SPICE, all the Kit's; the bank has none: nothing to craft with.
+    local world = otherReagentWorld({ [SPICE] = 3 }, {}, { base = base })
+    local planned = world.state:CraftPlan(RAW, 5)
+    test.assertFalse(planned.plan.covered, "the Kit's 3 are not counted for the craft too")
+    test.assertEqual(3, planned.plan.missing[1].short)
+    -- The bank holds 3 more: taken on top of the Kit's 3.
+    world = otherReagentWorld({ [SPICE] = 3 }, { [SPICE] = 3 }, { base = base })
+    planned = world.state:CraftPlan(RAW, 5)
+    test.assertTrue(planned.plan.covered)
+    local row = needRow(world.state:Summary(), SPICE)
+    test.assertEqual(6, row.need, "Kit 3 + craft 3")
+    test.assertEqual(3, row.have)
+end)
+
+test.test("Craft into other reagents: the bank's storage amount is not lent to the craft", function()
+    local world = otherReagentWorld({}, { [SPICE] = 5 })
+    world.state:AddStorage(SPICE)
+    world.state:SetStorageKeep(SPICE, 5)
+    local planned = world.state:CraftPlan(RAW, 5)
+    test.assertFalse(planned.plan.covered, "the bank's 5 SPICE are its storage amount")
+    test.assertEqual(3, planned.plan.missing[1].short)
+end)
+
+test.test("Craft into other reagents: CoverOthers uses bag stock of any rank before the bank", function()
+    local R1, R2 = 61, 62
+    local bagsHeld, banked = { [R1] = 0, [R2] = 3 }, { [R1] = 10, [R2] = 0 }
+    local holds, missing = addon.RecipeBook.CoverOthers({ { itemIDs = { R1, R2 }, count = 3 } }, function(itemID)
+        return bagsHeld[itemID]
+    end, function(itemID)
+        return banked[itemID]
+    end)
+    test.assertEqual(0, #missing)
+    test.assertEqual(1, #holds)
+    test.assertEqual(R2, holds[1].itemID, "the bags' rank 2 covers it, nothing is taken")
+    test.assertEqual(3, holds[1].count)
+end)
+
+-- PR #164 review: the storage shortfall credits the Stash a Craft into row
+-- plans, without a second Bank errand.
+test.test("Craft into: the storage shortfall counts the planned Stash", function()
+    local world = newWorld()
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    addon.CharacterRoutes.SetSource(world.record, RAW, "vendor")
+    world.state:AddStorage(RAW)
+    world.state:SetStorageKeep(RAW, 40)
+    -- Surplus 5, bank 30 of 40: nothing to craft, Stash 5, so 5 short, not 10.
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 5 })
+    bank(world, { [RAW] = 30 })
+    local planned = world.state:CraftPlan(RAW, 5)
+    test.assertEqual(0, planned.plan.count)
+    test.assertEqual(5, planned.plan.stash)
+    local need
+    for _, row in ipairs(world.state:StorageNeeds()) do
+        if row.itemID == RAW then
+            need = row
+        end
+    end
+    test.assertTrue(need ~= nil)
+    test.assertEqual(5, need.need, "the Stash of 5 is credited")
+    local banked = 0
+    for _, job in ipairs(world.state:Jobs(bankCount(world)).leaveBehind) do
+        if job.itemID == RAW and job.craft ~= nil then
+            banked = banked + job.craft.stash
+        end
+    end
+    test.assertEqual(5, banked, "one Stash, from the Craft row only")
+end)
+
+-- CodeRabbit on PR #164 (44131d9): Craft into plans share one ledger.
+local function twoIntoWorld(recipes, surplus, options)
+    options = options or {}
+    options.recipes = recipes
+    local world = newWorld(options)
+    local item
+    for item in pairs(surplus) do
+        world.state:SetAction(item, "craft", nil, nil, 1)
+        world.state:AddStorage(item)
+        world.state:SetStorageKeep(item, 4)
+    end
+    return world
+end
+
+test.test("Craft into: two plans needing the same other reagent share it, the later one crafts nothing", function()
+    -- Raw Fish and Flour each round up to 3 crafts, each craft needing 1 Mild Spices; 3 Spices in the bags.
+    local world = twoIntoWorld({
+        { itemID = COOKED, recipeID = 1, minYield = 2,
+            reagents = { { itemIDs = { RAW }, count = 2 }, { itemIDs = { SPICE }, count = 1 } } },
+        { itemID = BREAD, recipeID = 2, minYield = 2,
+            reagents = { { itemIDs = { FLOUR }, count = 2 }, { itemIDs = { SPICE }, count = 1 } } },
+    }, { [RAW] = true, [FLOUR] = true })
+    world.state:SetAction(FLOUR, "craft", nil, nil, 2)
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 5, [FLOUR] = 5, [SPICE] = 3 })
+    bank(world, { [RAW] = 4, [FLOUR] = 4 })
+    local summary = world.state:Summary()
+    local covered, uncovered = 0, 0
+    local item
+    for _, item in ipairs({ RAW, FLOUR }) do
+        local planned = world.state:CraftPlanFor(summary, item, 5)
+        if planned.plan.covered then
+            covered = covered + 1
+        else
+            uncovered = uncovered + 1
+            test.assertEqual(SPICE, planned.plan.missing[1].itemID)
+            test.assertEqual(3, planned.plan.missing[1].short)
+        end
+    end
+    test.assertEqual(1, covered, "the 3 Mild Spices are allocated once")
+    test.assertEqual(1, uncovered)
+    test.assertEqual(nil, needRow(summary, SPICE), "no shopping for stock the plan claimed")
+end)
+
+test.test("Craft into: two dispositions selecting one recipe keep one executable Craft row", function()
+    -- The recipe takes 2 Raw Fish and 1 Flour; each is the other's other reagent.
+    local world = twoIntoWorld({
+        { itemID = COOKED, recipeID = 1, minYield = 2,
+            reagents = { { itemIDs = { RAW }, count = 2 }, { itemIDs = { FLOUR }, count = 1 } } },
+    }, { [RAW] = true, [FLOUR] = true })
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 6, [FLOUR] = 3 })
+    bank(world, { [RAW] = 4, [FLOUR] = 4 })
+    local crafts = 0
+    local _, row
+    for _, row in ipairs(world.state:Jobs(bankCount(world)).leaveBehind) do
+        if row.action == "craft" and row.craft ~= nil and row.craft.covered and row.craft.count > 0 then
+            crafts = crafts + 1
+        end
+    end
+    test.assertEqual(1, crafts, "one covered Craft job, not none and not two")
+end)
+
+-- CodeRabbit on PR #164 (10a0363): a plan that becomes covered once the
+-- holds shrink its surplus is held too.
+test.test("Craft into: a plan covered only after the holds are applied holds its own reagents", function()
+    local world = twoIntoWorld({
+        { itemID = COOKED, recipeID = 1, minYield = 1,
+            reagents = { { itemIDs = { RAW }, count = 2 }, { itemIDs = { SPICE }, count = 1 } } },
+        { itemID = BREAD, recipeID = 2, minYield = 1,
+            reagents = { { itemIDs = { FLOUR }, count = 1 }, { itemIDs = { RAW }, count = 1 },
+                { itemIDs = { SPICE }, count = 1 } } },
+    }, { [RAW] = true, [FLOUR] = true }, { base = {}, junk = { limit(RAW, 0), limit(FLOUR, 0) } })
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:SetAction(FLOUR, "craft", nil, nil, 2)
+    world.state:SetCounts({ [FLOUR] = 3, [RAW] = 5 })
+    bank(world, { [FLOUR] = 4, [RAW] = 4, [SPICE] = 4 })
+    local summary = world.state:Summary()
+    local need = needRow(summary, SPICE)
+    test.assertTrue(need ~= nil, "the Spice is held for both crafts")
+    test.assertEqual(4, need.need, "3 for the Flour crafts and 1 for the Raw craft")
+    for _, item in ipairs({ FLOUR, RAW }) do
+        local planned = world.state:CraftPlanFor(summary, item, leaveRow(summary, item).extra)
+        test.assertTrue(planned.plan.covered)
+    end
+end)
+
+-- The world of the test above: Raw Fish and Flour plans, the Raw Fish one
+-- covered only once the holds are applied.
+local function heldIntoWorld()
+    local world = twoIntoWorld({
+        { itemID = COOKED, recipeID = 1, minYield = 1,
+            reagents = { { itemIDs = { RAW }, count = 2 }, { itemIDs = { SPICE }, count = 1 } } },
+        { itemID = BREAD, recipeID = 2, minYield = 1,
+            reagents = { { itemIDs = { FLOUR }, count = 1 }, { itemIDs = { RAW }, count = 1 },
+                { itemIDs = { SPICE }, count = 1 } } },
+    }, { [RAW] = true, [FLOUR] = true }, { base = {}, junk = { limit(RAW, 0), limit(FLOUR, 0) } })
+    world.state:SetAction(RAW, "craft", nil, nil, 1)
+    world.state:SetAction(FLOUR, "craft", nil, nil, 2)
+    world.state:SetCounts({ [FLOUR] = 3, [RAW] = 5 })
+    bank(world, { [FLOUR] = 4, [RAW] = 4, [SPICE] = 4 })
+    return world
+end
+
+-- Counts CraftTools.Plan calls while fn runs.
+local function countPlans(fn)
+    local plan, calls = addon.CraftTools.Plan, 0
+    addon.CraftTools.Plan = function(...)
+        calls = calls + 1
+        return plan(...)
+    end
+    local ok, result = pcall(fn)
+    addon.CraftTools.Plan = plan
+    if not ok then
+        error(result, 0)
+    end
+    return calls, result
+end
+
+test.test("Craft into: a held plan that now crafts more than it was held for is planned again", function()
+    local world = heldIntoWorld()
+    local settled = countPlans(function()
+        return world.state:Summary()
+    end)
+    -- The summary rebuilt with the re-plan's holds crafts one more of each
+    -- plan than those holds were made for.
+    local covered, seen = world.state.CoveredIntos, 0
+    world.state.CoveredIntos = function(self, summary)
+        local result = covered(self, summary)
+        seen = seen + 1
+        if seen == 3 then
+            local itemID
+            for itemID in pairs(result) do
+                result[itemID] = result[itemID] + 1
+            end
+        end
+        return result
+    end
+    local calls, summary = countPlans(function()
+        return world.state:Summary()
+    end)
+    world.state.CoveredIntos = nil
+    test.assertTrue(calls > settled, "the plans are worked out again for the larger counts")
+    test.assertTrue(world.state:CraftPlanFor(summary, FLOUR, leaveRow(summary, FLOUR).extra).plan.covered)
+end)
+
+test.test("Craft into: plans that never settle craft nothing, with an alert and no shortfall text", function()
+    local world = heldIntoWorld()
+    -- Every rebuilt summary crafts more Flour than the holds were made for.
+    local covered, calls = world.state.CoveredIntos, 0
+    world.state.CoveredIntos = function(self, summary)
+        local result = covered(self, summary)
+        calls = calls + 1
+        if result[FLOUR] ~= nil then
+            result[FLOUR] = result[FLOUR] + calls
+        end
+        return result
+    end
+    local plans, summary = countPlans(function()
+        return world.state:Summary()
+    end)
+    test.assertEqual(4, plans, "the first plan and three more, then it stops")
+    local flour = world.state:CraftPlanFor(summary, FLOUR, leaveRow(summary, FLOUR).extra)
+    test.assertFalse(flour.plan.covered, "unsure: the Flour crafts nothing")
+    test.assertEqual(0, #flour.plan.missing)
+    local jobs = world.state:Jobs(bankCount(world))
+    world.state.CoveredIntos = nil
+    local found = false
+    local row
+    for _, row in ipairs(jobs.leaveBehind) do
+        if row.itemID == FLOUR and row.craft ~= nil then
+            found = true
+            test.assertFalse(row.craft.covered, "the Craft button has nothing to craft")
+        end
+        test.assertFalse(row.itemID == FLOUR and row.action == "bank", "no Stash for a craft that won't run")
+    end
+    test.assertTrue(found)
 end)

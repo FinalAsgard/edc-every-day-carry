@@ -158,6 +158,9 @@ end
 --   withdrawals { { itemID, count }, ... } (optional) more to take for the
 --               alts' Supply letters (SupplyPlan.Withdrawals), added to
 --               the same item's shortfall
+--   borrows     { { itemID, count }, ... } (optional) the reagents a Craft
+--               borrows from the bank's storage amount (State:Jobs), taken
+--               like a shortfall
 --   bagSlots    the carried stacks ({ bag, slot, itemID, count }); worn
 --               items (isWorn true) are never moved
 --   bankSlots   this character's bank stacks, the same shape
@@ -176,8 +179,15 @@ function ErrandPlan.Bank(options)
         local short = options.shortfalls[index]
         table.insert(take, { itemID = short.itemID, count = short.shortfall })
     end
+    local more = {}
     for index = 1, #(options.withdrawals or {}) do
-        local extra = options.withdrawals[index]
+        table.insert(more, options.withdrawals[index])
+    end
+    for index = 1, #(options.borrows or {}) do
+        table.insert(more, options.borrows[index])
+    end
+    for index = 1, #more do
+        local extra = more[index]
         local merged = false
         local at
         for at = 1, #take do

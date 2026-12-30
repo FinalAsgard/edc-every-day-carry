@@ -228,6 +228,127 @@ function Theme.ClassNames(environment, users, base)
     return table.concat(parts, ", ")
 end
 
+-- How long after a list's last wheel step the list is still being scrolled:
+-- an amount box that slides under the cursor then passes the wheel on to
+-- the list instead of stepping (and saving) its amount.
+Theme.SCROLL_LATCH_SECONDS = 0.6
+
+local function now(environment)
+    local clock = environment ~= nil and environment.GetTime or nil
+    if type(clock) ~= "function" then
+        return nil
+    end
+    local ok, value = pcall(clock)
+    return ok and tonumber(value) or nil
+end
+
+-- Notes a wheel step on a scrolling list (call it from the list's
+-- OnMouseWheel).
+function Theme.MarkScroll(scroll, environment)
+    scroll.wheelAt = now(environment)
+end
+
+-- Whether `scroll` had a wheel step within SCROLL_LATCH_SECONDS.
+function Theme.Scrolling(scroll, environment)
+    local at, current = scroll ~= nil and scroll.wheelAt or nil, now(environment)
+    return at ~= nil and current ~= nil and current - at >= 0 and current - at < Theme.SCROLL_LATCH_SECONDS
+end
+
+-- Makes the mouse wheel on an amount box inside a scrolling list call
+-- step(delta), except while the list is being scrolled and the box isn't
+-- being typed in: then the step scrolls the list. Stepping saves the amount
+-- and redraws every view, so a box passing under the cursor mid-scroll
+-- must not take the wheel. The mouse leaving the box saves a deferred
+-- wheel step at once (Theme.DeferSave).
+function Theme.AmountWheel(box, scroll, environment, step)
+    box:EnableMouseWheel(true)
+    box:SetScript("OnMouseWheel", function(_, delta)
+        if not box:HasFocus() and Theme.Scrolling(scroll, environment) then
+            local scrollWheel = scroll:GetScript("OnMouseWheel")
+            if scrollWheel ~= nil then
+                scrollWheel(scroll, delta)
+            end
+            return
+        end
+        step(delta)
+    end)
+    box:SetScript("OnLeave", function()
+        Theme.FlushSave(box)
+    end)
+end
+
+-- How long the wheel must rest on an amount box before its new amount is
+-- saved: a save reruns the whole requests calculation and redraws every
+-- view, so a fast roll saves once instead of on every step.
+Theme.WHEEL_SAVE_SECONDS = 0.4
+
+-- Saves an amount box's wheel steps once the wheel rests: `save` (which
+-- holds the item and amount, so it still saves the right item after the
+-- row is reused or the window closes) runs WHEEL_SAVE_SECONDS after the
+-- last call, or sooner by Theme.FlushSave. `itemID` and `value` are what
+-- the box shows meanwhile (Theme.PendingValue). Without C_Timer it saves
+-- at once. No OnUpdate: nothing runs while idle.
+function Theme.DeferSave(box, environment, itemID, value, save)
+    -- A pending save for another item (the row was reused mid-pause) is
+    -- saved now, not dropped. Saving redraws the box, so what it shows for
+    -- this item is put back after.
+    local pending = box.pendingSave
+    if pending ~= nil and pending.itemID ~= itemID then
+        local shown = box.GetText ~= nil and box:GetText() or nil
+        Theme.FlushSave(box)
+        if shown ~= nil and box:GetText() ~= shown then
+            box:SetText(shown)
+        end
+    end
+    box.pendingSave = { itemID = itemID, value = value, save = save }
+    box.saveSerial = (box.saveSerial or 0) + 1
+    local serial = box.saveSerial
+    local timer = environment ~= nil and environment.C_Timer or nil
+    if type(timer) ~= "table" or type(timer.After) ~= "function" then
+        Theme.FlushSave(box)
+        return
+    end
+    timer.After(Theme.WHEEL_SAVE_SECONDS, function()
+        if box.saveSerial == serial then
+            Theme.FlushSave(box)
+        end
+    end)
+end
+
+-- Runs an amount box's deferred save now. Returns whether there was one.
+function Theme.FlushSave(box)
+    local pending = box ~= nil and box.pendingSave or nil
+    if pending == nil then
+        return false
+    end
+    box.pendingSave = nil
+    pending.save()
+    return true
+end
+
+-- Settles a box's unsaved wheel steps when its typing is committed. `typed`
+-- is the box's text from before this call (saving redraws the box). Steps
+-- for itemID that the typed text no longer matches are dropped, as the
+-- typed amount replaces them; steps for another item are saved. Returns
+-- whether a save ran.
+function Theme.SettleSave(box, itemID, typed)
+    local pending = box ~= nil and box.pendingSave or nil
+    if pending ~= nil and pending.itemID == itemID and tostring(pending.value) ~= typed then
+        box.pendingSave = nil
+        return false
+    end
+    return Theme.FlushSave(box)
+end
+
+-- The amount a box's unsaved wheel steps reached for itemID, or nil.
+function Theme.PendingValue(box, itemID)
+    local pending = box ~= nil and box.pendingSave or nil
+    if pending ~= nil and pending.itemID == itemID then
+        return pending.value
+    end
+    return nil
+end
+
 -- Keeps a scroll frame's offset inside its content: when the list shrinks
 -- (rows removed, items no longer short), a stale offset would scroll the
 -- remaining rows out of sight.

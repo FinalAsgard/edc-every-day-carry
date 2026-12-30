@@ -10,6 +10,7 @@ local RouteMenus = {
     -- Characters per page of a picker: past it "More ›" opens the next page,
     -- so a long roster never runs off the screen.
     PAGE = 12,
+    NO_MATCH = "No recipes match",
 }
 addon.RouteMenus = RouteMenus
 
@@ -101,10 +102,84 @@ function RouteMenus.Source(current, characters, set)
     return actions
 end
 
--- Bank (also what no action means), "Mail to ›", Vendor, AH, Craft and
+-- Recipes (or any { label = ... } entries) whose label holds `query`,
+-- case-insensitive, as plain text (no patterns). A blank query keeps all.
+function RouteMenus.Filter(entries, query)
+    entries = entries or {}
+    query = tostring(query or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+    if query == "" then
+        return entries
+    end
+    local kept = {}
+    local index
+    for index = 1, #entries do
+        if tostring(entries[index].label):lower():find(query, 1, true) ~= nil then
+            table.insert(kept, entries[index])
+        end
+    end
+    return kept
+end
+
+-- A menu's width from its widest label's pixel width: that plus `padding`,
+-- never under `min` or over `max`.
+function RouteMenus.MenuWidth(widest, padding, min, max)
+    local width = (tonumber(widest) or 0) + (padding or 0)
+    return math.max(min, math.min(max, math.ceil(width)))
+end
+
+-- The Craft submenu: "No recipe", then "Craft into <label>" per recipe, the
+-- saved recipe (`currentRecipe`) checked. Past PAGE recipes "More ›" opens
+-- the next page, so a long list never runs off the screen. first: where
+-- the page starts (default 1; later pages have no "No recipe").
+-- The first page also carries `search` for views that can show a search
+-- box: { top = actions kept above the list ("No recipe"), entries = every
+-- recipe as { label = "Craft into <label>", [1] = label, [2] = action, [3]
+-- = checked }, emptyText }. Those views list `entries` filtered by
+-- RouteMenus.Filter in a scrollable list instead of paging.
+function RouteMenus.CraftRecipes(currentRecipe, recipes, set, first)
+    recipes = recipes or {}
+    first = first or 1
+    local actions = {}
+    if first == 1 then
+        table.insert(actions, { "No recipe", function()
+            set("craft")
+        end, currentRecipe == nil })
+    end
+    local last = math.min(#recipes, first + RouteMenus.PAGE - 1)
+    local index
+    for index = first, last do
+        local recipe = recipes[index]
+        table.insert(actions, { "Craft into " .. tostring(recipe.label), function()
+            set("craft", nil, nil, recipe.recipeID)
+        end, currentRecipe == recipe.recipeID })
+    end
+    if last < #recipes then
+        table.insert(actions, { "More ›", nil, false, submenu = function()
+            return RouteMenus.CraftRecipes(currentRecipe, recipes, set, last + 1)
+        end })
+    end
+    if first == 1 then
+        local entries = {}
+        for index = 1, #recipes do
+            local recipe = recipes[index]
+            local label = "Craft into " .. tostring(recipe.label)
+            table.insert(entries, { label, function()
+                set("craft", nil, nil, recipe.recipeID)
+            end, currentRecipe == recipe.recipeID, label = label })
+        end
+        actions.search = { top = { actions[1] }, entries = entries, emptyText = RouteMenus.NO_MATCH }
+    end
+    return actions
+end
+
+-- Bank (also what no action means), "Mail to ›", Vendor, AH, "Craft ›" and
 -- Destroy, the character's current disposition (`current`: { kind,
--- character }, or nil for Bank) checked.
-function RouteMenus.Action(current, characters, set)
+-- character, recipe }, or nil for Bank) checked. "Craft ›" lists "No recipe"
+-- (label only) and "Craft into <name>" for each of `recipes` ({ { recipeID,
+-- label } ... }, the recipes the character knows for the item; may be nil).
+-- set(kind, key, name, recipeID).
+function RouteMenus.Action(current, characters, set, recipes)
+    local currentRecipe = type(current) == "table" and current.recipe or nil
     local currentKey
     current, currentKey = choice(current)
     current = current or RowRoutes.DEFAULT_ACTION
@@ -121,6 +196,10 @@ function RouteMenus.Action(current, characters, set)
                         end)
                 end })
             end
+        elseif kind == "craft" then
+            table.insert(actions, { RowRoutes.ACTION_NAMES[kind] .. " ›", nil, current == "craft", submenu = function()
+                return RouteMenus.CraftRecipes(current == "craft" and currentRecipe or nil, recipes, set)
+            end })
         else
             table.insert(actions, { RowRoutes.ACTION_NAMES[kind], function()
                 set(kind)

@@ -239,6 +239,7 @@ function View:Build(parent)
             (scroll.offset or 0) - delta * (StorageEditor.ROW_HEIGHT + StorageEditor.ROW_GAP)))
         scroll.offset = offset
         scroll:SetVerticalScroll(offset)
+        Theme.MarkScroll(scroll, self.environment)
     end)
     self.scroll, self.list = scroll, list
     scroll:EnableMouse(true)
@@ -259,10 +260,16 @@ end
 function View:CommitKeep(row)
     local itemID = row.editing or row.itemID
     row.editing = nil
+    -- Unsaved wheel steps first; nothing more to save if the box still shows them.
+    local typed = row.keepBox:GetText()
+    if Theme.SettleSave(row.keepBox, itemID, typed) and itemID ~= nil
+        and tostring(self.state:Storage()[itemID]) == typed then
+        return
+    end
     if itemID == nil or self.state:Storage()[itemID] == nil then
         return
     end
-    local keep = self.state:SetStorageKeep(itemID, row.keepBox:GetText())
+    local keep = self.state:SetStorageKeep(itemID, typed)
     if keep == nil and itemID == row.itemID then
         row.keepBox:SetText(tostring(self.state:Storage()[itemID]))
     end
@@ -271,7 +278,8 @@ function View:CommitKeep(row)
     end
 end
 
--- The mouse wheel steps the keep amount and saves it. In a focused box, a
+-- The mouse wheel steps the keep amount: the box shows it at once, and it
+-- is saved once the wheel rests (Theme.DeferSave). In a focused box, a
 -- typed amount is saved first and the box shows the stepped one, so leaving
 -- the box doesn't save the old text over the step.
 function View:StepKeep(row, delta)
@@ -279,10 +287,14 @@ function View:StepKeep(row, delta)
     if focused then
         self:CommitKeep(row)
     end
-    local current = row.itemID ~= nil and self.state:Storage()[row.itemID] or nil
+    local itemID = row.itemID
+    local current = itemID ~= nil and (Theme.PendingValue(row.keepBox, itemID) or self.state:Storage()[itemID]) or nil
     if current ~= nil then
-        local keep = self.state:SetStorageKeep(row.itemID, current + (delta > 0 and 1 or -1))
-        row.keepBox:SetText(tostring(keep or self.state:Storage()[row.itemID]))
+        local keep = math.max(1, math.min(addon.StorageList.MAX_KEEP, current + (delta > 0 and 1 or -1)))
+        row.keepBox:SetText(tostring(keep))
+        Theme.DeferSave(row.keepBox, self.environment, itemID, keep, function()
+            self.state:SetStorageKeep(itemID, keep)
+        end)
     end
     if focused then
         row.editing = row.itemID
@@ -363,8 +375,7 @@ function View:Row(index)
     keepBox:SetScript("OnEnterPressed", function()
         keepBox:ClearFocus()
     end)
-    keepBox:EnableMouseWheel(true)
-    keepBox:SetScript("OnMouseWheel", function(_, delta)
+    Theme.AmountWheel(keepBox, self.scroll, self.environment, function(delta)
         self:StepKeep(row, delta)
     end)
     keepBox:SetScript("OnEditFocusGained", function()
@@ -397,7 +408,7 @@ function View:FillRow(row, entry)
     row.icon:SetTexture(icon)
     row.name:SetText(itemName)
     if not row.keepBox:HasFocus() then
-        row.keepBox:SetText(tostring(entry.keep))
+        row.keepBox:SetText(tostring(Theme.PendingValue(row.keepBox, entry.itemID) or entry.keep))
     end
     local banked = self.state:BankCount(entry.itemID)
     if banked == nil then
