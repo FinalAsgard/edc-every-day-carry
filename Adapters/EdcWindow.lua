@@ -416,12 +416,13 @@ function Window:BuildExpanded(frame)
 
     self.navButtons, self.pages = {}, {}
     local top = -12
+    local bottoms = {}
     local index
     for index = 1, #WindowModel.PAGES do
         local page = WindowModel.PAGES[index]
         local button = self:NavButton(sidebar, page)
         if page.bottom then
-            button:SetPoint("BOTTOMLEFT", self.versionText, "TOPLEFT", -10, 6)
+            table.insert(bottoms, button)
         else
             button:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 10, top)
             top = top - 38
@@ -429,10 +430,20 @@ function Window:BuildExpanded(frame)
         self.navButtons[page.id] = button
         if page.id == "settings" then
             self.pages[page.id] = self:BuildSettingsPage(content)
+        elseif page.id == "manual" and addon.FieldManualPage ~= nil then
+            self.pages[page.id] = addon.FieldManualPage.Build(self, content)
         elseif self.views[page.id] ~= nil then
             self.pages[page.id] = self.views[page.id]:Build(content)
         else
             self.pages[page.id] = self:PlaceholderPage(content, page.label, EdcWindow.PLACEHOLDERS[page.id])
+        end
+    end
+    -- The bottom pages stack up from the version: the last (Settings) lowest.
+    for index = #bottoms, 1, -1 do
+        if index == #bottoms then
+            bottoms[index]:SetPoint("BOTTOMLEFT", self.versionText, "TOPLEFT", -10, 6)
+        else
+            bottoms[index]:SetPoint("BOTTOMLEFT", bottoms[index + 1], "TOPLEFT", 0, 2)
         end
     end
 end

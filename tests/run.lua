@@ -55,6 +55,8 @@ require("tests.spec.minimap_button_spec")
 require("tests.spec.addon_options_spec")
 require("tests.spec.bootstrap_spec")
 
+require("tests.spec.field_manual_spec")
+
 if not test.run() then
     os.exit(1)
 end

@@ -22,7 +22,9 @@ See [docs/design.md](docs/design.md) for the full design.
 
 The minimap button opens and closes the window (left-click) or opens Settings (right-click). Every setting lives on the window's Settings page; the game's AddOns options only hold a button that opens it.
 
-In the window, ✎ switches between the compact Kit check and the expanded editor. Drag the window by its header or its round crosshair icon; it reopens in the same place. Drag the bottom-right corner to make it bigger or smaller. ✕, Escape and the crosshair icon step down: the editor or Settings goes back to the Kit check, and the Kit check closes.
+In the window, ✎ switches between the compact Kit check and the expanded editor. Drag the window by its header or its round crosshair icon; it reopens in the same place. Drag the bottom-right corner to make it bigger or smaller. ✕, Escape and the crosshair icon step down: the editor, the Field Manual or Settings goes back to the Kit check, and the Kit check closes.
+
+The **Field Manual** page, directly above Settings in the side panel, is an in-game guide to EDC: the Kit check, the editors, Mission profiles, Manage Storage, My lists and the Library, and a quick reference of commands and common problems.
 
 ### The button in rested areas
 

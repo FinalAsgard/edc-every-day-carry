@@ -22,6 +22,7 @@ Core/CharacterRoutes.lua
 Core/RecipeBook.lua
 Core/DerivedNeeds.lua
 Core/RouteMenus.lua
+Core/FieldManual.lua
 Core/StorageList.lua
 Core/SupplyRequests.lua
 Core/Persistence.lua
@@ -74,6 +75,7 @@ Adapters/LibraryBrowser.lua
 Adapters/CategorySettings.lua
 Adapters/CharacterSettings.lua
 Adapters/ExclusionSettings.lua
+Adapters/FieldManualPage.lua
 Adapters/EdcWindow.lua
 Adapters/LauncherButton.lua
 Adapters/PlaceWatcher.lua

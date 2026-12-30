@@ -36,6 +36,10 @@ One package for WoW Forever and WoW Retail.
 - A short stored item with no source shows a warning icon: "No source set. Choose where this comes from."
 - Right-click offers Set storage amount and the source and disposition menus. Full editing stays in Manage Storage.
 
+## Field Manual
+
+- **New Field Manual page** in the side panel, directly above Settings. It is a short in-game guide to the add-on: opening EDC, the Kit check, the editors, Mission profiles, Manage Storage, My lists and the Library, and a quick reference of commands and common problems. A jump list at the top goes to each section.
+
 ## Behind the scenes
 
 - The release and test workflows now use actions that run on Node 24 (checkout v5, upload-artifact v6).
