@@ -1508,7 +1508,7 @@ function State:StorageTab()
         local job = jobs[index]
         work[job.itemID] = work[job.itemID] or {}
         if job.kind == "need" then
-            work[job.itemID].need, work[job.itemID].inMail = true, job.inMail
+            work[job.itemID].inMail = job.inMail
         else
             work[job.itemID].take = job.extra
         end
@@ -1517,7 +1517,7 @@ function State:StorageTab()
         rows[index].line = addon.RowRoutes.TagBlock(self:Routes(rows[index].itemID)) or "No source set"
         local found = work[rows[index].itemID]
         if found ~= nil then
-            rows[index].job, rows[index].inMail, rows[index].take = found.need, found.inMail, found.take
+            rows[index].inMail, rows[index].take = found.inMail, found.take
         end
     end
     return rows
