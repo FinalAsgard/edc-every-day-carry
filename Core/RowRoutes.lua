@@ -63,6 +63,26 @@ end
 -- (self) reads "Source: Craft"; a forgotten character adds "(forgotten)".
 -- Returns the text, and true when it names a forgotten character.
 function RowRoutes.Tag(routes)
+    local parts, forgotten = RowRoutes.TagParts(routes)
+    if #parts == 0 then
+        return nil
+    end
+    return table.concat(parts, " · "), forgotten
+end
+
+-- The same tag for a card: Source on one line, Disposition on the next
+-- ("Source: Vendor\nDisposition: Mail to Brin"), or nil on the defaults.
+function RowRoutes.TagBlock(routes)
+    local parts, forgotten = RowRoutes.TagParts(routes)
+    if #parts == 0 then
+        return nil
+    end
+    return table.concat(parts, "\n"), forgotten
+end
+
+-- The tag's parts: { "Source: ...", "Disposition: ..." } (either may be
+-- missing), and true when one names a forgotten character.
+function RowRoutes.TagParts(routes)
     local parts = {}
     local forgotten = false
     routes = routes or {}
@@ -88,10 +108,7 @@ function RowRoutes.Tag(routes)
     elseif RowRoutes.ACTION_TAGS[routes.action] ~= nil then
         table.insert(parts, RowRoutes.DISPOSITION_TAG .. RowRoutes.ACTION_TAGS[routes.action])
     end
-    if #parts == 0 then
-        return nil
-    end
-    return table.concat(parts, " · "), forgotten
+    return parts, forgotten
 end
 
 -- The characters a picker lists ("Craft on ›", "Mail to ›"): this one

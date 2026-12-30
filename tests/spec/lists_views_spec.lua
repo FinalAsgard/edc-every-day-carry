@@ -3154,6 +3154,7 @@ test.test("the Storage tab lists every stored item with bank count, state and so
     world.state:AddStorage(300)
     world.state:SetStorageKeep(300, 2)
     world.state:SetSource(100, "vendor")
+    world.state:SetAction(100, "vendor")
     world.window:Show()
     world.kitCheck:SelectTab("storage")
     test.assertContains(texts(world), "Open your bank once so EDC can count it.")
@@ -3171,8 +3172,16 @@ test.test("the Storage tab lists every stored item with bank count, state and so
     test.assertEqual("over", byItem[300].state)
     test.assertTrue(byItem[200].noSource, "short with no source")
     test.assertFalse(byItem[100].noSource)
-    test.assertEqual("Source: Vendor", byItem[100].line)
+    test.assertEqual("Source: Vendor\nDisposition: Sell", byItem[100].line, "Source and Disposition on separate lines (#169)")
     test.assertEqual("No source set", byItem[200].line)
+    for _, row in ipairs(world.kitCheck.storageTabRows) do
+        if row.itemID == 100 then
+            test.assertEqual("Source: Vendor\nDisposition: Sell", row.source.text)
+            test.assertTrue(row:GetHeight() > addon.KitCheck.ROW_HEIGHT, "the card grows for the second line")
+        elseif row.itemID == 200 then
+            test.assertEqual(addon.KitCheck.ROW_HEIGHT, row:GetHeight())
+        end
+    end
 
     local shown
     for _, row in ipairs(world.kitCheck.storageTabRows) do

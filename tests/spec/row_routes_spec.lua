@@ -179,3 +179,13 @@ test.test("an undecided stored item's surplus groups under No disposition", func
     test.assertEqual("No disposition", addon.RowRoutes.ActionLabel(routes))
     test.assertEqual("bank", (addon.RowRoutes.LeaveGroup({ action = "bank" })), "an unstored item still banks")
 end)
+
+test.test("TagBlock puts Source and Disposition on separate lines (#169)", function()
+    test.assertEqual(nil, RowRoutes.TagBlock(routesFor()))
+    test.assertEqual("Source: Vendor", RowRoutes.TagBlock(routesFor("vendor")))
+    test.assertEqual("Disposition: Mail to Shaman", RowRoutes.TagBlock(routesFor(nil, nil, "mail", "shaman")))
+    test.assertEqual("Source: Vendor\nDisposition: Mail to Shaman",
+        RowRoutes.TagBlock(routesFor("vendor", nil, "mail", "shaman")))
+    test.assertEqual("Source: Vendor · Disposition: Mail to Shaman",
+        RowRoutes.Tag(routesFor("vendor", nil, "mail", "shaman")), "the editors keep one line")
+end)

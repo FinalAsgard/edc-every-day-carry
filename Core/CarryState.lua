@@ -1284,7 +1284,7 @@ function State:StorageNeeds(gross, own)
     end
     for index = 1, #needs do
         local need = needs[index]
-        need.line = addon.RowRoutes.Tag(self:Routes(need.itemID)) or "No source set"
+        need.line = addon.RowRoutes.TagBlock(self:Routes(need.itemID)) or "No source set"
         local mail = self:MailFor(need.itemID)
         if mail ~= nil and mail.count > (kit[need.itemID] or 0) then
             need.inMail = { count = mail.count - (kit[need.itemID] or 0), from = mail.from }
@@ -1339,7 +1339,7 @@ function State:StorageTab()
     end, self.nameOf)
     local index
     for index = 1, #rows do
-        rows[index].line = addon.RowRoutes.Tag(self:Routes(rows[index].itemID)) or "No source set"
+        rows[index].line = addon.RowRoutes.TagBlock(self:Routes(rows[index].itemID)) or "No source set"
     end
     return rows
 end

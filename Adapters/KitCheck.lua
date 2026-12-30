@@ -761,14 +761,22 @@ end
 -- wrapped detail (many recipients or reagents) need more, so the whole
 -- detail shows and the next card starts below it.
 function KitCheck.SupplyRowHeight(row)
+    return KitCheck.CardHeight(row, row.detail)
+end
+
+-- A card's height for its name and a second text (the detail, or Source and
+-- Disposition on lines of their own). Measured when the client can; else
+-- estimated from the text's lines.
+function KitCheck.CardHeight(row, text)
     local nameHeight = type(row.name.GetStringHeight) == "function" and row.name:GetStringHeight() or nil
-    local detailHeight = type(row.detail.GetStringHeight) == "function" and row.detail:GetStringHeight() or nil
-    if type(nameHeight) ~= "number" or type(detailHeight) ~= "number" then
-        return KitCheck.ROW_HEIGHT
+    local textHeight = type(text.GetStringHeight) == "function" and text:GetStringHeight() or nil
+    if type(nameHeight) ~= "number" or type(textHeight) ~= "number" then
+        local _, newlines = tostring(text.text or ""):gsub("\n", "")
+        return math.max(KitCheck.ROW_HEIGHT, 8 + 14 + 3 + 13 * (newlines + 1) + 8 - 2)
     end
-    -- The name starts 8 from the top, the detail 3 below it, and 8 more
-    -- pad the bottom.
-    return math.max(KitCheck.ROW_HEIGHT, math.ceil(8 + nameHeight + 3 + detailHeight + 8))
+    -- The name starts 8 from the top, the text 3 below it, and 8 more pad
+    -- the bottom.
+    return math.max(KitCheck.ROW_HEIGHT, math.ceil(8 + nameHeight + 3 + textHeight + 8))
 end
 
 -- Draws the Supply list, grouped Bank / Mail to <name> / Craft / Waiting; returns its
@@ -898,6 +906,8 @@ function View:StorageTabRow(index)
     end
     row.source = Theme.Text(row, "", "regular", 11, "label")
     row.source:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
+    row.source:SetPoint("RIGHT", row, "RIGHT", -96, 0)
+    row.source:SetJustifyH("LEFT")
     row.count = Theme.Text(row, "", "regular", 13, "label")
     row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
     row.warning = self:IconButton(row, KitCheck.WARNING_ICON)
@@ -962,8 +972,10 @@ function View:RefreshStorageTab()
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
         row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+        local height = KitCheck.CardHeight(row, row.source)
+        row:SetHeight(height)
         row:Show()
-        y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
+        y = y + height + KitCheck.ROW_GAP
     end
     for index = #rows + 1, #self.storageTabRows do
         local row = self.storageTabRows[index]
@@ -1749,6 +1761,9 @@ end
 -- The widest a row's hint pill grows, so it never reaches the count and
 -- route column; longer text is cut short.
 KitCheck.HINT_MAX_WIDTH = 120
+-- Width a For Storage card leaves its Source / Disposition text: the list
+-- (348) less the icon and name inset (48) and the count (96).
+KitCheck.STORAGE_SOURCE_ROOM = 204
 
 -- Shows `hint` in a row's pill after its source (hovering shows `tip`), or
 -- hides the pill when hint is nil.
@@ -1861,6 +1876,9 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
             row.icon:SetTexture(icon)
             row.name:SetText(name)
             row.source:SetText(View.SourceText(item, self.state.nameOf))
+            -- Rows are pooled: undo a For Storage card's width and height.
+            row.source:SetWidth(0)
+            row:SetHeight(KitCheck.ROW_HEIGHT)
             if entry.countNeed ~= nil then
                 row.count:SetText(KitCheck.CountText(entry.countHave, entry.countNeed))
             else
@@ -1963,6 +1981,7 @@ function View:StorageSection(rows, unseen, y, rowIndex)
         row.icon:SetTexture(icon)
         row.name:SetText(name)
         row.source:SetText("")
+        row.source:SetWidth(0)
         row.tooltipLines, row.sourceAge, row.listName, row.group = nil, nil, nil, nil
         View.PlaceIcon(row, row.warning, {}, name, 0)
         View.PlaceIcon(row, row.info, {}, name, 0)
@@ -1975,22 +1994,41 @@ function View:StorageSection(rows, unseen, y, rowIndex)
         local route
         if entry.kind == "need" then
             row.count:SetText(KitCheck.CountText(entry.bank + entry.spare, entry.keep))
-            route = entry.line
+            -- Source, then Disposition on the line below, under the name.
+            route = nil
+            row.source:SetText(entry.line or "")
+            local width = row.source:GetStringWidth()
+            local measured = type(width) == "number" and width or 0
+            local room = KitCheck.STORAGE_SOURCE_ROOM
+                - (entry.inMail ~= nil and (KitCheck.HINT_MAX_WIDTH + 6) or 0)
+            if measured > 0 then
+                row.source:SetWidth(math.min(measured + 2, room))
+            end
         else
             row.count:SetText("+" .. entry.extra)
             route = "Take " .. entry.extra .. " from bank · over storage"
         end
         row.routeForgotten = false
-        row.route:SetText(route)
+        row.route:SetText(route or "")
         row.route:SetTextColor(Theme.Color("label"))
-        row.route:Show()
+        if route ~= nil then
+            row.route:Show()
+        else
+            row.route:Hide()
+        end
         row.count:ClearAllPoints()
-        row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
+        if route ~= nil then
+            row.count:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -7)
+        else
+            row.count:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+        end
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
         row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
+        local height = KitCheck.CardHeight(row, row.source)
+        row:SetHeight(height)
         row:Show()
-        y = y + KitCheck.ROW_HEIGHT + KitCheck.ROW_GAP
+        y = y + height + KitCheck.ROW_GAP
         rowIndex = rowIndex + 1
     end
     return y, rowIndex
