@@ -243,7 +243,12 @@ end
 -- (RecipeBook.Borrow): { offer, plan }, plan.covered false means nothing is
 -- crafted and the surplus stays in the bags with an alert. Nil without an
 -- offer.
-function State:CraftPlan(itemID, extra)
+-- ledger (optional): what earlier plans of the same pass already use,
+-- itemID -> count. Plans share one ledger so a reagent two recipes both need
+-- is allocated once; a plan that no longer fits is uncovered (nothing is
+-- crafted, shown in red). The ledger takes this plan's primary reagent and
+-- holds when it is covered.
+function State:CraftPlan(itemID, extra, ledger)
     local offer = self:CraftOffer(itemID, extra)
     if offer == nil then
         return nil
@@ -266,7 +271,7 @@ function State:CraftPlan(itemID, extra)
             return self:BankCount(reagentID) or 0
         end, function(reagentID)
             spoken = spoken or self:SpokenFor()
-            return spoken(reagentID)
+            return spoken(reagentID) + (ledger ~= nil and ledger[reagentID] or 0)
         end)
         plan.others = others
         if #missing > 0 then
@@ -276,7 +281,47 @@ function State:CraftPlan(itemID, extra)
             plan.holds = holds
         end
     end
+    if ledger ~= nil and plan.covered and plan.count > 0 then
+        local at
+        for at = 1, #(plan.holds or {}) do
+            local hold = plan.holds[at]
+            ledger[hold.itemID] = (ledger[hold.itemID] or 0) + hold.count
+        end
+        ledger[itemID] = (ledger[itemID] or 0) + plan.count * offer.perCraft
+    end
     return { offer = offer, plan = plan }
+end
+
+-- The Craft into plans of a summary's Leave behind rows, itemID -> CraftPlan
+-- result, worked out in row order over one shared ledger. Kept on the summary
+-- so every reader of it sees the same plans.
+function State:CraftPlans(summary)
+    if summary.craftPlans ~= nil then
+        return summary.craftPlans
+    end
+    local plans, ledger = {}, {}
+    local index
+    for index = 1, #(summary.leaveBehind or {}) do
+        local row = summary.leaveBehind[index]
+        if plans[row.itemID] == nil then
+            local routes = self:Routes(row.itemID)
+            if routes.action == "craft" and not routes.undecided then
+                plans[row.itemID] = self:CraftPlan(row.itemID, row.extra, ledger) or false
+            end
+        end
+    end
+    summary.craftPlans = plans
+    return plans
+end
+
+-- One row's plan from CraftPlans (nil when it has none).
+function State:CraftPlanFor(summary, itemID, extra)
+    local plans = self:CraftPlans(summary)
+    local plan = plans[itemID]
+    if plan == nil then
+        return self:CraftPlan(itemID, extra)
+    end
+    return plan or nil
 end
 
 -- This character's own count of itemID: bags plus its last-seen bank.
@@ -459,7 +504,7 @@ function State:PlannedCrafts(summary, crafts)
         local row = summary.leaveBehind[index]
         local routes = self:Routes(row.itemID)
         if routes.action == "craft" and not routes.undecided then
-            local into = self:CraftPlan(row.itemID, row.extra)
+            local into = self:CraftPlanFor(summary, row.itemID, row.extra)
             if into ~= nil and into.plan.covered and into.plan.count > 0 then
                 table.insert(planned, { itemID = into.offer.itemID,
                     recipe = { tools = into.offer.tools, places = into.offer.places },
@@ -599,7 +644,7 @@ function State:BuildSummary(applied, names, crafts)
         local row = summary.leaveBehind[at]
         local routes = self:Routes(row.itemID)
         if routes.action == "craft" and not routes.undecided then
-            local into = self:CraftPlan(row.itemID, row.extra)
+            local into = self:CraftPlanFor(summary, row.itemID, row.extra)
             if into ~= nil and into.plan.covered and into.plan.count > 0 then
                 planned[row.itemID] = true
             end
@@ -1232,7 +1277,7 @@ function State:Jobs(bankCount)
                     bankCount ~= nil and bankCount(row.itemID) or nil)
                 -- The recipe's other reagents the bags and bank can't cover:
                 -- nothing is crafted.
-                local full = plan.covered and plan.count > 0 and self:CraftPlan(row.itemID, row.extra) or nil
+                local full = plan.covered and plan.count > 0 and self:CraftPlanFor(summary, row.itemID, row.extra) or nil
                 if full ~= nil and full.plan.missing ~= nil then
                     plan.covered, plan.missing = false, full.plan.missing
                 end
@@ -1309,7 +1354,7 @@ function State:StorageNeeds(gross, own)
     for at = 1, #summary.leaveBehind do
         local row = summary.leaveBehind[at]
         local routes = self:Routes(row.itemID)
-        local into = (not routes.undecided and routes.action == "craft") and self:CraftPlan(row.itemID, row.extra) or nil
+        local into = (not routes.undecided and routes.action == "craft") and self:CraftPlanFor(summary, row.itemID, row.extra) or nil
         if into ~= nil then
             local plan = into.plan
             if plan.covered and plan.stash > 0 then

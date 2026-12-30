@@ -3401,6 +3401,29 @@ test.test("a Craft into short of another reagent says in red what it needs on th
     local row = kitRow(world, "Major Healing Potion")
     local red = addon.Theme.ColorCode("over") .. "Need 2 more Elixir of the Mongoose to craft|r"
     test.assertContains(row.source.text, red)
+    test.assertEqual(addon.KitCheck.STORAGE_SOURCE_ROOM, row.source.width, "the long line is bounded, not run under the count (PR #164)")
     test.assertEqual(addon.RowRoutes.CRAFT_UNCOVERED, routeText(world, "Major Healing Potion"))
     test.assertTrue(row.warning:IsShown())
+end)
+
+test.test("a menu row rebound under the pointer hides the tooltip of its old clipped label (PR #164)", function()
+    local world = newWorld()
+    local tooltip = {}
+    function tooltip:SetOwner() end
+    function tooltip:SetText(text) self.title = text end
+    function tooltip:Show() self.shown = true end
+    function tooltip:Hide() self.shown = false end
+    world.environment.GameTooltip = tooltip
+    local id = makeList(world, "Healer", "cat1", { { itemID = 300, mode = "limit", count = 0 } })
+    local editor = editList(world, id)
+    local item = addon.BaseEditor.NewMenuItem(editor, editor.frame)
+    item.fullText = "A very long recipe label that was clipped"
+    item.scripts.OnEnter(item)
+    test.assertTrue(tooltip.shown, "the clipped label's tooltip is up")
+
+    -- A filter puts a short label in the same row, which clears fullText.
+    addon.BaseEditor.SetMenuItem(item, { "Short", function() end })
+    test.assertFalse(tooltip.shown, "the old tooltip is gone")
+    item.scripts.OnLeave(item)
+    test.assertFalse(tooltip.shown)
 end)

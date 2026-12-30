@@ -896,6 +896,15 @@ function BaseEditor.NewMenuItem(view, parent)
     item.label:SetPoint("RIGHT", item, "RIGHT", -28, 0)
     item.label:SetJustifyH("LEFT")
     item.label:SetWordWrap(false)
+    -- Hides the tooltip this row put up (the row may be rebound under the
+    -- pointer to a label with no tooltip of its own).
+    function item:HideOwnedTooltip()
+        local tooltip = view.environment.GameTooltip
+        if self.tooltipOwned and type(tooltip) == "table" and type(tooltip.Hide) == "function" then
+            tooltip:Hide()
+        end
+        self.tooltipOwned = nil
+    end
     item:SetScript("OnEnter", function()
         item.fill:Show()
         local tooltip = view.environment.GameTooltip
@@ -903,14 +912,12 @@ function BaseEditor.NewMenuItem(view, parent)
             tooltip:SetOwner(item, "ANCHOR_RIGHT")
             tooltip:SetText(item.fullText, 1, 1, 1)
             tooltip:Show()
+            item.tooltipOwned = true
         end
     end)
     item:SetScript("OnLeave", function()
         item.fill:Hide()
-        local tooltip = view.environment.GameTooltip
-        if item.fullText ~= nil and type(tooltip) == "table" and type(tooltip.Hide) == "function" then
-            tooltip:Hide()
-        end
+        item:HideOwnedTooltip()
     end)
     item:SetScript("OnClick", function()
         -- A submenu ("Source ›") opens in the same panel, where it is.
@@ -929,6 +936,10 @@ end
 
 -- Puts one action ({ label, function, checked, submenu = }) on a menu row.
 function BaseEditor.SetMenuItem(item, action)
+    -- A row reused under the pointer may still own the last label's tooltip.
+    if item.HideOwnedTooltip ~= nil then
+        item:HideOwnedTooltip()
+    end
     item.label:SetText(action[1])
     item.action = action[2]
     item.submenu = action.submenu

@@ -1147,7 +1147,7 @@ function View:CraftSpec()
         local row = self.summary.leaveBehind[index]
         local routes = self.state:Routes(row.itemID)
         if routes.action == "craft" and not routes.undecided and self.state.CraftOffer ~= nil then
-            local planned = self.state:CraftPlan(row.itemID, row.extra)
+            local planned = self.state:CraftPlanFor(self.summary, row.itemID, row.extra)
             local craft = planned ~= nil and planned.plan.covered and planned.plan.count > 0 and planned.offer or nil
             if craft ~= nil then
                 craft = { itemID = craft.itemID, count = planned.plan.count, recipeID = craft.recipeID }
@@ -1650,7 +1650,7 @@ KitCheck.WarningLines = View.WarningLines
 -- disposition has a known recipe, else ActionLabel.
 function View:LeaveLabel(item, routes)
     if routes.action == "craft" and routes.actionRecipe ~= nil and not routes.undecided then
-        local planned = self.state:CraftPlan(item.itemID, item.extra)
+        local planned = self.state:CraftPlanFor(self.summary, item.itemID, item.extra)
         if planned ~= nil and not planned.plan.covered and (item.extra or 0) > 0 then
             return addon.RowRoutes.CRAFT_UNCOVERED
         end
@@ -1678,7 +1678,7 @@ function View:CraftShortText(item)
     if routes.action ~= "craft" or routes.undecided or (item.extra or 0) <= 0 then
         return nil
     end
-    local planned = self.state:CraftPlan(item.itemID, item.extra)
+    local planned = self.state:CraftPlanFor(self.summary, item.itemID, item.extra)
     if planned == nil then
         return nil
     end
@@ -1933,6 +1933,14 @@ function View:Section(heading, title, items, countText, y, rowIndex, groupIndex)
                 table.insert(warnings, 1, short)
                 row.source:SetText(row.source:GetText() .. (row.source:GetText() ~= "" and " · " or "")
                     .. Theme.ColorCode("over") .. short .. "|r")
+                -- Bounded to one clipped line so it cannot run under the
+                -- count and route; the warning tooltip keeps the full text.
+                if row.source.SetWordWrap ~= nil then
+                    row.source:SetWordWrap(false)
+                end
+                local shown = row.source:GetStringWidth()
+                row.source:SetWidth(math.min(type(shown) == "number" and shown + 2 or KitCheck.STORAGE_SOURCE_ROOM,
+                    KitCheck.STORAGE_SOURCE_ROOM))
             end
             local offset = View.PlaceIcon(row, row.warning, warnings, name, 0)
             View.PlaceIcon(row, row.info, self:InfoLines(row.section, item, covered), name, offset)

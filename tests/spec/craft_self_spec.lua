@@ -1029,3 +1029,62 @@ test.test("Craft into: the storage shortfall counts the planned Stash", function
     end
     test.assertEqual(5, banked, "one Stash, from the Craft row only")
 end)
+
+-- CodeRabbit on PR #164 (44131d9): Craft into plans share one ledger.
+local function twoIntoWorld(recipes, surplus)
+    local world = newWorld({ recipes = recipes })
+    local item
+    for item in pairs(surplus) do
+        world.state:SetAction(item, "craft", nil, nil, 1)
+        world.state:AddStorage(item)
+        world.state:SetStorageKeep(item, 4)
+    end
+    return world
+end
+
+test.test("Craft into: two plans needing the same other reagent share it, the later one crafts nothing", function()
+    -- Raw Fish and Flour each round up to 3 crafts, each craft needing 1 Mild Spices; 3 Spices in the bags.
+    local world = twoIntoWorld({
+        { itemID = COOKED, recipeID = 1, minYield = 2,
+            reagents = { { itemIDs = { RAW }, count = 2 }, { itemIDs = { SPICE }, count = 1 } } },
+        { itemID = BREAD, recipeID = 2, minYield = 2,
+            reagents = { { itemIDs = { FLOUR }, count = 2 }, { itemIDs = { SPICE }, count = 1 } } },
+    }, { [RAW] = true, [FLOUR] = true })
+    world.state:SetAction(FLOUR, "craft", nil, nil, 2)
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 5, [FLOUR] = 5, [SPICE] = 3 })
+    bank(world, { [RAW] = 4, [FLOUR] = 4 })
+    local summary = world.state:Summary()
+    local covered, uncovered = 0, 0
+    local item
+    for _, item in ipairs({ RAW, FLOUR }) do
+        local planned = world.state:CraftPlanFor(summary, item, 5)
+        if planned.plan.covered then
+            covered = covered + 1
+        else
+            uncovered = uncovered + 1
+            test.assertEqual(SPICE, planned.plan.missing[1].itemID)
+            test.assertEqual(3, planned.plan.missing[1].short)
+        end
+    end
+    test.assertEqual(1, covered, "the 3 Mild Spices are allocated once")
+    test.assertEqual(1, uncovered)
+    test.assertEqual(nil, needRow(summary, SPICE), "no shopping for stock the plan claimed")
+end)
+
+test.test("Craft into: two dispositions selecting one recipe keep one executable Craft row", function()
+    -- The recipe takes 2 Raw Fish and 1 Flour; each is the other's other reagent.
+    local world = twoIntoWorld({
+        { itemID = COOKED, recipeID = 1, minYield = 2,
+            reagents = { { itemIDs = { RAW }, count = 2 }, { itemIDs = { FLOUR }, count = 1 } } },
+    }, { [RAW] = true, [FLOUR] = true })
+    world.state:SetCounts({ [COOKED] = 5, [RAW] = 6, [FLOUR] = 3 })
+    bank(world, { [RAW] = 4, [FLOUR] = 4 })
+    local crafts = 0
+    local _, row
+    for _, row in ipairs(world.state:Jobs(bankCount(world)).leaveBehind) do
+        if row.action == "craft" and row.craft ~= nil and row.craft.covered and row.craft.count > 0 then
+            crafts = crafts + 1
+        end
+    end
+    test.assertEqual(1, crafts, "one covered Craft job, not none and not two")
+end)
