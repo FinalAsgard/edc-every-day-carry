@@ -19,6 +19,15 @@ local FieldManualPage = {
         [2] = { 0.3, 0.7 },
         [3] = { 0.26, 0.2, 0.54 },
     },
+    -- The manual's symbols that Inter has no glyph for: drawn as EDC's own
+    -- icons, inline, so the text reads as written.
+    ICONS = {
+        ["✎"] = "pencil",
+        ["✕"] = "close",
+        ["⋯"] = "more",
+    },
+    -- The icons' files are 32 x 32.
+    ICON_FILE_SIZE = 32,
 }
 addon.FieldManualPage = FieldManualPage
 
@@ -36,15 +45,34 @@ local function textHeight(fontString, text, width)
     return lines * FieldManualPage.LINE
 end
 
+-- `text` with each symbol in ICONS swapped for its icon (an inline texture
+-- in the text's color, `size` pixels square).
+function FieldManualPage.Inline(text, size, color)
+    local r, g, b = Theme.Color(color)
+    local symbol, name
+    for symbol, name in pairs(FieldManualPage.ICONS) do
+        local file = FieldManualPage.ICON_FILE_SIZE
+        local icon = string.format("|T%s:%d:%d:0:0:%d:%d:0:%d:0:%d:%d:%d:%d|t", Theme.TEXTURES[name], size, size,
+            file, file, file, file, math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
+        text = string.gsub(text, symbol, (string.gsub(icon, "%%", "%%%%")))
+    end
+    return text
+end
+
 -- Puts `text` at (x, -y) in the content, `width` wide, wrapped. Returns its
--- height.
+-- height. A later Layout reuses the same font strings, in the same order.
 function Page:Text(text, x, y, width, style, size, color)
-    local fontString = Theme.Text(self.content, text, style, size, color)
+    self.used = self.used + 1
+    local fontString = self.texts[self.used]
+    if fontString == nil then
+        fontString = Theme.Text(self.content, FieldManualPage.Inline(text, size or 12, color), style, size, color)
+        self.texts[self.used] = fontString
+    end
+    fontString:ClearAllPoints()
     fontString:SetPoint("TOPLEFT", self.content, "TOPLEFT", x, -y)
     fontString:SetWidth(width)
     fontString:SetJustifyH("LEFT")
     fontString:SetWordWrap(true)
-    table.insert(self.texts, fontString)
     return textHeight(fontString, text, width), fontString
 end
 
@@ -94,34 +122,22 @@ function Page:Table(block, x, y, width)
 end
 
 -- Draws every section into the content; records where each starts so the
--- jump list can scroll to it.
+-- jump list can scroll to it. Runs again each time the page shows, so the
+-- heights are measured once the fonts have loaded.
 function Page:Layout()
     local data = addon.FieldManual
     local width = FieldManualPage.WIDTH - FieldManualPage.MARGIN * 2
     local x = FieldManualPage.MARGIN
     local y = 18
     self.starts = {}
+    self.used = 0
     y = y + self:Text(string.upper(data.TITLE), x, y, width, "semibold", 12, "label") + 8
     -- The jump list.
     local index
     for index = 1, #data.SECTIONS do
-        local section = data.SECTIONS[index]
-        local link = self.view:CreateFrame("Button", self.content)
+        local link = self.links[index] or self:Link(index, data.SECTIONS[index].title, width)
+        link:ClearAllPoints()
         link:SetPoint("TOPLEFT", self.content, "TOPLEFT", x, -y)
-        link:SetSize(width, 20)
-        link.label = Theme.Text(link, section.title, "regular", 12, "soft")
-        link.label:SetPoint("LEFT", link, "LEFT", 0, 0)
-        link:SetScript("OnEnter", function()
-            link.label:SetTextColor(Theme.Color("text"))
-        end)
-        link:SetScript("OnLeave", function()
-            link.label:SetTextColor(Theme.Color("soft"))
-        end)
-        link:SetScript("OnClick", function()
-            self:JumpTo(index)
-        end)
-        link.sectionIndex = index
-        self.links[index] = link
         y = y + 20
     end
     y = y + FieldManualPage.SECTION_GAP
@@ -150,6 +166,30 @@ function Page:Layout()
     end
     self.height = y
     self.content:SetHeight(math.max(1, y))
+    -- Still in range if the text got shorter.
+    local offset = math.max(0, math.min(self.scroll.offset or 0, y - self:ViewHeight()))
+    self.scroll.offset = offset
+    self.scroll:SetVerticalScroll(offset)
+end
+
+-- One jump-list entry: section `index`'s title; a click scrolls to it.
+function Page:Link(index, title, width)
+    local link = self.view:CreateFrame("Button", self.content)
+    link:SetSize(width, 20)
+    link.label = Theme.Text(link, title, "regular", 12, "soft")
+    link.label:SetPoint("LEFT", link, "LEFT", 0, 0)
+    link:SetScript("OnEnter", function()
+        link.label:SetTextColor(Theme.Color("text"))
+    end)
+    link:SetScript("OnLeave", function()
+        link.label:SetTextColor(Theme.Color("soft"))
+    end)
+    link:SetScript("OnClick", function()
+        self:JumpTo(index)
+    end)
+    link.sectionIndex = index
+    self.links[index] = link
+    return link
 end
 
 -- Scrolls so section `index` is at the top of the view.
@@ -189,6 +229,9 @@ function FieldManualPage.Build(view, parent)
         scroll:SetVerticalScroll(offset)
     end)
     page:Layout()
+    frame:SetScript("OnShow", function()
+        page:Layout()
+    end)
     frame.manual = page
     return frame
 end

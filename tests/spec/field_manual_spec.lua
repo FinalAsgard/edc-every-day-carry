@@ -81,3 +81,69 @@ test.test("the Field Manual page sits above Settings and shows the text (#173)",
     test.assertContains(shown, "Attach for <name>")
     test.assertContains(shown, "6. Quick reference")
 end)
+
+local function newManualWindow()
+    local addon = newAddon()
+    local environment = FakeFrames.install({})
+    local window = addon.EdcWindow.Create({
+        environment = environment,
+        settings = addon.SettingsModel.Create({}),
+        model = addon.WindowModel.Create(),
+        version = "1.6.0",
+        subtitle = function() return "" end,
+    })
+    window:Build()
+    return window, environment, addon
+end
+
+test.test("the Field Manual draws ✎, ✕ and ⋯ as EDC's icons, which Inter has no glyph for (#173)", function()
+    local window, environment, addon = newManualWindow()
+    window:OpenPage("manual")
+    local shown = table.concat(FakeFrames.visibleTexts(environment, window.pages.manual), "\n")
+    test.assertEqual(nil, shown:find("✎", 1, true))
+    test.assertEqual(nil, shown:find("✕", 1, true))
+    test.assertEqual(nil, shown:find("⋯", 1, true))
+    test.assertContains(shown, "Click |T" .. addon.Theme.TEXTURES.pencil .. ":12:12:")
+    test.assertContains(shown, "|t to go between the Kit Check and the editor.")
+    test.assertContains(shown, "Push Escape or |T" .. addon.Theme.TEXTURES.close .. ":12:12:")
+    test.assertContains(shown, "use the |T" .. addon.Theme.TEXTURES.more .. ":12:12:")
+end)
+
+test.test("✕ and the crosshair step back from the Field Manual like the other pages (#173)", function()
+    local window = newManualWindow()
+    window:OpenPage("manual")
+    test.assertTrue(window.expanded:IsVisible())
+    test.assertContains(window.title.text, "FIELD MANUAL")
+    window.closeButton.scripts.OnClick(window.closeButton, "LeftButton")
+    test.assertTrue(window:IsShown())
+    test.assertFalse(window.expanded:IsVisible())
+    test.assertContains(window.title.text, "KIT CHECK")
+end)
+
+test.test("the Field Manual scrolls by the wheel and the jump list, within its height (#173)", function()
+    local window = newManualWindow()
+    window:OpenPage("manual")
+    local page = window.pages.manual.manual
+    page.scroll.height = 400
+    test.assertTrue(page.height > 400, "the manual is taller than the view")
+    page.scroll.scripts.OnMouseWheel(page.scroll, -1)
+    test.assertEqual(40, page.scroll.offset)
+    page.scroll.scripts.OnMouseWheel(page.scroll, 5)
+    test.assertEqual(0, page.scroll.offset, "not above the top")
+    page.links[2].scripts.OnClick(page.links[2])
+    test.assertEqual(page.starts[2] - 10, page.scroll.offset)
+    page.links[7].scripts.OnClick(page.links[7])
+    test.assertEqual(page.height - 400, page.scroll.offset, "not past the bottom")
+end)
+
+test.test("showing the Field Manual again lays it out again with the same text, nothing added (#173)", function()
+    local window = newManualWindow()
+    window:OpenPage("manual")
+    local page = window.pages.manual.manual
+    local texts, height = #page.texts, page.height
+    window.pages.manual:Hide()
+    window.pages.manual:Show()
+    window.pages.manual.scripts.OnShow(window.pages.manual)
+    test.assertEqual(texts, #page.texts)
+    test.assertEqual(height, page.height)
+end)
